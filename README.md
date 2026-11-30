@@ -38,6 +38,8 @@ Mặc định server dùng cấu hình `demo` lưu dữ liệu trong bộ nhớ.
 
 Các route chính: `GET/POST /api/rounds`, `PUT /api/rounds/{id}/status`, `GET/POST /api/rounds/{id}/eligibility`, `POST /api/dossiers`, `GET /api/dossiers`, `POST /api/dossiers/{id}/advisor`, `POST /api/dossiers/{id}/organisation`, `POST /api/dossiers/{id}/decision` và `GET /api/monitoring/intake`. Route tạo đợt/xét điều kiện chỉ dành cho Phòng Đào tạo và quản trị; duyệt đợt/hồ sơ chỉ dành cho Trưởng khoa có phạm vi; sinh viên chỉ được nộp hồ sơ của mình. API trả HTTP 401 nếu chưa đăng nhập, 403 nếu sai role, 400 nếu dữ liệu hoặc chuyển trạng thái không hợp lệ.
 
+Client Swing có nút **Danh mục học vụ** sau khi đăng nhập để tra cứu và (theo quyền) thêm, sửa, ngừng/kích hoạt học kỳ, học phần, khoa. Client gọi REST API cùng server (mặc định HTTP cổng 8080); nếu REST ở địa chỉ khác, truyền URL làm đối số thứ ba, ví dụ `gradlew.bat :client:run --args="127.0.0.1 1099 http://127.0.0.1:8081"`. Các API gồm `GET/POST /api/hoc-ky`, `GET/PUT /api/hoc-ky/{id}`, `PUT /api/hoc-ky/{id}/status`; tương tự với `/api/hoc-phan` và `/api/khoa`. Thao tác ghi chỉ dành cho Phòng Đào tạo, Phó phòng Đào tạo, Giáo vụ và Quản trị. Học phần chỉ gắn với khoa đang hoạt động; không thể ngừng khoa còn học phần hoạt động. Với MySQL, chạy thêm `database/lop_hoc_phan.sql` sau file cấu trúc chính.
+
 Luồng trạng thái đợt: `NHAP` → `CHO_PHE_DUYET` → `DA_PHE_DUYET` → `MO_DANG_KY` → `DONG_DANG_KY` → `KET_THUC`; đợt có thể bị từ chối hoặc hủy theo quyền. Hồ sơ thiếu đơn vị ở trạng thái `CHO_GOI_DON_VI`; Trưởng khoa/Phòng Đào tạo gán đơn vị để đưa hồ sơ sang `CHO_DUYET`. Hồ sơ có đơn vị được Trưởng khoa duyệt thành `CHO_TIEP_NHAN` hoặc từ chối thành `TU_CHOI`.
 
 ## Lưu hồ sơ trong MySQL
@@ -52,6 +54,8 @@ RMI mặc định chỉ lắng nghe trên loopback. Nếu demo hai máy, có th�
 ## Kiểm thử
 
 Chạy `gradlew.bat :server:apiSmoke` để kiểm tra REST login/session, role, tạo và duyệt đợt, xét điều kiện kèm minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị và duyệt hồ sơ. Chạy `gradlew.bat :server:rmiSmoke` để kiểm tra tương thích RMI; hai cổng thử 22899 và 22900 phải còn trống.
+
+Chạy `gradlew.bat :server:lopHocPhanSmoke` để kiểm tra CRUD học kỳ, học phần, khoa, dữ liệu sai và phân quyền trên store demo.
 
 Web UI hiện hỗ trợ tạo và duyệt đợt, xét điều kiện kèm minh chứng, nộp hồ sơ, chuyển hồ sơ thiếu đơn vị sang xử lý, phân công GVHD và theo dõi hồ sơ theo role. Các phân hệ phát hành giấy, tiếp nhận thực tế, nhật ký và đánh giá nằm ngoài phạm vi các mục DAT/DK trong bảng công việc.
 

@@ -17,6 +17,7 @@ final class InternshipView extends JFrame {
     final JButton login = new JButton("Đăng nhập");
     final JButton logout = new JButton("Đăng xuất");
     final JButton refresh = new JButton("Làm mới");
+    final JButton catalog = new JButton("Danh mục học vụ");
     final JButton submit = new JButton("Nộp hồ sơ");
     final JButton approve = new JButton("Duyệt");
     final JButton reject = new JButton("Từ chối");
@@ -83,7 +84,7 @@ final class InternshipView extends JFrame {
 
         var screen = new JPanel(new BorderLayout(6, 6));
         var actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        for (var item : new JComponent[]{account, refresh, submit, approve, reject, logout}) actions.add(item);
+        for (var item : new JComponent[]{account, refresh, catalog, submit, approve, reject, logout}) actions.add(item);
         screen.add(actions, BorderLayout.NORTH);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
@@ -104,6 +105,7 @@ final class InternshipView extends JFrame {
         submit.setVisible(session.student());
         approve.setVisible(session.facultyHead());
         reject.setVisible(session.facultyHead());
+        catalog.setVisible(true);
         status.setText(session.student() || session.facultyHead() ? " "
                 : "Chế độ xem hồ sơ. Tác vụ riêng cho vai trò này chưa được triển khai.");
         layout.show(cards, "dossiers");
@@ -130,7 +132,7 @@ final class InternshipView extends JFrame {
     }
 
     void busy(boolean busy) {
-        for (var button : new JButton[]{login, logout, refresh, submit, approve, reject})
+        for (var button : new JButton[]{login, logout, refresh, catalog, submit, approve, reject})
             button.setEnabled(!busy);
     }
 

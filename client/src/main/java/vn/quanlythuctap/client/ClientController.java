@@ -18,16 +18,19 @@ final class ClientController {
     private final InternshipView view;
     private final String host;
     private final int port;
+    private final String apiUrl;
     private InternshipRemote remote;
     private Session session;
 
-    ClientController(InternshipView view, String host, int port) {
+    ClientController(InternshipView view, String host, int port, String apiUrl) {
         this.view = view;
         this.host = host;
         this.port = port;
+        this.apiUrl = apiUrl;
         view.login.addActionListener(e -> signIn());
         view.logout.addActionListener(e -> signOut());
         view.refresh.addActionListener(e -> refresh());
+        view.catalog.addActionListener(e -> openAcademicCatalog());
         view.submit.addActionListener(e -> openSubmission());
         view.approve.addActionListener(e -> decide(true));
         view.reject.addActionListener(e -> decide(false));
@@ -83,6 +86,11 @@ final class ClientController {
                         + ". Tài khoản này chỉ có quyền xem hồ sơ trong bản hiện tại.");
             }
         });
+    }
+
+    private void openAcademicCatalog() {
+        var catalog = new AcademicCatalogWindow(view, new AcademicCatalogApi(apiUrl), session);
+        catalog.setVisible(true);
     }
 
     private void openSubmission() {
