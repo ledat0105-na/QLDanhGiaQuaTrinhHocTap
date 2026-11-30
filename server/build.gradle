@@ -16,3 +16,18 @@ tasks.named('processResources') {
     from('../client') { into 'static' }
 }
 tasks.named('test') { useJUnitPlatform() }
+
+tasks.register('runHocVuSocketServer', JavaExec) {
+    group = 'application'
+    description = 'Run the Học vụ TCP socket server'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.modules.hocvu.HocVuSocketServer'
+    standardInput = System.in
+}
+
+tasks.register('runHocVuDesktopApp', JavaExec) {
+    group = 'application'
+    description = 'Run the Học vụ Swing desktop client'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.modules.hocvu.HocVuDesktopApp'
+}

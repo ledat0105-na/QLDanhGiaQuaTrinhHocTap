@@ -1,6 +1,6 @@
 # Quản lý thực tập sinh viên – Nhóm Mất phương hướng
 
-Nhóm trưởng: **Lê Nguyễn Tiến Đạt**. Server dùng Java 17, Spring Boot MVC, Gradle (Groovy DSL). Client dùng HTML/CSS/JavaScript, được đóng gói cùng server khi build nhưng mã nguồn vẫn ở thư mục riêng.
+Nhóm trưởng: **Lê Nguyễn Tiến Đạt**. Dự án dùng Java 17 và Gradle (Groovy DSL). Các mô-đun mẫu hiện có theo MVC; mô-đun học vụ có ứng dụng desktop Swing giao tiếp TCP socket.
 
 | Thành viên | Mô-đun | Nhánh đề xuất | Phần việc |
 |---|---|---|---|
@@ -9,19 +9,20 @@ Nhóm trưởng: **Lê Nguyễn Tiến Đạt**. Server dùng Java 17, Spring Bo
 | Lê Nguyễn Hải | van-ban | feature/van-ban | Đề cương, ký xác nhận, đóng dấu và phát hành |
 | Trương Văn Trà | theo-doi | feature/theo-doi | Tiến độ, chuyên cần, đánh giá, điểm và kết quả |
 
-Mỗi người phụ trách cả Model/Controller trong `server/src/main/java/vn/quanlythuctap/modules/` lẫn View tương ứng trong `client/modules/`. API mẫu: `GET /api/modules/{ma}`. SQL MySQL 21 bảng ở `server/database/schema.sql`. Demo chỉ đọc dữ liệu mẫu, chưa kết nối MySQL hoặc thực hiện xác thực/CRUD.
+Mỗi người phụ trách mô-đun tương ứng trong `server/src/main/java/vn/quanlythuctap/modules/`. Các mô-đun mẫu còn lại dùng MVC; mô-đun học vụ chạy bằng TCP socket và ứng dụng desktop Swing. SQL MySQL 21 bảng ở `server/database/csdl_quan_ly_thuc_tap_sv.sql`.
 
 ## Chạy ở máy cá nhân
 
-Cài JDK 17 và Gradle 8.14.x, sau đó:
+Cài JDK 17 và Gradle 8.14.x. Mở hai terminal trong thư mục `server`:
 
 ```sh
-cd server
-gradle test
-gradle bootRun
+gradle runHocVuSocketServer
 ```
 
-Mở http://localhost:8080. Trong IntelliJ IDEA có thể mở `server/build.gradle` dưới dạng Gradle project nhưng cần giữ nguyên thư mục `client` bên cạnh `server`. Để bổ sung Gradle Wrapper, chạy `gradle wrapper --gradle-version 8.14.3` từ `server`, sau đó dùng `gradlew.bat bootRun` trên Windows hoặc `./gradlew bootRun` trên macOS/Linux.
-git remote add origin https://github.com/TAI_KHOAN/quan-ly-thuc-tap-mvc.git
-git push -u origin main
+```sh
+gradle runHocVuDesktopApp
 ```
+
+Server lắng nghe TCP trên `127.0.0.1:5050`; có thể truyền cổng khác cho `HocVuSocketServer`. Giao thức là một đối tượng JSON trên mỗi dòng, phản hồi cũng là JSON một dòng. Thao tác hỗ trợ: `list`, `create`, `update`, `delete`; danh mục: `school-units`, `internship-units`, `accounts`, `roles`, `students`. Dữ liệu hiện giữ trong bộ nhớ và sẽ mất khi dừng server.
+
+Trong IntelliJ IDEA có thể mở `server/build.gradle` dưới dạng Gradle project. Chạy kiểm thử bằng `gradle test`; trên Windows có thể dùng `gradlew.bat` sau khi tạo wrapper.
