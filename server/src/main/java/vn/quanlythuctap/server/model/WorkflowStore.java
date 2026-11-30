@@ -1,0 +1,47 @@
+package vn.quanlythuctap.server.model;
+
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import vn.quanlythuctap.api.BusinessException;
+
+/** Persistence contract for round planning, eligibility review and intake workflow. */
+public interface WorkflowStore extends InternshipStore {
+    record PlanRound(long id, long departmentId, String name, String semester, String schoolYear,
+                     LocalDate startDate, LocalDate endDate, LocalDateTime opensAt, LocalDateTime closesAt,
+                     LocalDateTime reportAt, String proposal, String status) {}
+    record RoundDraft(long departmentId, String name, String semester, String schoolYear,
+                      LocalDate startDate, LocalDate endDate, LocalDateTime opensAt,
+                      LocalDateTime closesAt, LocalDateTime reportAt, String proposal) {}
+    record StudentSummary(long studentId, long accountId, long departmentId, String username,
+                          String fullName, String studentCode, String studyStatus) {}
+    record DepartmentSummary(long id, String name) {}
+    record CriterionDraft(String name, String threshold, String comparedValue, String evidence, boolean passed) {}
+    record Criterion(long id, String name, String threshold, String comparedValue,
+                     String evidence, boolean passed, LocalDateTime checkedAt) {}
+    record EligibilityDraft(long studentId, boolean eligible, String reason, List<CriterionDraft> criteria) {}
+    record EligibilityResult(long id, long roundId, long studentId, String studentCode, String fullName,
+                             String conclusion, String reason, LocalDateTime checkedAt, List<Criterion> criteria) {}
+    record DossierItem(long id, long roundId, long studentId, long studentAccountId, String studentName,
+                       String studentCode, String roundName, Long organisationId, String organisationName,
+                       String position, String description, String status, Long advisorAccountId,
+                       String advisorName, LocalDateTime submittedAt) {}
+    record UserSummary(long accountId, String fullName, String role) {}
+
+    List<PlanRound> listPlanRounds(long accountId) throws SQLException;
+    PlanRound createPlanRound(long actorAccountId, RoundDraft draft) throws SQLException, BusinessException;
+    PlanRound changePlanRoundStatus(long actorAccountId, long roundId, String status)
+            throws SQLException, BusinessException;
+    List<StudentSummary> listStudents(long departmentId) throws SQLException;
+    List<DepartmentSummary> listDepartments() throws SQLException;
+    List<EligibilityResult> listEligibility(long roundId) throws SQLException;
+    EligibilityResult saveEligibility(long actorAccountId, long roundId, EligibilityDraft draft)
+            throws SQLException, BusinessException;
+    List<DossierItem> listWorkflowDossiers(long accountId) throws SQLException;
+    List<UserSummary> listAdvisors() throws SQLException;
+    void assignAdvisor(long actorAccountId, long dossierId, long advisorAccountId)
+            throws SQLException, BusinessException;
+    void assignOrganisation(long actorAccountId, long dossierId, long organisationId)
+            throws SQLException, BusinessException;
+}

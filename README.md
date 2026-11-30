@@ -1,38 +1,56 @@
-# Quản lý thực tập sinh viên – Nhóm Mất phương hướng
+# Quản lý thực tập sinh viên
 
-Nhóm trưởng: **Lê Nguyễn Tiến Đạt**. Server dùng Java 17, Spring Boot MVC, Gradle (Groovy DSL). Client dùng HTML/CSS/JavaScript, được đóng gói cùng server khi build nhưng mã nguồn vẫn ở thư mục riêng.
+Ứng dụng dùng Gradle multi-module với Java 17, Spring Boot và MySQL. Server cung cấp REST API và giao diện web ở cổng 8080, đồng thời giữ Java RMI ở cổng 1099/1100 để client Swing cũ tiếp tục dùng được. RMI Registry được khởi tạo bởi server, không cần chạy `rmiregistry` riêng.
 
-| Thành viên | Mô-đun | Nhánh đề xuất | Phần việc |
-|---|---|---|---|
-| Trần Quốc Cường | hoc-vu | feature/hoc-vu | Tài khoản, phân quyền, đơn vị và sinh viên |
-| Lê Nguyễn Tiến Đạt (nhóm trưởng) | dang-ky | feature/dang-ky | Đợt, xét điều kiện, đăng ký và phân công; tích hợp các mô-đun |
-| Lê Nguyễn Hải | van-ban | feature/van-ban | Đề cương, ký xác nhận, đóng dấu và phát hành |
-| Trương Văn Trà | theo-doi | feature/theo-doi | Tiến độ, chuyên cần, đánh giá, điểm và kết quả |
+| Module | Trách nhiệm |
+| --- | --- |
+| common | Giao diện Remote, đối tượng truyền dữ liệu, lỗi nghiệp vụ |
+| client | Swing View và ClientController gọi đối tượng RMI |
+| server | Spring Boot REST/web, bộ điều khiển RMI, nghiệp vụ, kho dữ liệu thử hoặc MySQL |
 
-Mỗi người phụ trách cả Model/Controller trong `server/src/main/java/vn/quanlythuctap/modules/` lẫn View tương ứng trong `client/modules/`. API mẫu: `GET /api/modules/{ma}`. SQL MySQL 21 bảng ở `server/database/schema.sql`. Demo chỉ đọc dữ liệu mẫu, chưa kết nối MySQL hoặc thực hiện xác thực/CRUD.
+## Mở trong IntelliJ IDEA 2024.2.6
 
-## Chạy ở máy cá nhân
+1. Dùng File → Open, chọn thư mục chứa `settings.gradle` và import dưới dạng Gradle.
+2. Chọn JDK 17 cho Project SDK và Gradle JVM. Wrapper trong repo chọn Gradle 8.8. Lần đồng bộ đầu cần truy cập Gradle Plugin Portal và Maven Central.
+3. Chạy `:server:bootRun`. Server mở REST/web ở `http://localhost:8080` và RMI ở cổng 1099/1100.
+4. Mở `http://localhost:8080` để đăng nhập web. Nếu cần client Swing cũ, chạy thêm `:client:run`.
 
-Cài JDK 17 và Gradle 8.14.x, sau đó:
+Lệnh terminal tương ứng: `gradlew.bat :server:bootRun` và `gradlew.bat :client:run`. Chạy client trong terminal riêng.
 
-```sh
-cd server
-gradle test
-gradle bootRun
-```
+## Trình diễn dữ liệu mẫu
 
-Mở http://localhost:8080. Trong IntelliJ IDEA có thể mở `server/build.gradle` dưới dạng Gradle project nhưng cần giữ nguyên thư mục `client` bên cạnh `server`. Để bổ sung Gradle Wrapper, chạy `gradle wrapper --gradle-version 8.14.3` từ `server`, sau đó dùng `gradlew.bat bootRun` trên Windows hoặc `./gradlew bootRun` trên macOS/Linux.
+Mặc định server dùng cấu hình `demo` lưu dữ liệu trong bộ nhớ. Các tài khoản mẫu đều dùng mật khẩu `Demo@12345`.
 
-## Đưa lên GitHub
+| Tài khoản | Vai trò và thao tác thử |
+| --- | --- |
+| `demo01` đến `demo10` | Sinh viên. `demo02` chưa đủ điều kiện để nộp hồ sơ |
+| `demo_gv` | Giảng viên hướng dẫn, xem hồ sơ được phân công |
+| `demo_pdt` | Phòng Đào tạo, xem hồ sơ |
+| `demo_ctsv` | Phòng Công tác sinh viên, xem hồ sơ |
+| `demo_truongkhoa` | Trưởng khoa, xem và duyệt hoặc từ chối hồ sơ đang chờ duyệt |
+| `demo_admin` | Quản trị viên, xem hồ sơ |
 
-Nhóm trưởng tạo repo Public trống, mở terminal tại thư mục chứa README:
+Đăng nhập `demo_pdt` để tạo đợt và xét điều kiện; dùng `demo_truongkhoa` để duyệt đợt và xử lý hồ sơ. Sinh viên `demo01` có thể nộp hồ sơ. Các vai trò nhân sự có menu theo quyền. Tên cũ `sv01`, `sv02` và `truongkhoa` vẫn dùng được trong chế độ demo.
 
-```sh
-git init -b main
-git add .
-git commit -m "Khoi tao MVC Spring Boot va phan cong nhom"
-git remote add origin https://github.com/TAI_KHOAN/quan-ly-thuc-tap-mvc.git
-git push -u origin main
-```
+## REST API và quyền truy cập
 
-Thay URL bằng repo thật. Mời ba thành viên vào repo. Mỗi người tạo nhánh được giao, tự commit và mở Pull Request vào `main`. Không đưa mật khẩu, dữ liệu sinh viên thật hoặc tệp cấu hình bí mật lên repo Public.
+Đăng nhập qua `POST /api/auth/login` với JSON `{ "username": "demo01", "password": "Demo@12345" }`. Phản hồi trả về token phiên, role và menu phù hợp. Gửi token ở header `Authorization: Bearer <token>`. `GET /api/auth/me` xác thực phiên hiện tại; `POST /api/auth/logout` kết thúc phiên. Phiên hết hạn sau 2 giờ hoặc khi đăng xuất.
+
+Các route chính: `GET/POST /api/rounds`, `PUT /api/rounds/{id}/status`, `GET/POST /api/rounds/{id}/eligibility`, `POST /api/dossiers`, `GET /api/dossiers`, `POST /api/dossiers/{id}/advisor`, `POST /api/dossiers/{id}/organisation`, `POST /api/dossiers/{id}/decision` và `GET /api/monitoring/intake`. Route tạo đợt/xét điều kiện chỉ dành cho Phòng Đào tạo và quản trị; duyệt đợt/hồ sơ chỉ dành cho Trưởng khoa có phạm vi; sinh viên chỉ được nộp hồ sơ của mình. API trả HTTP 401 nếu chưa đăng nhập, 403 nếu sai role, 400 nếu dữ liệu hoặc chuyển trạng thái không hợp lệ.
+
+Luồng trạng thái đợt: `NHAP` → `CHO_PHE_DUYET` → `DA_PHE_DUYET` → `MO_DANG_KY` → `DONG_DANG_KY` → `KET_THUC`; đợt có thể bị từ chối hoặc hủy theo quyền. Hồ sơ thiếu đơn vị ở trạng thái `CHO_GOI_DON_VI`; Trưởng khoa/Phòng Đào tạo gán đơn vị để đưa hồ sơ sang `CHO_DUYET`. Hồ sơ có đơn vị được Trưởng khoa duyệt thành `CHO_TIEP_NHAN` hoặc từ chối thành `TU_CHOI`.
+
+## Lưu hồ sơ trong MySQL
+
+1. Trên MySQL 8.0.16 trở lên, chạy `database/csdl_quan_ly_thuc_tap_sv.sql` bằng công cụ quản trị. Script tạo database `quan_ly_thuc_tap` và các bảng theo thiết kế của đồ án. Bảng `tai_khoan` có cột `ma_vai_tro` để xem role chính; `vai_tro_theo_pham_vi` lưu quyền có phạm vi Khoa/đơn vị và là nguồn kiểm tra quyền của ứng dụng. Có thể xem nhanh bằng `SELECT ten_dang_nhap, ho_ten, ma_vai_tro, trang_thai FROM tai_khoan;`. Tạo tài khoản MySQL cho ứng dụng với quyền SELECT, INSERT và UPDATE trên database.
+2. Khi database còn trống, chạy đến hết phần **DỮ LIỆU MẪU** ở cuối file cấu trúc. Tài khoản đăng nhập dùng mật khẩu `Demo@12345`. `demo01` đến `demo10` là sinh viên, `demo_gv` là giảng viên hướng dẫn, `demo_pdt` là nhân viên Phòng Đào tạo, `demo_ctsv` là nhân viên CTSV, `demo_truongkhoa` là Trưởng khoa, và `demo_admin` là quản trị viên. Phần dữ liệu tạo 10 sinh viên và thêm 5 tài khoản nhân sự để các vai trò có tài khoản riêng. Nếu database đã có dữ liệu mẫu cũ, chỉ chạy riêng khối cuối có tiêu đề `CẬP NHẬT TÀI KHOẢN NHÂN SỰ CHO DATABASE ĐÃ CÓ DỮ LIỆU CŨ`; khối này bổ sung cột `ma_vai_tro` nếu thiếu và đồng bộ role chính từ bảng phân quyền.
+3. Đặt biến môi trường cho tiến trình server: `INTERNSHIP_MODE=mysql`, `DB_URL=jdbc:mysql://127.0.0.1:3306/quan_ly_thuc_tap`, `DB_USER` và `DB_PASSWORD`. Chạy lại `:server:bootRun` rồi mở client như trên. Nếu `INTERNSHIP_MODE` chưa đặt, ứng dụng chạy chế độ demo trong bộ nhớ và các tài khoản mẫu nêu trên vẫn dùng được.
+4. Server MySQL đọc đợt đang mở trong thời hạn, chỉ cho sinh viên có kết luận DAT nộp, chặn trùng theo kết quả xét và giới hạn quyền duyệt của Trưởng khoa theo Khoa được phân công. Khi nộp hoặc ra quyết định, cập nhật hồ sơ và lịch sử trong cùng giao dịch.
+
+RMI mặc định chỉ lắng nghe trên loopback. Nếu demo hai máy, có thể chuyển tiếp cả hai cổng TCP qua SSH nếu đã có server SSH được phép sử dụng. Từ máy client chạy `ssh -N -L 1099:127.0.0.1:1099 -L 1100:127.0.0.1:1100 user@may-server` rồi chạy client trỏ vào `127.0.0.1:1099`. Hai cổng local phải khớp cổng mà server công bố.
+
+## Kiểm thử
+
+Chạy `gradlew.bat :server:apiSmoke` để kiểm tra REST login/session, role, tạo và duyệt đợt, xét điều kiện kèm minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị và duyệt hồ sơ. Chạy `gradlew.bat :server:rmiSmoke` để kiểm tra tương thích RMI; hai cổng thử 22899 và 22900 phải còn trống.
+
+Web UI hiện hỗ trợ tạo và duyệt đợt, xét điều kiện kèm minh chứng, nộp hồ sơ, chuyển hồ sơ thiếu đơn vị sang xử lý, phân công GVHD và theo dõi hồ sơ theo role. Các phân hệ phát hành giấy, tiếp nhận thực tế, nhật ký và đánh giá nằm ngoài phạm vi các mục DAT/DK trong bảng công việc.
