@@ -1,0 +1,597 @@
+package vn.quanlythuctap.server.model;
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.time.LocalDateTime;
+import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.api.InternshipRemote.*;
+
+public final class MysqlStore implements WorkflowStore {
+    private final String url;
+    private final String user;
+    private final String password;
+    private static final String ACTIVE = """
+        AND v.hieu_luc_tu <= CURRENT_DATE
+        AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den >= CURRENT_DATE)
+        """;
+    private static final String HEAD_SCOPE = """
+        EXISTS (SELECT 1 FROM vai_tro_theo_pham_vi v
+                WHERE v.id_tai_khoan=? AND v.ma_vai_tro='TRUONG_KHOA'
+                  AND v.id_don_vi=d.id_khoa
+        """ + ACTIVE + ")";
+    private static final String DOSSIER = """
+        FROM ho_so_thuc_tap h
+        JOIN xet_dieu_kien x ON x.id_xet=h.id_xet
+        JOIN sinh_vien s ON s.id_sinh_vien=x.id_sinh_vien
+        JOIN tai_khoan t ON t.id_tai_khoan=s.id_tai_khoan
+        JOIN ke_hoach_va_dot_thuc_tap d ON d.id_dot=x.id_dot
+        LEFT JOIN don_vi_thuc_tap dv ON dv.id_don_vi_tt=h.id_don_vi_tt
+        """;
+    @FunctionalInterface private interface Mapper<T> { T map(ResultSet r) throws SQLException; }
+    @FunctionalInterface private interface Transaction { void apply(Connection c) throws SQLException, BusinessException; }
+
+    public MysqlStore(String url, String user, String password) throws SQLException {
+        this.url = url;
+        this.user = user;
+        this.password = password;
+        try (Connection c = open(); PreparedStatement p = c.prepareStatement("SELECT 1 FROM tai_khoan LIMIT 1")) {
+            p.executeQuery().close();
+        }
+    }
+
+    private Connection open() throws SQLException {
+        return DriverManager.getConnection(url, user, password);
+    }
+
+    private static PreparedStatement statement(Connection c, String sql, Object... args) throws SQLException {
+        var p = c.prepareStatement(sql);
+        try {
+            for (int i = 0; i < args.length; i++) p.setObject(i + 1, args[i]);
+            return p;
+        } catch (SQLException e) {
+            p.close();
+            throw e;
+        }
+    }
+
+    private <T> ArrayList<T> query(String sql, Mapper<T> mapper, Object... args) throws SQLException {
+        var rows = new ArrayList<T>();
+        try (var c = open(); var p = statement(c, sql, args); var r = p.executeQuery()) {
+            while (r.next()) rows.add(mapper.map(r));
+        }
+        return rows;
+    }
+
+    @Override public Account byUsername(String username) throws SQLException {
+        return account("t.ten_dang_nhap", username);
+    }
+
+    @Override public Account byId(long id) throws SQLException {
+        return account("t.id_tai_khoan", id);
+    }
+
+    private Account account(String column, Object value) throws SQLException {
+        String sql = """
+            SELECT t.id_tai_khoan,t.ho_ten,t.mat_khau_bam,
+             COALESCE((SELECT v.ma_vai_tro FROM vai_tro_theo_pham_vi v
+                       WHERE v.id_tai_khoan=t.id_tai_khoan
+                         AND v.hieu_luc_tu <= CURRENT_DATE
+                         AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den >= CURRENT_DATE)
+                       ORDER BY CASE v.ma_vai_tro
+                         WHEN 'QUAN_TRI' THEN 1
+                         WHEN 'TRUONG_KHOA' THEN 2
+                         WHEN 'NHAN_VIEN_DAO_TAO' THEN 3
+                         WHEN 'NHAN_VIEN_CTSV' THEN 4
+                         WHEN 'GIANG_VIEN_HUONG_DAN' THEN 5
+                         WHEN 'SINH_VIEN' THEN 6
+                         ELSE 7 END
+                       LIMIT 1), '') AS role,
+             EXISTS(SELECT 1 FROM vai_tro_theo_pham_vi v JOIN sinh_vien s ON s.id_tai_khoan=t.id_tai_khoan
+                    WHERE v.id_tai_khoan=t.id_tai_khoan AND v.ma_vai_tro='SINH_VIEN' AND s.trang_thai_hoc='DANG_HOC'
+            """ + ACTIVE + """
+             ) AS sv,
+             EXISTS(SELECT 1 FROM vai_tro_theo_pham_vi v WHERE v.id_tai_khoan=t.id_tai_khoan
+                    AND v.ma_vai_tro='TRUONG_KHOA' AND v.id_don_vi IS NOT NULL
+            """ + ACTIVE + ") AS tk FROM tai_khoan t WHERE t.trang_thai='HOAT_DONG' AND " + column + "=?";
+        return query(sql, r -> new Account(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
+                r.getBoolean(5), r.getBoolean(6)), value).stream().findFirst().orElse(null);
+    }
+
+    @Override public Round[] rounds(long accountId) throws SQLException {
+        return query("""
+            SELECT d.id_dot,d.ten_dot,x.ket_luan
+            FROM xet_dieu_kien x
+            JOIN sinh_vien s ON s.id_sinh_vien=x.id_sinh_vien
+            JOIN ke_hoach_va_dot_thuc_tap d ON d.id_dot=x.id_dot
+            WHERE s.id_tai_khoan=? AND d.id_khoa=s.id_khoa
+              AND d.trang_thai='MO_DANG_KY'
+              AND CURRENT_TIMESTAMP BETWEEN d.mo_dang_ky AND d.dong_dang_ky
+            ORDER BY d.id_dot DESC LIMIT 500
+            """, r -> new Round(r.getLong(1), r.getString(2), r.getString(3)), accountId).toArray(Round[]::new);
+    }
+
+    @Override public Organisation[] organisations() throws SQLException {
+        return query("""
+            SELECT id_don_vi_tt,ten_don_vi FROM don_vi_thuc_tap
+            WHERE trang_thai='HOAT_DONG' ORDER BY ten_don_vi LIMIT 500
+            """, r -> new Organisation(r.getLong(1), r.getString(2))).toArray(Organisation[]::new);
+    }
+
+    @Override public List<PlanRound> listPlanRounds(long accountId) throws SQLException {
+        return query("""
+            SELECT id_dot,id_khoa,ten_dot,hoc_ky,nam_hoc,ngay_bat_dau,ngay_ket_thuc,
+                   mo_dang_ky,dong_dang_ky,lich_bao_cao,noi_dung_de_xuat,trang_thai
+            FROM ke_hoach_va_dot_thuc_tap d
+            WHERE EXISTS (SELECT 1 FROM vai_tro_theo_pham_vi v
+                          WHERE v.id_tai_khoan=? AND v.ma_vai_tro IN
+                            ('NHAN_VIEN_DAO_TAO','PHO_PHONG_DAO_TAO','GIAO_VU','QUAN_TRI')
+                            AND v.hieu_luc_tu<=CURRENT_DATE AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den>=CURRENT_DATE))
+               OR EXISTS (SELECT 1 FROM vai_tro_theo_pham_vi v
+                          WHERE v.id_tai_khoan=? AND v.ma_vai_tro='TRUONG_KHOA' AND v.id_don_vi=d.id_khoa
+                            AND v.hieu_luc_tu<=CURRENT_DATE AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den>=CURRENT_DATE))
+               OR (d.trang_thai='MO_DANG_KY' AND CURRENT_TIMESTAMP BETWEEN d.mo_dang_ky AND d.dong_dang_ky)
+            ORDER BY id_dot DESC LIMIT 500
+            """, MysqlStore::planRound, accountId, accountId);
+    }
+
+    @Override public PlanRound createPlanRound(long actorAccountId, RoundDraft draft)
+            throws SQLException, BusinessException {
+        final long[] id = new long[1];
+        transaction(c -> {
+            requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            try (var p = statement(c, """
+                    SELECT 1 FROM don_vi_nha_truong
+                    WHERE id_don_vi=? AND loai_don_vi='KHOA' AND trang_thai='HOAT_DONG' FOR UPDATE
+                    """, draft.departmentId()); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Khoa không tồn tại hoặc đã ngừng hoạt động.");
+            }
+            try (var p = c.prepareStatement("""
+                    INSERT INTO ke_hoach_va_dot_thuc_tap
+                    (id_khoa,ten_dot,hoc_ky,nam_hoc,ngay_bat_dau,ngay_ket_thuc,mo_dang_ky,
+                     dong_dang_ky,lich_bao_cao,noi_dung_de_xuat,trang_thai)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,'NHAP')
+                    """, Statement.RETURN_GENERATED_KEYS)) {
+                p.setLong(1, draft.departmentId()); p.setString(2, draft.name());
+                p.setString(3, draft.semester()); p.setString(4, draft.schoolYear());
+                p.setDate(5, Date.valueOf(draft.startDate())); p.setDate(6, Date.valueOf(draft.endDate()));
+                p.setTimestamp(7, Timestamp.valueOf(draft.opensAt()));
+                p.setTimestamp(8, Timestamp.valueOf(draft.closesAt()));
+                p.setTimestamp(9, Timestamp.valueOf(draft.reportAt())); p.setString(10, draft.proposal());
+                p.executeUpdate();
+                try (var keys = p.getGeneratedKeys()) {
+                    if (!keys.next()) throw new SQLException("Không đọc được mã đợt mới.");
+                    id[0] = keys.getLong(1);
+                }
+            }
+        });
+        return findPlanRound(id[0]);
+    }
+
+    @Override public PlanRound changePlanRoundStatus(long actorAccountId, long roundId, String status)
+            throws SQLException, BusinessException {
+        transaction(c -> {
+            long departmentId;
+            String current;
+            LocalDateTime opensAt;
+            LocalDateTime closesAt;
+            try (var p = statement(c, """
+                    SELECT id_khoa,trang_thai,mo_dang_ky,dong_dang_ky
+                    FROM ke_hoach_va_dot_thuc_tap WHERE id_dot=? FOR UPDATE
+                    """, roundId); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Không tìm thấy đợt thực tập.");
+                departmentId = r.getLong(1); current = r.getString(2);
+                opensAt = r.getTimestamp(3).toLocalDateTime(); closesAt = r.getTimestamp(4).toLocalDateTime();
+            }
+            switch (status) {
+                case "CHO_PHE_DUYET" -> {
+                    requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+                    if (!current.equals("NHAP")) throw new BusinessException("Chỉ đợt nháp mới được gửi duyệt.");
+                }
+                case "DA_PHE_DUYET", "TU_CHOI" -> {
+                    requireDepartmentRole(c, actorAccountId, departmentId, "TRUONG_KHOA", "QUAN_TRI");
+                    if (!current.equals("CHO_PHE_DUYET")) throw new BusinessException("Đợt chưa chờ Trưởng khoa duyệt.");
+                }
+                case "MO_DANG_KY" -> {
+                    requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+                    if (!current.equals("DA_PHE_DUYET")) throw new BusinessException("Chỉ mở đợt đã được duyệt.");
+                    LocalDateTime now = LocalDateTime.now();
+                    if (now.isBefore(opensAt) || now.isAfter(closesAt))
+                        throw new BusinessException("Thời gian đăng ký chưa đến hoặc đã kết thúc.");
+                }
+                case "DONG_DANG_KY" -> {
+                    requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+                    if (!current.equals("MO_DANG_KY")) throw new BusinessException("Đợt chưa mở đăng ký.");
+                }
+                case "KET_THUC" -> {
+                    requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+                    if (!current.equals("DONG_DANG_KY")) throw new BusinessException("Cần đóng đăng ký trước khi kết thúc đợt.");
+                }
+                case "HUY" -> {
+                    requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+                    if (current.equals("MO_DANG_KY") || current.equals("KET_THUC"))
+                        throw new BusinessException("Không thể hủy đợt đang mở hoặc đã kết thúc.");
+                }
+                default -> throw new BusinessException("Trạng thái đợt không hợp lệ.");
+            }
+            try (var p = statement(c, "UPDATE ke_hoach_va_dot_thuc_tap SET trang_thai=? WHERE id_dot=?", status, roundId)) {
+                p.executeUpdate();
+            }
+        });
+        return findPlanRound(roundId);
+    }
+
+    private PlanRound findPlanRound(long id) throws SQLException {
+        return query("""
+            SELECT id_dot,id_khoa,ten_dot,hoc_ky,nam_hoc,ngay_bat_dau,ngay_ket_thuc,
+                   mo_dang_ky,dong_dang_ky,lich_bao_cao,noi_dung_de_xuat,trang_thai
+            FROM ke_hoach_va_dot_thuc_tap WHERE id_dot=?
+            """, MysqlStore::planRound, id).stream().findFirst().orElse(null);
+    }
+
+    private static PlanRound planRound(ResultSet r) throws SQLException {
+        return new PlanRound(r.getLong(1), r.getLong(2), r.getString(3), r.getString(4), r.getString(5),
+                r.getDate(6).toLocalDate(), r.getDate(7).toLocalDate(), r.getTimestamp(8).toLocalDateTime(),
+                r.getTimestamp(9).toLocalDateTime(), r.getTimestamp(10).toLocalDateTime(), r.getString(11), r.getString(12));
+    }
+
+    @Override public List<StudentSummary> listStudents(long departmentId) throws SQLException {
+        String sql = """
+            SELECT s.id_sinh_vien,s.id_tai_khoan,s.id_khoa,t.ten_dang_nhap,t.ho_ten,s.ma_sinh_vien,s.trang_thai_hoc
+            FROM sinh_vien s JOIN tai_khoan t ON t.id_tai_khoan=s.id_tai_khoan
+            WHERE t.trang_thai='HOAT_DONG' AND s.trang_thai_hoc='DANG_HOC'
+            """ + (departmentId > 0 ? " AND s.id_khoa=?" : "") + " ORDER BY s.ma_sinh_vien LIMIT 1000";
+        Mapper<StudentSummary> mapper = r -> new StudentSummary(r.getLong(1), r.getLong(2), r.getLong(3),
+                r.getString(4), r.getString(5), r.getString(6), r.getString(7));
+        return departmentId > 0 ? query(sql, mapper, departmentId) : query(sql, mapper);
+    }
+
+    @Override public List<DepartmentSummary> listDepartments() throws SQLException {
+        return query("""
+            SELECT id_don_vi,ten_don_vi FROM don_vi_nha_truong
+            WHERE loai_don_vi='KHOA' AND trang_thai='HOAT_DONG' ORDER BY ten_don_vi
+            """, r -> new DepartmentSummary(r.getLong(1), r.getString(2)));
+    }
+
+    @Override public List<EligibilityResult> listEligibility(long roundId) throws SQLException {
+        record Partial(long id, long studentId, String code, String name, String conclusion, String reason,
+                       LocalDateTime checkedAt, Criterion criterion) {}
+        var rows = query("""
+            SELECT x.id_xet,s.id_sinh_vien,s.ma_sinh_vien,t.ho_ten,x.ket_luan,x.ly_do,x.thoi_gian_xet,
+                   c.id_chi_tiet,c.ten_tieu_chi,c.nguong_ap_dung,c.gia_tri_doi_chieu,c.nguon_minh_chung,
+                   c.ket_qua,c.thoi_gian_xac_nhan
+            FROM xet_dieu_kien x JOIN sinh_vien s ON s.id_sinh_vien=x.id_sinh_vien
+            JOIN tai_khoan t ON t.id_tai_khoan=s.id_tai_khoan
+            LEFT JOIN chi_tiet_xet_dieu_kien c ON c.id_xet=x.id_xet
+            WHERE x.id_dot=? ORDER BY s.ma_sinh_vien,c.thoi_gian_xac_nhan,c.id_chi_tiet
+            """, r -> new Partial(r.getLong(1), r.getLong(2), r.getString(3), r.getString(4),
+                    r.getString(5), r.getString(6), r.getTimestamp(7).toLocalDateTime(),
+                    r.getObject(8) == null ? null : new Criterion(r.getLong(8), r.getString(9), r.getString(10),
+                            r.getString(11), r.getString(12), "DAT".equals(r.getString(13)),
+                            r.getTimestamp(14).toLocalDateTime())), roundId);
+        Map<Long, EligibilityResult> grouped = new LinkedHashMap<>();
+        for (var row : rows) {
+            var old = grouped.get(row.studentId());
+            var criteria = old == null ? new ArrayList<Criterion>() : new ArrayList<>(old.criteria());
+            if (row.criterion() != null) criteria.add(row.criterion());
+            grouped.put(row.studentId(), new EligibilityResult(row.id(), roundId, row.studentId(), row.code(),
+                    row.name(), row.conclusion(), row.reason(), row.checkedAt(), List.copyOf(criteria)));
+        }
+        return List.copyOf(grouped.values());
+    }
+
+    @Override public EligibilityResult saveEligibility(long actorAccountId, long roundId, EligibilityDraft draft)
+            throws SQLException, BusinessException {
+        long id = saveEligibilityRow(actorAccountId, roundId, draft);
+        return listEligibility(roundId).stream().filter(row -> row.id() == id).findFirst()
+                .orElseThrow(() -> new SQLException("Không đọc được kết quả xét vừa lưu."));
+    }
+
+    private long saveEligibilityRow(long actorAccountId, long roundId, EligibilityDraft draft)
+            throws SQLException, BusinessException {
+        final long[] resultId = new long[1];
+        transaction(c -> {
+            requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            long departmentId;
+            try (var p = statement(c, "SELECT id_khoa FROM sinh_vien WHERE id_sinh_vien=? AND trang_thai_hoc='DANG_HOC' FOR UPDATE",
+                    draft.studentId()); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Không tìm thấy sinh viên đang học.");
+                departmentId = r.getLong(1);
+            }
+            try (var p = statement(c, "SELECT 1 FROM ke_hoach_va_dot_thuc_tap WHERE id_dot=? AND id_khoa=? FOR UPDATE",
+                    roundId, departmentId); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Sinh viên và đợt không cùng Khoa.");
+            }
+            try (var p = statement(c, """
+                    INSERT INTO xet_dieu_kien(id_dot,id_sinh_vien,ket_luan,ly_do,thoi_gian_xet)
+                    VALUES (?,?,?,?,CURRENT_TIMESTAMP)
+                    ON DUPLICATE KEY UPDATE ket_luan=VALUES(ket_luan),ly_do=VALUES(ly_do),thoi_gian_xet=CURRENT_TIMESTAMP
+                    """, roundId, draft.studentId(), draft.eligible() ? "DAT" : "KHONG_DAT", draft.reason())) {
+                p.executeUpdate();
+            }
+            try (var p = statement(c, "SELECT id_xet FROM xet_dieu_kien WHERE id_dot=? AND id_sinh_vien=?",
+                    roundId, draft.studentId()); var r = p.executeQuery()) {
+                if (!r.next()) throw new SQLException("Không đọc được mã xét điều kiện.");
+                resultId[0] = r.getLong(1);
+            }
+            for (var criterion : draft.criteria()) {
+                try (var p = statement(c, """
+                        INSERT INTO chi_tiet_xet_dieu_kien
+                        (id_xet,id_nguoi_xac_nhan,ten_tieu_chi,nguong_ap_dung,gia_tri_doi_chieu,
+                         nguon_minh_chung,ket_qua,thoi_gian_xac_nhan)
+                        VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+                        """, resultId[0], actorAccountId, criterion.name(), criterion.threshold(),
+                        criterion.comparedValue(), criterion.evidence(), criterion.passed() ? "DAT" : "KHONG_DAT")) {
+                    p.executeUpdate();
+                }
+            }
+        });
+        return resultId[0];
+    }
+
+    @Override public Dossier[] dossiers(long accountId) throws SQLException {
+        return query("""
+            SELECT h.id_ho_so,t.ho_ten,d.ten_dot,COALESCE(dv.ten_don_vi,'Chưa có đơn vị'),
+                   h.vi_tri_cong_viec,LEFT(h.mo_ta_cong_viec,4000),h.trang_thai
+            """ + DOSSIER + " WHERE s.id_tai_khoan=? OR " + HEAD_SCOPE + " OR EXISTS (" + """
+                    SELECT 1 FROM nguoi_phu_trach_ho_so p
+                    WHERE p.id_ho_so=h.id_ho_so AND p.id_tai_khoan=?
+                      AND p.trang_thai='HIEU_LUC' AND p.ngay_bat_dau<=CURRENT_DATE
+                      AND (p.ngay_ket_thuc IS NULL OR p.ngay_ket_thuc>=CURRENT_DATE)
+                    ) OR EXISTS (
+                    SELECT 1 FROM vai_tro_theo_pham_vi v
+                    WHERE v.id_tai_khoan=?
+                    AND v.ma_vai_tro IN ('NHAN_VIEN_DAO_TAO','PHO_PHONG_DAO_TAO','GIAO_VU',
+                                         'NHAN_VIEN_CTSV','PHO_PHONG_CTSV','QUAN_TRI')
+                    """ + ACTIVE + ") ORDER BY h.id_ho_so DESC LIMIT 500",
+            r -> new Dossier(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
+                    r.getString(5), r.getString(6), r.getString(7)),
+            accountId, accountId, accountId, accountId).toArray(Dossier[]::new);
+    }
+
+    @Override public List<DossierItem> listWorkflowDossiers(long accountId) throws SQLException {
+        return query("""
+            SELECT h.id_ho_so,d.id_dot,s.id_sinh_vien,s.id_tai_khoan,t.ho_ten,s.ma_sinh_vien,d.ten_dot,
+                   h.id_don_vi_tt,COALESCE(dv.ten_don_vi,'Chưa có đơn vị'),h.vi_tri_cong_viec,
+                   h.mo_ta_cong_viec,h.trang_thai,h.id_gvhd,COALESCE(gv.ho_ten,''),h.ngay_nop
+            """ + DOSSIER + " LEFT JOIN tai_khoan gv ON gv.id_tai_khoan=h.id_gvhd " +
+                " WHERE s.id_tai_khoan=? OR " + HEAD_SCOPE + " OR EXISTS (" + """
+                    SELECT 1 FROM nguoi_phu_trach_ho_so p WHERE p.id_ho_so=h.id_ho_so
+                    AND p.id_tai_khoan=? AND p.trang_thai='HIEU_LUC'
+                    AND p.ngay_bat_dau<=CURRENT_DATE AND (p.ngay_ket_thuc IS NULL OR p.ngay_ket_thuc>=CURRENT_DATE)
+                ) OR EXISTS (SELECT 1 FROM vai_tro_theo_pham_vi v WHERE v.id_tai_khoan=?
+                    AND v.ma_vai_tro IN ('NHAN_VIEN_DAO_TAO','PHO_PHONG_DAO_TAO','GIAO_VU',
+                                         'NHAN_VIEN_CTSV','PHO_PHONG_CTSV','QUAN_TRI')
+                """ + ACTIVE + ") ORDER BY h.id_ho_so DESC LIMIT 1000",
+            r -> new DossierItem(r.getLong(1), r.getLong(2), r.getLong(3), r.getLong(4), r.getString(5),
+                    r.getString(6), r.getString(7), nullableLong(r, 8), r.getString(9), r.getString(10),
+                    r.getString(11), r.getString(12), nullableLong(r, 13), r.getString(14),
+                    r.getTimestamp(15).toLocalDateTime()), accountId, accountId, accountId, accountId);
+    }
+
+    private static Long nullableLong(ResultSet r, int column) throws SQLException {
+        long value = r.getLong(column);
+        return r.wasNull() ? null : value;
+    }
+
+    @Override public List<UserSummary> listAdvisors() throws SQLException {
+        return query("""
+            SELECT DISTINCT t.id_tai_khoan,t.ho_ten,v.ma_vai_tro
+            FROM tai_khoan t JOIN vai_tro_theo_pham_vi v ON v.id_tai_khoan=t.id_tai_khoan
+            WHERE t.trang_thai='HOAT_DONG' AND v.ma_vai_tro='GIANG_VIEN_HUONG_DAN'
+              AND v.hieu_luc_tu<=CURRENT_DATE AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den>=CURRENT_DATE)
+            ORDER BY t.ho_ten LIMIT 500
+            """, r -> new UserSummary(r.getLong(1), r.getString(2), r.getString(3)));
+    }
+
+    @Override public void assignAdvisor(long actorAccountId, long dossierId, long advisorAccountId)
+            throws SQLException, BusinessException {
+        transaction(c -> {
+            requireDossierManager(c, actorAccountId, dossierId);
+            try (var p = statement(c, """
+                    SELECT 1 FROM vai_tro_theo_pham_vi v JOIN tai_khoan t ON t.id_tai_khoan=v.id_tai_khoan
+                    WHERE v.id_tai_khoan=? AND t.trang_thai='HOAT_DONG'
+                      AND v.ma_vai_tro='GIANG_VIEN_HUONG_DAN'
+                      AND v.hieu_luc_tu<=CURRENT_DATE AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den>=CURRENT_DATE)
+                    """, advisorAccountId); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Tài khoản được chọn không có vai trò GVHD đang hoạt động.");
+            }
+            long roundId;
+            try (var p = statement(c, """
+                    SELECT x.id_dot FROM ho_so_thuc_tap h JOIN xet_dieu_kien x ON x.id_xet=h.id_xet
+                    WHERE h.id_ho_so=? FOR UPDATE
+                    """, dossierId); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Không tìm thấy hồ sơ.");
+                roundId = r.getLong(1);
+            }
+            try (var p = statement(c, """
+                    UPDATE nguoi_phu_trach_ho_so SET trang_thai='KET_THUC',ngay_ket_thuc=CURRENT_DATE
+                    WHERE id_ho_so=? AND vai_tro_thuc_tap='GIANG_VIEN_HUONG_DAN' AND trang_thai='HIEU_LUC'
+                    """, dossierId)) { p.executeUpdate(); }
+            try (var p = statement(c, "UPDATE ho_so_thuc_tap SET id_gvhd=? WHERE id_ho_so=?", advisorAccountId, dossierId)) {
+                p.executeUpdate();
+            }
+            try (var p = statement(c, """
+                    INSERT INTO nguoi_phu_trach_ho_so(id_ho_so,id_tai_khoan,vai_tro_thuc_tap,ngay_bat_dau,trang_thai)
+                    VALUES (?,?,'GIANG_VIEN_HUONG_DAN',CURRENT_DATE,'HIEU_LUC')
+                    """, dossierId, advisorAccountId)) { p.executeUpdate(); }
+            history(c, dossierId, roundId, actorAccountId, "PHAN_CONG_GVHD", "", "DA_PHAN_CONG", "");
+        });
+    }
+
+    @Override public void assignOrganisation(long actorAccountId, long dossierId, long organisationId)
+            throws SQLException, BusinessException {
+        transaction(c -> {
+            requireDossierManager(c, actorAccountId, dossierId);
+            try (var p = statement(c, """
+                    SELECT 1 FROM don_vi_thuc_tap WHERE id_don_vi_tt=? AND trang_thai='HOAT_DONG' FOR UPDATE
+                    """, organisationId); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Đơn vị thực tập không tồn tại hoặc đã ngừng hoạt động.");
+            }
+            long roundId;
+            String oldStatus;
+            try (var p = statement(c, """
+                    SELECT x.id_dot,h.trang_thai FROM ho_so_thuc_tap h
+                    JOIN xet_dieu_kien x ON x.id_xet=h.id_xet WHERE h.id_ho_so=? FOR UPDATE
+                    """, dossierId); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Không tìm thấy hồ sơ.");
+                roundId = r.getLong(1); oldStatus = r.getString(2);
+            }
+            if (!oldStatus.equals("CHO_GOI_DON_VI"))
+                throw new BusinessException("Chỉ hồ sơ đang chờ hỗ trợ đơn vị mới được xử lý.");
+            try (var p = statement(c, "UPDATE ho_so_thuc_tap SET id_don_vi_tt=?,trang_thai='CHO_DUYET' WHERE id_ho_so=?",
+                    organisationId, dossierId)) { p.executeUpdate(); }
+            history(c, dossierId, roundId, actorAccountId, "BO_SUNG_DON_VI", oldStatus, "CHO_DUYET", "");
+        });
+    }
+
+    private static void requireRole(Connection c, long accountId, String... roles) throws SQLException, BusinessException {
+        String marks = String.join(",", java.util.Collections.nCopies(roles.length, "?"));
+        try (var p = c.prepareStatement("""
+                SELECT 1 FROM vai_tro_theo_pham_vi v JOIN tai_khoan t ON t.id_tai_khoan=v.id_tai_khoan
+                WHERE v.id_tai_khoan=? AND t.trang_thai='HOAT_DONG' AND v.ma_vai_tro IN (%s)
+                  AND v.hieu_luc_tu<=CURRENT_DATE AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den>=CURRENT_DATE)
+                LIMIT 1
+                """.formatted(marks))) {
+            p.setLong(1, accountId);
+            for (int i = 0; i < roles.length; i++) p.setString(i + 2, roles[i]);
+            try (var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Bạn không có quyền thực hiện thao tác này.");
+            }
+        }
+    }
+
+    private static void requireDossierManager(Connection c, long accountId, long dossierId)
+            throws SQLException, BusinessException {
+        try {
+            requireRole(c, accountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            return;
+        } catch (BusinessException ignored) {
+            // A faculty head may manage dossiers only inside their active department scope.
+        }
+        try (var p = statement(c, """
+                SELECT d.id_khoa FROM ho_so_thuc_tap h JOIN xet_dieu_kien x ON x.id_xet=h.id_xet
+                JOIN ke_hoach_va_dot_thuc_tap d ON d.id_dot=x.id_dot WHERE h.id_ho_so=? FOR UPDATE
+                """, dossierId); var r = p.executeQuery()) {
+            if (!r.next()) throw new BusinessException("Không tìm thấy hồ sơ.");
+            requireDepartmentRole(c, accountId, r.getLong(1), "TRUONG_KHOA");
+        }
+    }
+
+    private static void requireDepartmentRole(Connection c, long accountId, long departmentId, String... roles)
+            throws SQLException, BusinessException {
+        try {
+            requireRole(c, accountId, "QUAN_TRI");
+            return;
+        } catch (BusinessException ignored) {
+            // Continue with the role and department pair check.
+        }
+        String marks = String.join(",", java.util.Collections.nCopies(roles.length, "?"));
+        try (var p = c.prepareStatement("""
+                SELECT 1 FROM vai_tro_theo_pham_vi v JOIN tai_khoan t ON t.id_tai_khoan=v.id_tai_khoan
+                WHERE v.id_tai_khoan=? AND t.trang_thai='HOAT_DONG' AND v.id_don_vi=?
+                  AND v.ma_vai_tro IN (%s) AND v.hieu_luc_tu<=CURRENT_DATE
+                  AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den>=CURRENT_DATE) LIMIT 1
+                """.formatted(marks))) {
+            p.setLong(1, accountId); p.setLong(2, departmentId);
+            for (int i = 0; i < roles.length; i++) p.setString(i + 3, roles[i]);
+            try (var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Bạn không có quyền xử lý đợt thuộc Khoa này.");
+            }
+        }
+    }
+
+    @Override public void submit(long accountId, long roundId, long organisationId, String position, String description)
+            throws SQLException, BusinessException {
+        transaction(c -> {
+            long reviewId;
+            try (var p = statement(c, """
+                SELECT x.id_xet FROM xet_dieu_kien x JOIN sinh_vien s ON s.id_sinh_vien=x.id_sinh_vien
+                JOIN ke_hoach_va_dot_thuc_tap d ON d.id_dot=x.id_dot
+                WHERE s.id_tai_khoan=? AND d.id_dot=? AND d.id_khoa=s.id_khoa
+                  AND x.ket_luan='DAT' AND d.trang_thai='MO_DANG_KY'
+                  AND CURRENT_TIMESTAMP BETWEEN d.mo_dang_ky AND d.dong_dang_ky
+                FOR UPDATE
+                """, accountId, roundId); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Đợt đóng hoặc sinh viên chưa đủ điều kiện.");
+                reviewId = r.getLong(1);
+            }
+            if (organisationId > 0) {
+                try (var p = statement(c, """
+                    SELECT 1 FROM don_vi_thuc_tap WHERE id_don_vi_tt=? AND trang_thai='HOAT_DONG' FOR UPDATE
+                    """, organisationId); var r = p.executeQuery()) {
+                    if (!r.next()) throw new BusinessException("Đơn vị không hợp lệ.");
+                }
+            }
+            String status = organisationId == 0 ? "CHO_GOI_DON_VI" : "CHO_DUYET";
+            long id;
+            try (var p = c.prepareStatement("""
+                INSERT INTO ho_so_thuc_tap (id_xet,id_don_vi_tt,vi_tri_cong_viec,mo_ta_cong_viec,
+                    trang_thai,ly_do_ngoai_le,ngay_nop) VALUES (?,?,?,?,?,'',CURRENT_TIMESTAMP)
+                """, Statement.RETURN_GENERATED_KEYS)) {
+                p.setLong(1, reviewId);
+                if (organisationId == 0) p.setNull(2, Types.BIGINT); else p.setLong(2, organisationId);
+                p.setString(3, position); p.setString(4, description); p.setString(5, status);
+                try {
+                    p.executeUpdate();
+                } catch (SQLIntegrityConstraintViolationException e) {
+                    if (e.getErrorCode() == 1062) throw new BusinessException("Đã có hồ sơ trong đợt.");
+                    throw e;
+                }
+                try (var keys = p.getGeneratedKeys()) {
+                    if (!keys.next()) throw new SQLException("Không đọc được mã hồ sơ.");
+                    id = keys.getLong(1);
+                }
+            }
+            history(c, id, roundId, accountId, "NOP_HO_SO", "", status, "");
+        });
+    }
+
+    @Override public void decide(long accountId, long dossierId, boolean approve, String reason)
+            throws SQLException, BusinessException {
+        transaction(c -> {
+            long roundId;
+            try (var p = statement(c, "SELECT d.id_dot,h.trang_thai " + DOSSIER
+                    + " WHERE h.id_ho_so=? AND " + HEAD_SCOPE + " FOR UPDATE", dossierId, accountId);
+                 var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Hồ sơ không thuộc phạm vi duyệt.");
+                if (!"CHO_DUYET".equals(r.getString(2)))
+                    throw new BusinessException("Hồ sơ chưa ở trạng thái chờ duyệt.");
+                roundId = r.getLong(1);
+            }
+            String status = approve ? "CHO_TIEP_NHAN" : "TU_CHOI";
+            try (var p = statement(c, "UPDATE ho_so_thuc_tap SET trang_thai=?,ly_do_ngoai_le=? WHERE id_ho_so=?",
+                    status, approve ? "" : reason, dossierId)) {
+                p.executeUpdate();
+            }
+            history(c, dossierId, roundId, accountId, approve ? "PHE_DUYET" : "TU_CHOI", "CHO_DUYET", status, reason);
+        });
+    }
+
+    private static void history(Connection c, long id, long round, long by, String action, String oldStatus,
+                                String newStatus, String reason) throws SQLException {
+        try (var p = statement(c, """
+            INSERT INTO lich_su_xu_ly
+              (id_ho_so,id_dot,id_nguoi_xu_ly,buoc_xu_ly,hanh_dong,trang_thai_cu,trang_thai_moi,
+               du_lieu_truoc,du_lieu_sau,ly_do,thoi_gian)
+            VALUES (?,?,?,'HO_SO',?,?,?,JSON_OBJECT('trang_thai',?),JSON_OBJECT('trang_thai',?),?,CURRENT_TIMESTAMP)
+            """, id, round, by, action, oldStatus, newStatus, oldStatus, newStatus, reason)) {
+            p.executeUpdate();
+        }
+    }
+
+    private void transaction(Transaction work) throws SQLException, BusinessException {
+        try (var c = open()) {
+            c.setAutoCommit(false);
+            try {
+                work.apply(c);
+                c.commit();
+            } catch (SQLException | BusinessException | RuntimeException e) {
+                try { c.rollback(); } catch (SQLException rollback) { e.addSuppressed(rollback); }
+                throw e;
+            }
+        }
+    }
+}
