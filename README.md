@@ -54,3 +54,7 @@ RMI mặc định chỉ lắng nghe trên loopback. Nếu demo hai máy, có th�
 Chạy `gradlew.bat :server:apiSmoke` để kiểm tra REST login/session, role, tạo và duyệt đợt, xét điều kiện kèm minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị và duyệt hồ sơ. Chạy `gradlew.bat :server:rmiSmoke` để kiểm tra tương thích RMI; hai cổng thử 22899 và 22900 phải còn trống.
 
 Web UI hiện hỗ trợ tạo và duyệt đợt, xét điều kiện kèm minh chứng, nộp hồ sơ, chuyển hồ sơ thiếu đơn vị sang xử lý, phân công GVHD và theo dõi hồ sơ theo role. Các phân hệ phát hành giấy, tiếp nhận thực tế, nhật ký và đánh giá nằm ngoài phạm vi các mục DAT/DK trong bảng công việc.
+
+## Văn bản và ký duyệt bằng Java Socket (VB-01 đến VB-03)
+
+Chạy server riêng bằng `gradlew.bat :server:vanbanServer` và giao diện Swing bằng `gradlew.bat :client:vanbanRun` (TCP 9090, JDK 17). Các phần web/RMI cũ giữ nguyên. Xem [hướng dẫn đầy đủ](VANBAN_SOCKET.md) về phiên bản đề cương, ký ba bên, giấy giới thiệu, MySQL và kiểm thử `:server:vanbanSmoke`.
