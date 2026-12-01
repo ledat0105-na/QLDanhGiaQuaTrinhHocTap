@@ -1,16 +1,12 @@
 package vn.quanlythuctap.client;
 
-import java.awt.BorderLayout;
-import java.awt.CardLayout;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.GridLayout;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
+import vn.quanlythuctap.api.InternshipRemote.Dossier;
+import vn.quanlythuctap.api.InternshipRemote.Session;
+
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
-import vn.quanlythuctap.api.InternshipRemote.*;
+import java.awt.*;
+import java.util.List;
 
 final class InternshipView extends JFrame {
     final JTextField username = new JTextField(20);
@@ -19,6 +15,7 @@ final class InternshipView extends JFrame {
     final JButton logout = new JButton("Đăng xuất");
     final JButton refresh = new JButton("Làm mới");
     final JButton catalog = new JButton("Danh mục học vụ");
+    final JButton courseClasses = new JButton("Lớp học phần");
     final JButton submit = new JButton("Nộp hồ sơ");
     final JButton approve = new JButton("Duyệt");
     final JButton reject = new JButton("Từ chối");
@@ -58,7 +55,10 @@ final class InternshipView extends JFrame {
     final JTable eligibilityTable = new JTable(eligibilityModel);
     final DefaultTableModel model = new DefaultTableModel(
             new String[]{"Mã", "Sinh viên", "Đợt", "Đơn vị", "Vị trí", "Trạng thái"}, 0) {
-        @Override public boolean isCellEditable(int row, int column) { return false; }
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
     };
     final JTable table = new JTable(model);
     private Dossier[] dossiers = new Dossier[0];
@@ -119,8 +119,9 @@ final class InternshipView extends JFrame {
         var screen = new JPanel(new BorderLayout(6, 6));
         var dossierPage = new JPanel(new BorderLayout(6, 6));
         var actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        for (var item : new JComponent[]{account, refresh, submit, approve, reject, logout}) actions.add(item);
-        dossierPage.add(actions, BorderLayout.NORTH);
+        for (var item : new JComponent[]{account, refresh, catalog, courseClasses, submit, approve, reject, logout})
+            actions.add(item);
+        screen.add(actions, BorderLayout.NORTH);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
         dossierPage.add(new JScrollPane(table));
@@ -194,15 +195,10 @@ final class InternshipView extends JFrame {
         submit.setVisible(session.student());
         approve.setVisible(session.facultyHead());
         reject.setVisible(session.facultyHead());
-        boolean pdt = isPdt(session.role());
-        if (!(pdt || session.facultyHead() || "QUAN_TRI".equals(session.role()))) clearWorkflowData();
-        refreshRounds.setVisible(pdt || session.facultyHead() || "QUAN_TRI".equals(session.role()));
-        createRound.setVisible(pdt || "QUAN_TRI".equals(session.role()));
-        sessionTabs.setEnabledAt(1, pdt || session.facultyHead() || "QUAN_TRI".equals(session.role()));
-        sessionTabs.setEnabledAt(2, pdt || "QUAN_TRI".equals(session.role()));
-        sessionTabs.setSelectedIndex(pdt ? 1 : 0);
-        status.setText(pdt ? "Phòng Đào tạo: tạo đợt, gửi duyệt và xét điều kiện trong các tab bên cạnh Hồ sơ."
-                : session.student() || session.facultyHead() ? " "
+        catalog.setVisible(true);
+        courseClasses.setVisible(List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI",
+                "GIANG_VIEN_HUONG_DAN").contains(session.role()));
+        status.setText(session.student() || session.facultyHead() ? " "
                 : "Chế độ xem hồ sơ. Tác vụ riêng cho vai trò này chưa được triển khai.");
         layout.show(cards, "dossiers");
         getRootPane().setDefaultButton(null);
@@ -345,10 +341,7 @@ final class InternshipView extends JFrame {
     }
 
     void busy(boolean busy) {
-        for (var button : new JButton[]{login, logout, refresh, submit, approve, reject, createRound,
-                refreshRounds,
-                previousRoundPage, nextRoundPage, addCriterion, removeCriterion,
-                refreshEligibility, saveEligibility})
+        for (var button : new JButton[]{login, logout, refresh, catalog, courseClasses, submit, approve, reject})
             button.setEnabled(!busy);
     }
 
