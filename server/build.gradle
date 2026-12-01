@@ -23,10 +23,10 @@ tasks.register('apiSmoke', JavaExec) {
     mainClass = 'vn.quanlythuctap.server.WorkflowApiSmoke'
 }
 
-tasks.register('lopHocPhanSmoke', JavaExec) {
+tasks.register('trackingSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'vn.quanlythuctap.server.LopHocPhanApiSmoke'
+    mainClass = 'vn.quanlythuctap.server.theodoi.TrackingApiSmoke'
 }
 
 tasks.register('passwordTool', JavaExec) {
