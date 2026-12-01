@@ -23,8 +23,26 @@ tasks.register('apiSmoke', JavaExec) {
     mainClass = 'vn.quanlythuctap.server.WorkflowApiSmoke'
 }
 
+tasks.register('lopHocPhanSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.LopHocPhanApiSmoke'
+}
+
 tasks.register('passwordTool', JavaExec) {
     dependsOn classes
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.model.PasswordTool'
+}
+
+// Standalone TCP entry points for VB-01, VB-02 and VB-03 (no HTTP/RMI startup).
+tasks.register('vanbanServer', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.DocumentServerMain'
+}
+tasks.register('vanbanSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.DocumentSocketSmoke'
 }

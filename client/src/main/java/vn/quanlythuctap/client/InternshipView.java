@@ -18,6 +18,7 @@ final class InternshipView extends JFrame {
     final JButton login = new JButton("Đăng nhập");
     final JButton logout = new JButton("Đăng xuất");
     final JButton refresh = new JButton("Làm mới");
+    final JButton catalog = new JButton("Danh mục học vụ");
     final JButton submit = new JButton("Nộp hồ sơ");
     final JButton approve = new JButton("Duyệt");
     final JButton reject = new JButton("Từ chối");

@@ -15,11 +15,13 @@ public final class ClientMain {
                     "Không thể khởi động client", JOptionPane.ERROR_MESSAGE);
             return;
         }
+        String apiUrl = args.length > 2 ? args[2]
+                : System.getProperty("internship.api-url", "http://" + host + ":8080");
         SwingUtilities.invokeLater(() -> {
             try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
             catch (Exception ignored) {}
             var view = new InternshipView();
-            new ClientController(view, host, port);
+            new ClientController(view, host, port, apiUrl);
             view.setVisible(true);
         });
     }

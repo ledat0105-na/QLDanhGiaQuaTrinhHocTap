@@ -1,0 +1,165 @@
+package vn.quanlythuctap.server.model;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.sql.SQLException;
+import java.time.*;
+import java.util.*;
+import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.api.DocumentTypes.*;
+import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.server.model.WorkflowStore.DossierItem;
+
+/** VB-01..03 business rules, independent of the Socket transport and Swing UI. */
+public final class DocumentService {
+    private final WorkflowStore store;
+    private final DocumentRepository repository;
+    private static final Set<String> CTSV = Set.of("NHAN_VIEN_CTSV", "PHO_PHONG_CTSV");
+    public DocumentService(WorkflowStore store, DocumentRepository repository) {
+        this.store = store; this.repository = repository;
+    }
+    public List<Template> templates() {
+        return List.of(new Template("DE_CUONG", "Mẫu đề cương thực tập", "Đề cương thực tập",
+                "Kiến thức, kỹ năng và mục tiêu cần đạt.", "1. Thông tin đơn vị và vị trí thực tập\n2. Công việc thực hiện\n3. Tiến độ từng tuần\n4. Phương pháp thực hiện",
+                "Sản phẩm bàn giao, báo cáo và tiêu chí hoàn thành."),
+                new Template("GIAY_GIOI_THIEU", "Mẫu giấy giới thiệu", "Giấy giới thiệu thực tập", "",
+                        "Kính gửi: ...\nNhà trường giới thiệu sinh viên ... đến thực tập tại ...\nThời gian thực tập: ...\nKính đề nghị đơn vị hỗ trợ và xác nhận khi hoàn thành.", ""));
+    }
+    public vn.quanlythuctap.api.InternshipRemote.Dossier[] dossiers(Session actor) throws SQLException {
+        return store.listWorkflowDossiers(actor.accountId()).stream().map(d ->
+                new vn.quanlythuctap.api.InternshipRemote.Dossier(d.id(), d.studentName(), d.roundName(),
+                        d.organisationName(), d.position(), d.description(), d.status()))
+                .toArray(vn.quanlythuctap.api.InternshipRemote.Dossier[]::new);
+    }
+    public List<Version> versions(Session actor, long dossier) throws SQLException, BusinessException {
+        visible(actor, dossier); return repository.read(dossier);
+    }
+    public Version create(Session actor, long dossier, Draft raw) throws SQLException, BusinessException {
+        DossierItem item = visible(actor, dossier);
+        if (raw == null || !Set.of("DE_CUONG", "GIAY_GIOI_THIEU").contains(Objects.toString(raw.type(), "")))
+            throw error("Loại văn bản không hợp lệ.");
+        if (raw.type().equals("DE_CUONG")) {
+            if (!(actor.role().equals("SINH_VIEN") && item.studentAccountId() == actor.accountId()))
+                throw error("Chỉ sinh viên sở hữu hồ sơ được tạo phiên bản đề cương.");
+        } else {
+            requireOffice(actor);
+            if (item.organisationId() == null || !Set.of("CHO_TIEP_NHAN", "DA_TIEP_NHAN", "DANG_THUC_TAP", "HOAN_THANH").contains(item.status()))
+                throw error("Chỉ tạo giấy giới thiệu khi hồ sơ đã được duyệt và có đơn vị thực tập.");
+        }
+        Draft draft = new Draft(raw.type(), field(raw.title(), "Tiêu đề", 200, true),
+                field(raw.objectives(), "Mục tiêu", 10000, raw.type().equals("DE_CUONG")),
+                field(raw.content(), "Nội dung", 20000, true),
+                field(raw.expectedResults(), "Kết quả dự kiến", 10000, raw.type().equals("DE_CUONG")),
+                field(raw.recipient(), "Nơi nhận", 200, raw.type().equals("GIAY_GIOI_THIEU")));
+        List<Version> result = repository.change(dossier, old -> {
+            int revision = old.stream().filter(v -> v.type().equals(draft.type())).mapToInt(Version::revision).max().orElse(0) + 1;
+            if (old.size() >= 100) throw error("Hồ sơ đã đạt giới hạn 100 phiên bản.");
+            String at = now();
+            String code = (draft.type().equals("DE_CUONG") ? "DC-" : "GGT-") + dossier;
+            Version version = new Version(dossier, code, revision, draft.type(), draft.title(), draft.objectives(),
+                    draft.content(), draft.expectedResults(), draft.recipient(), hash(dossier, draft), "NHAP",
+                    actor.accountId(), at, List.of(), null, null, null, null,
+                    List.of(new Event(actor.accountId(), actor.name(), "TAO_PHIEN_BAN", at)));
+            List<Version> next = new ArrayList<>(old); next.add(version); return next;
+        });
+        return result.get(result.size() - 1);
+    }
+    public Version act(Session actor, long dossier, String type, int revision, String action, String detail)
+            throws SQLException, BusinessException {
+        DossierItem item = visible(actor, dossier);
+        List<Version> result = repository.change(dossier, old -> {
+            Version v = old.stream().filter(row -> row.type().equals(type) && row.revision() == revision)
+                    .findFirst().orElseThrow(() -> error("Không tìm thấy phiên bản văn bản."));
+            int latest = old.stream().filter(row -> row.type().equals(type)).mapToInt(Version::revision).max().orElse(0);
+            // Return tracking remains available for a dispatched older letter.
+            if (revision != latest && !action.equals("RECEIVE")) throw error("Chỉ xử lý phiên bản mới nhất; phiên bản cũ chỉ để tra cứu.");
+            String status = v.status(), stampedAt = v.stampedAt(), issuedAt = v.issuedAt(), returnedAt = v.returnedAt();
+            Long stampedBy = v.stampedBy();
+            List<Signature> signatures = new ArrayList<>(v.signatures());
+            String at = now();
+            switch (action) {
+                case "SUBMIT" -> {
+                    if (type.equals("DE_CUONG")) {
+                        if (!actor.role().equals("SINH_VIEN") || item.studentAccountId() != actor.accountId())
+                            throw error("Chỉ sinh viên sở hữu hồ sơ được gửi đề cương ký.");
+                    } else requireOffice(actor);
+                    requireStatus(v, "NHAP"); status = "CHO_KY";
+                }
+                case "SIGN" -> {
+                    requireStatus(v, "CHO_KY");
+                    String role = signingRole(actor, item, type);
+                    if (signatures.stream().anyMatch(s -> s.role().equals(role))) throw error("Bên này đã ký phiên bản hiện tại.");
+                    signatures.add(new Signature(actor.accountId(), actor.name(), role, at, v.contentHash()));
+                    Set<String> signed = new HashSet<>(); signatures.forEach(s -> signed.add(s.role()));
+                    if (type.equals("DE_CUONG") ? signed.containsAll(Set.of("SINH_VIEN", "CTSV", "NGUOI_HUONG_DAN")) : signed.contains("CTSV")) status = "DA_KY";
+                }
+                case "STAMP" -> {
+                    requireOffice(actor);
+                    if (!type.equals("GIAY_GIOI_THIEU")) throw error("Chức năng đóng dấu dành cho giấy giới thiệu.");
+                    requireStatus(v, "DA_KY"); status = "DA_DONG_DAU"; stampedBy = actor.accountId(); stampedAt = at;
+                }
+                case "ISSUE" -> {
+                    requireOffice(actor); requireLetter(v); requireStatus(v, "DA_DONG_DAU");
+                    status = "DA_PHAT_HANH"; issuedAt = at;
+                }
+                case "RECEIVE" -> {
+                    requireOffice(actor); requireLetter(v); requireStatus(v, "DA_PHAT_HANH");
+                    if (returnedAt != null) throw error("Đã ghi nhận ngày nhận lại.");
+                    LocalDate date;
+                    try { date = LocalDate.parse(detail == null ? "" : detail); }
+                    catch (java.time.format.DateTimeParseException e) { throw error("Ngày nhận lại phải có dạng yyyy-MM-dd."); }
+                    if (date.isBefore(LocalDateTime.parse(issuedAt).toLocalDate()) || date.isAfter(LocalDate.now()))
+                        throw error("Ngày nhận lại phải từ ngày phát hành đến hôm nay.");
+                    returnedAt = date.toString();
+                }
+                default -> throw error("Thao tác văn bản không hợp lệ.");
+            }
+            List<Event> events = new ArrayList<>(v.history()); events.add(new Event(actor.accountId(), actor.name(), action, at));
+            Version updated = new Version(v.dossierId(), v.code(), v.revision(), v.type(), v.title(), v.objectives(),
+                    v.content(), v.expectedResults(), v.recipient(), v.contentHash(), status, v.createdBy(), v.createdAt(),
+                    List.copyOf(signatures), stampedBy, stampedAt, issuedAt, returnedAt, List.copyOf(events));
+            List<Version> next = new ArrayList<>(old); next.set(next.indexOf(v), updated); return next;
+        });
+        return result.stream().filter(v -> v.type().equals(type) && v.revision() == revision).findFirst().orElseThrow();
+    }
+    private DossierItem visible(Session actor, long dossier) throws SQLException, BusinessException {
+        return store.listWorkflowDossiers(actor.accountId()).stream().filter(d -> d.id() == dossier).findFirst()
+                .orElseThrow(() -> error("Hồ sơ không tồn tại hoặc bạn không có quyền truy cập."));
+    }
+    private static String signingRole(Session actor, DossierItem item, String type) throws BusinessException {
+        if (CTSV.contains(actor.role())) return "CTSV";
+        if (type.equals("DE_CUONG")) {
+            if (actor.role().equals("SINH_VIEN") && item.studentAccountId() == actor.accountId()) return "SINH_VIEN";
+            if (Set.of("GIANG_VIEN_HUONG_DAN", "NGUOI_HUONG_DAN").contains(actor.role())
+                    && Objects.equals(item.advisorAccountId(), actor.accountId())) return "NGUOI_HUONG_DAN";
+        }
+        throw error("Bạn không phải bên được ký văn bản này. Kiểm tra phân công người hướng dẫn.");
+    }
+    private static void requireOffice(Session actor) throws BusinessException {
+        if (!CTSV.contains(actor.role()) && !actor.role().equals("QUAN_TRI")) throw error("Thao tác chỉ dành cho CTSV hoặc quản trị viên.");
+    }
+    private static void requireLetter(Version v) throws BusinessException {
+        if (!v.type().equals("GIAY_GIOI_THIEU")) throw error("Thao tác chỉ dành cho giấy giới thiệu.");
+    }
+    private static void requireStatus(Version v, String expected) throws BusinessException {
+        if (!v.status().equals(expected)) throw error("Văn bản phải ở trạng thái " + expected + ".");
+    }
+    private static String field(String value, String label, int max, boolean required) throws BusinessException {
+        String clean = value == null ? "" : value.trim();
+        if ((required && clean.isEmpty()) || clean.length() > max) throw error(label + " cần nhập và tối đa " + max + " ký tự.");
+        return clean;
+    }
+    private static String hash(long dossier, Draft draft) {
+        // Length prefixes avoid ambiguous concatenation between fields.
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String value : List.of("" + dossier, draft.type(), draft.title(), draft.objectives(), draft.content(), draft.expectedResults(), draft.recipient())) {
+                byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+                digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.length).array()); digest.update(bytes);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+    private static String now() { return LocalDateTime.now().toString(); }
+    private static BusinessException error(String message) { return new BusinessException(message); }
+}

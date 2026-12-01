@@ -1,3 +1,12 @@
 plugins { id 'application' }
-dependencies { implementation project(':common') }
+dependencies {
+    implementation project(':common')
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.19.4'
+}
 application { mainClass = 'vn.quanlythuctap.client.ClientMain' }
+
+tasks.register('vanbanRun', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.DocumentClientMain'
+}
