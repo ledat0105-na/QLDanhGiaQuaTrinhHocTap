@@ -31,6 +31,8 @@ public final class DemoStore implements WorkflowStore {
         }
         sampleAccounts.put("demo_gv", new Account(11, "Giảng viên mẫu", hash,
                 "GIANG_VIEN_HUONG_DAN", false, false));
+        sampleAccounts.put("demo_gv2", new Account(16, "Giảng viên nhóm khác", hash,
+                "GIANG_VIEN_HUONG_DAN", false, false));
         sampleAccounts.put("demo_pdt", new Account(12, "Nhân viên phòng đào tạo", hash,
                 "NHAN_VIEN_DAO_TAO", false, false));
         sampleAccounts.put("demo_ctsv", new Account(13, "Nhân viên công tác sinh viên", hash,
