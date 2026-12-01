@@ -116,7 +116,7 @@ public final class DemoStore implements WorkflowStore {
             throw new BusinessException("Đã có hồ sơ trong đợt.");
         String organisation = organisationId == 0 ? "Chưa có đơn vị" : organisations()[0].name();
         String status = organisationId == 0 ? "CHO_GOI_DON_VI" : "CHO_DUYET";
-        records.add(new Entry(accountId, new Dossier(nextId++, byId(accountId).name(), rounds(accountId)[0].name(),
+        records.add(new Entry(accountId, new Dossier(nextId++, byId(accountId).name(), active.name(),
                 organisation, position, description, status)));
     }
 
@@ -216,13 +216,20 @@ public final class DemoStore implements WorkflowStore {
         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
         Account student = byId(draft.studentId());
         if (student == null || !student.student()) throw new BusinessException("Không tìm thấy sinh viên.");
-        if (planRounds.stream().noneMatch(round -> round.id() == roundId))
+        PlanRound round = planRounds.stream().filter(item -> item.id() == roundId).findFirst().orElse(null);
+        if (round == null)
             throw new BusinessException("Không tìm thấy đợt thực tập.");
-        var details = draft.criteria().stream().map(c -> new Criterion(1, c.name(), c.threshold(),
-                c.comparedValue(), c.evidence(), c.passed(), LocalDateTime.now())).toList();
+        if (records.stream().anyMatch(entry -> entry.owner() == draft.studentId()
+                && entry.dossier().round().equals(round.name())))
+            throw new BusinessException("Không thể sửa kết quả xét sau khi sinh viên đã nộp hồ sơ.");
+        var details = new ArrayList<Criterion>();
+        long criterionId = 1;
+        for (var criterion : draft.criteria())
+            details.add(new Criterion(criterionId++, criterion.name(), criterion.threshold(),
+                    criterion.comparedValue(), criterion.evidence(), criterion.passed(), LocalDateTime.now()));
         String code = "SV" + String.format("%04d", student.id());
         var result = new EligibilityResult(draft.studentId(), roundId, draft.studentId(), code, student.name(),
-                draft.eligible() ? "DAT" : "KHONG_DAT", draft.reason(), LocalDateTime.now(), details);
+                draft.eligible() ? "DAT" : "KHONG_DAT", draft.reason(), LocalDateTime.now(), List.copyOf(details));
         eligibility.put(roundId + ":" + draft.studentId(), result);
         return result;
     }
@@ -300,6 +307,21 @@ public final class DemoStore implements WorkflowStore {
             records.set(i, new Entry(old.owner(), new Dossier(item.id(), item.student(), item.round(),
                     organisations()[0].name(), item.position(), item.description(), "CHO_DUYET")));
             organisationByDossier.put(dossierId, organisationId);
+            return;
+        }
+        throw new BusinessException("Không tìm thấy hồ sơ.");
+    }
+
+    @Override public synchronized void receiveDossier(long actorAccountId, long dossierId) throws BusinessException {
+        requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        for (int i = 0; i < records.size(); i++) {
+            Entry entry = records.get(i);
+            if (entry.dossier().id() != dossierId) continue;
+            Dossier old = entry.dossier();
+            if (!old.status().equals("CHO_TIEP_NHAN"))
+                throw new BusinessException("Chỉ hồ sơ đã được Trưởng khoa duyệt mới được xác nhận tiếp nhận.");
+            records.set(i, new Entry(entry.owner(), new Dossier(old.id(), old.student(), old.round(),
+                    old.organisation(), old.position(), old.description(), "DA_TIEP_NHAN")));
             return;
         }
         throw new BusinessException("Không tìm thấy hồ sơ.");

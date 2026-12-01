@@ -3,6 +3,7 @@ package vn.quanlythuctap.server.controller;
 import java.rmi.RemoteException;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.api.InternshipRemote.Round;
 import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.server.model.WorkflowStore;
 import vn.quanlythuctap.server.model.WorkflowStore.*;
@@ -46,9 +48,13 @@ public final class WorkflowApiController {
         requireRole(session, "SINH_VIEN", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
         List<PlanRound> rounds = store.listPlanRounds(accountId(session));
         if (!session.student()) return rounds;
+        var eligibleRoundIds = new HashSet<Long>();
+        for (Round round : store.rounds(accountId(session)))
+            if ("DAT".equals(round.eligibility())) eligibleRoundIds.add(round.id());
         LocalDateTime now = LocalDateTime.now();
         return rounds.stream().filter(r -> r.status().equals("MO_DANG_KY")
-                && !now.isBefore(r.opensAt()) && !now.isAfter(r.closesAt())).toList();
+                && !now.isBefore(r.opensAt()) && !now.isAfter(r.closesAt())
+                && eligibleRoundIds.contains(r.id())).toList();
     }
 
     @PostMapping("/rounds")
@@ -146,6 +152,15 @@ public final class WorkflowApiController {
         return store.listWorkflowDossiers(accountId(session));
     }
 
+    @GetMapping("/me/ket-qua")
+    public List<PublishedGrade> myPublishedGrades(
+            @RequestHeader(value = "Authorization", required = false) String authorization)
+            throws RemoteException, SQLException {
+        Session session = current(authorization);
+        requireRole(session, "SINH_VIEN");
+        return store.listPublishedGrades(accountId(session));
+    }
+
     @PostMapping("/dossiers")
     public ApiMessage submit(@RequestHeader(value = "Authorization", required = false) String authorization,
                              @RequestBody DossierRequest request)
@@ -181,6 +196,16 @@ public final class WorkflowApiController {
         if (request == null || request.organisationId() <= 0) throw badRequest("Chọn đơn vị thực tập.");
         store.assignOrganisation(accountId(session), dossierId, request.organisationId());
         return new ApiMessage("Đã bổ sung đơn vị và chuyển hồ sơ sang chờ duyệt.");
+    }
+
+    @PostMapping("/dossiers/{dossierId}/intake")
+    public ApiMessage receiveDossier(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                     @PathVariable long dossierId)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
+        requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        store.receiveDossier(accountId(session), dossierId);
+        return new ApiMessage("Đã xác nhận tiếp nhận hồ sơ.");
     }
 
     @PostMapping("/dossiers/{dossierId}/decision")
