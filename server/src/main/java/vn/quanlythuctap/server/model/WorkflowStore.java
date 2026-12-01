@@ -1,6 +1,7 @@
 package vn.quanlythuctap.server.model;
 
 import java.sql.SQLException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -28,8 +29,11 @@ public interface WorkflowStore extends InternshipStore {
                        String position, String description, String status, Long advisorAccountId,
                        String advisorName, LocalDateTime submittedAt) {}
     record UserSummary(long accountId, String fullName, String role) {}
+    record PublishedGrade(long id, String semester, String schoolYear, String roundName,
+                          BigDecimal score, String conclusion, String comments, LocalDateTime publishedAt) {}
 
     List<PlanRound> listPlanRounds(long accountId) throws SQLException;
+    List<PublishedGrade> listPublishedGrades(long studentAccountId) throws SQLException;
     PlanRound createPlanRound(long actorAccountId, RoundDraft draft) throws SQLException, BusinessException;
     PlanRound changePlanRoundStatus(long actorAccountId, long roundId, String status)
             throws SQLException, BusinessException;

@@ -146,6 +146,15 @@ public final class WorkflowApiController {
         return store.listWorkflowDossiers(accountId(session));
     }
 
+    @GetMapping("/me/ket-qua")
+    public List<PublishedGrade> myPublishedGrades(
+            @RequestHeader(value = "Authorization", required = false) String authorization)
+            throws RemoteException, SQLException {
+        Session session = current(authorization);
+        requireRole(session, "SINH_VIEN");
+        return store.listPublishedGrades(accountId(session));
+    }
+
     @PostMapping("/dossiers")
     public ApiMessage submit(@RequestHeader(value = "Authorization", required = false) String authorization,
                              @RequestBody DossierRequest request)

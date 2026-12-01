@@ -38,6 +38,8 @@ Mặc định server dùng cấu hình `demo` lưu dữ liệu trong bộ nhớ.
 
 Các route chính: `GET/POST /api/rounds`, `PUT /api/rounds/{id}/status`, `GET/POST /api/rounds/{id}/eligibility`, `POST /api/dossiers`, `GET /api/dossiers`, `POST /api/dossiers/{id}/advisor`, `POST /api/dossiers/{id}/organisation`, `POST /api/dossiers/{id}/decision` và `GET /api/monitoring/intake`. Route tạo đợt/xét điều kiện chỉ dành cho Phòng Đào tạo và quản trị; duyệt đợt/hồ sơ chỉ dành cho Trưởng khoa có phạm vi; sinh viên chỉ được nộp hồ sơ của mình. API trả HTTP 401 nếu chưa đăng nhập, 403 nếu sai role, 400 nếu dữ liệu hoặc chuyển trạng thái không hợp lệ.
 
+Sinh viên dùng `GET /api/me/ket-qua` để xem điểm và nhận xét của chính mình. API chỉ trả các kết quả có trạng thái `DA_GHI_NHAN`; `[]` nghĩa là chưa có kết quả được công bố, còn điểm `0.00` là một kết quả hợp lệ.
+
 Luồng trạng thái đợt: `NHAP` → `CHO_PHE_DUYET` → `DA_PHE_DUYET` → `MO_DANG_KY` → `DONG_DANG_KY` → `KET_THUC`; đợt có thể bị từ chối hoặc hủy theo quyền. Hồ sơ thiếu đơn vị ở trạng thái `CHO_GOI_DON_VI`; Trưởng khoa/Phòng Đào tạo gán đơn vị để đưa hồ sơ sang `CHO_DUYET`. Hồ sơ có đơn vị được Trưởng khoa duyệt thành `CHO_TIEP_NHAN` hoặc từ chối thành `TU_CHOI`.
 
 ## Lưu hồ sơ trong MySQL

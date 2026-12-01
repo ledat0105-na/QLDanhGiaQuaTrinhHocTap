@@ -2,7 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 const state = { auth: null, activeMenu: "", toastTimer: null };
 
 const titles = {
-  registration: "Đăng ký thực tập", "my-dossiers": "Hồ sơ của tôi", assigned: "Hồ sơ được phân công",
+  results: "Điểm và nhận xét", registration: "Đăng ký thực tập", "my-dossiers": "Hồ sơ của tôi", assigned: "Hồ sơ được phân công",
   review: "Duyệt hồ sơ", "missing-unit": "Hồ sơ thiếu đơn vị", rounds: "Kế hoạch và đợt",
   eligibility: "Xét điều kiện", intake: "Tiếp nhận và phân công", monitoring: "Theo dõi hồ sơ", dossiers: "Hồ sơ"
 };
@@ -81,6 +81,7 @@ async function openMenu(id) {
   try {
     if (id === "rounds") await renderRounds(content);
     else if (id === "eligibility") await renderEligibility(content);
+    else if (id === "results") await renderResults(content);
     else if (id === "registration") await renderRegistration(content);
     else await renderDossiers(content, id);
   } catch (error) { content.innerHTML = `<div class="card empty">${escapeHtml(error.message)}</div>`; }
@@ -99,6 +100,20 @@ function statusPill(status) {
 function table(headers, rows) {
   if (!rows.length) return '<div class="empty">Chưa có dữ liệu.</div>';
   return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+}
+
+async function renderResults(root) {
+  const results = await api("/api/me/ket-qua");
+  root.innerHTML = intro("Điểm và nhận xét", "Kết quả chỉ hiển thị sau khi Phòng Đào tạo đã ghi nhận và công bố.");
+  if (!results.length) {
+    root.innerHTML += '<div class="card empty">Chưa có kết quả được công bố.</div>';
+    return;
+  }
+  const rows = results.map(item => `<tr><td>${escapeHtml(item.semester)}</td><td>${escapeHtml(item.schoolYear)}</td>
+    <td>${escapeHtml(item.roundName)}</td><td>${Number(item.score).toFixed(2)}</td>
+    <td>${escapeHtml(item.conclusion === "DAT" ? "Đạt" : "Chưa đạt")}</td>
+    <td>${escapeHtml(item.comments || "Chưa có nhận xét.").replace(/\n/g, "<br>")}</td></tr>`);
+  root.innerHTML += `<div class="card">${table(["Học kỳ","Năm học","Đợt thực tập","Điểm","Kết luận","Nhận xét"], rows)}</div>`;
 }
 
 async function renderRounds(root) {
