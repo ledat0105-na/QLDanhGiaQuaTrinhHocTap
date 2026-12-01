@@ -38,15 +38,9 @@ Mặc định server dùng cấu hình `demo` lưu dữ liệu trong bộ nhớ.
 
 Các route chính: `GET/POST /api/rounds`, `PUT /api/rounds/{id}/status`, `GET/POST /api/rounds/{id}/eligibility`, `GET /api/students?departmentId={id}`, `POST /api/dossiers`, `GET /api/dossiers`, `POST /api/dossiers/{id}/advisor`, `POST /api/dossiers/{id}/organisation`, `POST /api/dossiers/{id}/decision`, `POST /api/dossiers/{id}/intake` và `GET /api/monitoring/intake`. Route tạo đợt/xét điều kiện chỉ dành cho Phòng Đào tạo và quản trị; duyệt đợt/hồ sơ chỉ dành cho Trưởng khoa có phạm vi; xác nhận tiếp nhận dành cho Phòng Đào tạo; sinh viên chỉ được nộp hồ sơ của mình. API trả HTTP 401 nếu chưa đăng nhập, 403 nếu sai role, 400 nếu dữ liệu hoặc chuyển trạng thái không hợp lệ.
 
-### Hợp đồng API
+Sinh viên dùng `GET /api/me/ket-qua` để xem điểm và nhận xét của chính mình. API chỉ trả các kết quả có trạng thái `DA_GHI_NHAN`; `[]` nghĩa là chưa có kết quả được công bố, còn điểm `0.00` là một kết quả hợp lệ.
 
-Các request có xác thực gửi `Authorization: Bearer <token>`. Đăng nhập nhận `username` và `password`; phản hồi `/api/auth/login` và `/api/auth/me` có dạng `{ "token", "accountId", "name", "role", "menu": [{"id", "label"}] }`. Menu theo role: sinh viên có `registration`/`my-dossiers`; GVHD có `assigned`; Trưởng khoa có `review`/`missing-unit`/`rounds`; Phòng Đào tạo có `rounds`/`eligibility`/`intake`; CTSV có `monitoring`; quản trị có `rounds`/`eligibility`/`intake`/`monitoring`.
-
-`POST /api/rounds` nhận `{ "departmentId", "name", "semester", "schoolYear", "startDate", "endDate", "opensAt", "closesAt", "reportAt", "proposal" }`; ngày dùng `yyyy-MM-dd`, thời điểm dùng ISO local datetime. `PUT /api/rounds/{id}/status` nhận `{ "status" }`. `POST /api/rounds/{id}/eligibility` nhận `{ "studentId", "eligible", "reason", "criteria": [{"name", "threshold", "comparedValue", "evidence", "passed"}] }`; kết luận phải khớp với kết quả tất cả tiêu chí.
-
-`POST /api/dossiers` nhận `{ "roundId", "organisationId", "position", "description" }`; `organisationId: 0` biểu thị chưa có đơn vị. Phân công GVHD nhận `{ "advisorAccountId" }` tại `/api/dossiers/{id}/advisor`; bổ sung đơn vị nhận `{ "organisationId" }` tại `/api/dossiers/{id}/organisation`; quyết định duyệt nhận `{ "approve", "reason" }` tại `/api/dossiers/{id}/decision`; Phòng Đào tạo xác nhận tiếp nhận qua `POST /api/dossiers/{id}/intake` không cần body. Lỗi API trả JSON `{ "time", "message" }` cùng mã HTTP tương ứng.
-
-Luồng trạng thái đợt: `NHAP` → `CHO_PHE_DUYET` → `DA_PHE_DUYET` → `MO_DANG_KY` → `DONG_DANG_KY` → `KET_THUC`; đợt có thể bị từ chối hoặc hủy theo quyền. Hồ sơ thiếu đơn vị ở trạng thái `CHO_GOI_DON_VI`; Trưởng khoa/Phòng Đào tạo gán đơn vị để đưa hồ sơ sang `CHO_DUYET`. Hồ sơ có đơn vị được Trưởng khoa duyệt thành `CHO_TIEP_NHAN` hoặc từ chối thành `TU_CHOI`. Phòng Đào tạo xác nhận hồ sơ đã nhận để chuyển `CHO_TIEP_NHAN` thành `DA_TIEP_NHAN`. Chỉ sinh viên có kết luận đạt mới thấy đợt đủ điều kiện đăng ký; kết quả xét lưu nhiều tiêu chí và minh chứng, thuộc Khoa của sinh viên và đợt.
+Luồng trạng thái đợt: `NHAP` → `CHO_PHE_DUYET` → `DA_PHE_DUYET` → `MO_DANG_KY` → `DONG_DANG_KY` → `KET_THUC`; đợt có thể bị từ chối hoặc hủy theo quyền. Hồ sơ thiếu đơn vị ở trạng thái `CHO_GOI_DON_VI`; Trưởng khoa/Phòng Đào tạo gán đơn vị để đưa hồ sơ sang `CHO_DUYET`. Hồ sơ có đơn vị được Trưởng khoa duyệt thành `CHO_TIEP_NHAN` hoặc từ chối thành `TU_CHOI`.
 
 ## Lưu hồ sơ trong MySQL
 

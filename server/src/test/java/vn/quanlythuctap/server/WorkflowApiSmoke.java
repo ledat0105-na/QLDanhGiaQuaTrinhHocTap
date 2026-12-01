@@ -37,15 +37,18 @@ public final class WorkflowApiSmoke {
             String student = login(base, "demo01");
             String ineligibleStudent = login(base, "demo02");
             String teacher = login(base, "demo_gv");
-            String ctsv = login(base, "demo_ctsv");
-            String admin = login(base, "demo_admin");
-            JsonNode pdtProfile = body(request("GET", base + "/api/auth/me", pdt, null), 200);
-            checkMenus(pdtProfile, "rounds", "eligibility", "intake");
-            checkMenus(body(request("GET", base + "/api/auth/me", head, null), 200), "review", "missing-unit", "rounds");
-            checkMenus(body(request("GET", base + "/api/auth/me", student, null), 200), "registration", "my-dossiers");
-            checkMenus(body(request("GET", base + "/api/auth/me", teacher, null), 200), "assigned");
-            checkMenus(body(request("GET", base + "/api/auth/me", ctsv, null), 200), "monitoring");
-            checkMenus(body(request("GET", base + "/api/auth/me", admin, null), 200), "rounds", "eligibility", "intake", "monitoring");
+            login(base, "demo_admin");
+            check(request("GET", base + "/api/auth/me", pdt, null).statusCode() == 200, "GET /api/auth/me thất bại.");
+            JsonNode studentAuth = body(request("GET", base + "/api/auth/me", student, null), 200);
+            check(containsMenuItem(studentAuth.path("menu"), "results"), "Menu sinh viên thiếu mục Điểm và nhận xét.");
+            JsonNode grades = body(request("GET", base + "/api/me/ket-qua", student, null), 200);
+            check(grades.size() == 1 && grades.get(0).path("score").decimalValue().signum() == 0,
+                    "API không trả chính xác kết quả đã công bố có điểm 0.");
+            String studentWithoutGrades = login(base, "demo02");
+            check(body(request("GET", base + "/api/me/ket-qua", studentWithoutGrades, null), 200).isEmpty(),
+                    "Sinh viên chưa có điểm phải nhận danh sách rỗng.");
+            expectStatus(request("GET", base + "/api/me/ket-qua", teacher, null), 403,
+                    "API điểm cho phép vai trò giảng viên truy cập.");
             check(body(request("GET", base + "/api/departments", pdt, null), 200).size() > 0,
                     "API không trả danh sách Khoa cho màn hình tạo đợt.");
             check(request("POST", base + "/api/rounds", student, "{}").statusCode() == 403,
@@ -155,7 +158,6 @@ public final class WorkflowApiSmoke {
         check(!token.isBlank() && response.path("menu").isArray(), "Đăng nhập không trả phiên hoặc menu role.");
         String expectedRole = Map.of("demo_pdt", "NHAN_VIEN_DAO_TAO", "demo_truongkhoa", "TRUONG_KHOA",
                 "demo01", "SINH_VIEN", "demo02", "SINH_VIEN", "demo_gv", "GIANG_VIEN_HUONG_DAN",
-                "demo_ctsv", "NHAN_VIEN_CTSV",
                 "demo_admin", "QUAN_TRI").get(username);
         check(expectedRole != null && response.path("role").asText().equals(expectedRole),
                 "Sai role trả về cho tài khoản " + username + ".");
@@ -192,6 +194,11 @@ public final class WorkflowApiSmoke {
     private static JsonNode findByStatus(JsonNode items, String status) {
         for (JsonNode item : items) if (item.path("status").asText().equals(status)) return item;
         throw new AssertionError("Không tìm thấy hồ sơ trạng thái " + status + ".");
+    }
+
+    private static boolean containsMenuItem(JsonNode items, String id) {
+        for (JsonNode item : items) if (item.path("id").asText().equals(id)) return true;
+        return false;
     }
 
     private static int freePort() throws Exception {

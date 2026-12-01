@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import vn.quanlythuctap.api.BusinessException;
@@ -119,6 +120,13 @@ public final class DemoStore implements WorkflowStore {
     }
 
     @Override public synchronized List<PlanRound> listPlanRounds(long accountId) { return List.copyOf(planRounds); }
+
+    @Override public List<PublishedGrade> listPublishedGrades(long studentAccountId) {
+        if (studentAccountId != 1) return List.of();
+        return List.of(new PublishedGrade(1, "Học kỳ 1", "2026-2027", "Đợt thực tập minh họa",
+                BigDecimal.ZERO, "KHONG_DAT", "Điểm mẫu 0.00 để kiểm tra hiển thị; nhận xét đã công bố.",
+                LocalDateTime.now()));
+    }
 
     @Override public synchronized PlanRound createPlanRound(long actorAccountId, RoundDraft draft)
             throws BusinessException {

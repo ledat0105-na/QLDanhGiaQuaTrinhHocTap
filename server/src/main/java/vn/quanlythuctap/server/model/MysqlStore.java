@@ -1,6 +1,7 @@
 package vn.quanlythuctap.server.model;
 
 import java.sql.*;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -135,6 +136,29 @@ public final class MysqlStore implements WorkflowStore {
                OR (d.trang_thai='MO_DANG_KY' AND CURRENT_TIMESTAMP BETWEEN d.mo_dang_ky AND d.dong_dang_ky)
             ORDER BY id_dot DESC LIMIT 500
             """, MysqlStore::planRound, accountId, accountId);
+    }
+
+    @Override public List<PublishedGrade> listPublishedGrades(long studentAccountId) throws SQLException {
+        return query("""
+            SELECT k.id_ket_qua,d.hoc_ky,d.nam_hoc,d.ten_dot,k.diem_tong_ket,k.ket_luan,
+                   COALESCE((SELECT GROUP_CONCAT(NULLIF(TRIM(p.nhan_xet_chung),'')
+                                                 ORDER BY p.id_phieu SEPARATOR '\n')
+                             FROM phieu_danh_gia p
+                             WHERE p.id_ho_so=h.id_ho_so AND p.trang_thai='DA_XAC_NHAN'),''),
+                   k.ngay_ghi_nhan
+            FROM ket_qua_thuc_tap k
+            JOIN ho_so_thuc_tap h ON h.id_ho_so=k.id_ho_so
+            JOIN xet_dieu_kien x ON x.id_xet=h.id_xet
+            JOIN sinh_vien s ON s.id_sinh_vien=x.id_sinh_vien
+            JOIN ke_hoach_va_dot_thuc_tap d ON d.id_dot=x.id_dot
+            WHERE s.id_tai_khoan=? AND k.trang_thai='DA_GHI_NHAN'
+            ORDER BY k.ngay_ghi_nhan DESC,k.id_ket_qua DESC LIMIT 200
+            """, r -> {
+                Timestamp published = r.getTimestamp(8);
+                return new PublishedGrade(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
+                        r.getBigDecimal(5), r.getString(6), r.getString(7),
+                        published == null ? null : published.toLocalDateTime());
+            }, studentAccountId);
     }
 
     @Override public PlanRound createPlanRound(long actorAccountId, RoundDraft draft)
