@@ -85,6 +85,11 @@ final class ClientController {
         });
     }
 
+    private void openAcademicCatalog() {
+        if (session == null) return;
+        new AcademicCatalogWindow(view, new AcademicCatalogApi(apiUrl), session).setVisible(true);
+    }
+
     private void signIn() {
         String username = view.username.getText();
         char[] password = view.password.getPassword();
