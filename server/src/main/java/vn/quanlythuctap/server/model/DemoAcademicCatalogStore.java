@@ -1,16 +1,20 @@
 package vn.quanlythuctap.server.model;
 
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.ConflictException;
-import vn.quanlythuctap.server.model.AcademicCatalogStore.*;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
     private final ArrayList<Semester> semesters = new ArrayList<>();
     private final ArrayList<Course> courses = new ArrayList<>();
     private final ArrayList<Faculty> faculties = new ArrayList<>();
+    private final Map<Long, Integer> activeClassesBySemester = new HashMap<>();
+    private final Map<Long, Integer> activeClassesByCourse = new HashMap<>();
     private long nextSemesterId = 1;
     private long nextCourseId = 1;
     private long nextFacultyId = 1;
@@ -30,10 +34,18 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
                 2, faculties.get(1).name(), "HOAT_DONG"));
     }
 
-    @Override public synchronized List<Semester> listSemesters() { return List.copyOf(semesters); }
-    @Override public synchronized Semester findSemester(long id) { return semester(id); }
+    @Override
+    public synchronized List<Semester> listSemesters() {
+        return List.copyOf(semesters);
+    }
 
-    @Override public synchronized Semester createSemester(SemesterDraft draft) throws ConflictException {
+    @Override
+    public synchronized Semester findSemester(long id) {
+        return semester(id);
+    }
+
+    @Override
+    public synchronized Semester createSemester(SemesterDraft draft) throws ConflictException {
         unique(semesters.stream().anyMatch(x -> x.code().equalsIgnoreCase(draft.code())), "Mã học kỳ đã tồn tại.");
         Semester result = new Semester(nextSemesterId++, draft.code(), draft.name(), draft.schoolYear(),
                 draft.startDate(), draft.endDate(), "HOAT_DONG");
@@ -41,7 +53,8 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
         return result;
     }
 
-    @Override public synchronized Semester updateSemester(long id, SemesterDraft draft)
+    @Override
+    public synchronized Semester updateSemester(long id, SemesterDraft draft)
             throws BusinessException, ConflictException {
         int index = semesterIndex(id);
         if (index < 0) throw new BusinessException("Không tìm thấy học kỳ.");
@@ -54,9 +67,12 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
         return result;
     }
 
-    @Override public synchronized Semester changeSemesterStatus(long id, String status) throws BusinessException {
+    @Override
+    public synchronized Semester changeSemesterStatus(long id, String status) throws BusinessException {
         int index = semesterIndex(id);
         if (index < 0) throw new BusinessException("Không tìm thấy học kỳ.");
+        if (status.equals("NGUNG_HOAT_DONG") && activeClassesBySemester.getOrDefault(id, 0) > 0)
+            throw new BusinessException("Không thể ngừng học kỳ vì vẫn còn lớp học phần đang hoạt động.");
         Semester old = semesters.get(index);
         Semester result = new Semester(id, old.code(), old.name(), old.schoolYear(),
                 old.startDate(), old.endDate(), status);
@@ -64,10 +80,18 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
         return result;
     }
 
-    @Override public synchronized List<Course> listCourses() { return List.copyOf(courses); }
-    @Override public synchronized Course findCourse(long id) { return course(id); }
+    @Override
+    public synchronized List<Course> listCourses() {
+        return List.copyOf(courses);
+    }
 
-    @Override public synchronized Course createCourse(CourseDraft draft)
+    @Override
+    public synchronized Course findCourse(long id) {
+        return course(id);
+    }
+
+    @Override
+    public synchronized Course createCourse(CourseDraft draft)
             throws BusinessException, ConflictException {
         unique(courses.stream().anyMatch(x -> x.code().equalsIgnoreCase(draft.code())), "Mã học phần đã tồn tại.");
         Faculty faculty = activeFaculty(draft.facultyId());
@@ -77,7 +101,8 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
         return result;
     }
 
-    @Override public synchronized Course updateCourse(long id, CourseDraft draft)
+    @Override
+    public synchronized Course updateCourse(long id, CourseDraft draft)
             throws BusinessException, ConflictException {
         int index = courseIndex(id);
         if (index < 0) throw new BusinessException("Không tìm thấy học phần.");
@@ -91,9 +116,12 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
         return result;
     }
 
-    @Override public synchronized Course changeCourseStatus(long id, String status) throws BusinessException {
+    @Override
+    public synchronized Course changeCourseStatus(long id, String status) throws BusinessException {
         int index = courseIndex(id);
         if (index < 0) throw new BusinessException("Không tìm thấy học phần.");
+        if (status.equals("NGUNG_HOAT_DONG") && activeClassesByCourse.getOrDefault(id, 0) > 0)
+            throw new BusinessException("Không thể ngừng học phần vì vẫn còn lớp học phần đang hoạt động.");
         Course old = courses.get(index);
         if (status.equals("HOAT_DONG")) activeFaculty(old.facultyId());
         Course result = new Course(id, old.code(), old.name(), old.credits(), old.facultyId(),
@@ -102,17 +130,26 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
         return result;
     }
 
-    @Override public synchronized List<Faculty> listFaculties() { return List.copyOf(faculties); }
-    @Override public synchronized Faculty findFaculty(long id) { return faculty(id); }
+    @Override
+    public synchronized List<Faculty> listFaculties() {
+        return List.copyOf(faculties);
+    }
 
-    @Override public synchronized Faculty createFaculty(FacultyDraft draft) throws ConflictException {
+    @Override
+    public synchronized Faculty findFaculty(long id) {
+        return faculty(id);
+    }
+
+    @Override
+    public synchronized Faculty createFaculty(FacultyDraft draft) throws ConflictException {
         unique(faculties.stream().anyMatch(x -> x.code().equalsIgnoreCase(draft.code())), "Mã khoa đã tồn tại.");
         Faculty result = new Faculty(nextFacultyId++, draft.code(), draft.name(), "HOAT_DONG");
         faculties.add(result);
         return result;
     }
 
-    @Override public synchronized Faculty updateFaculty(long id, FacultyDraft draft)
+    @Override
+    public synchronized Faculty updateFaculty(long id, FacultyDraft draft)
             throws BusinessException, ConflictException {
         int index = facultyIndex(id);
         if (index < 0) throw new BusinessException("Không tìm thấy khoa.");
@@ -129,7 +166,8 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
         return result;
     }
 
-    @Override public synchronized Faculty changeFacultyStatus(long id, String status) throws BusinessException {
+    @Override
+    public synchronized Faculty changeFacultyStatus(long id, String status) throws BusinessException {
         int index = facultyIndex(id);
         if (index < 0) throw new BusinessException("Không tìm thấy khoa.");
         if (status.equals("NGUNG_HOAT_DONG") && courses.stream()
@@ -141,12 +179,43 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
         return result;
     }
 
-    private Semester semester(long id) { int i = semesterIndex(id); return i < 0 ? null : semesters.get(i); }
-    private Course course(long id) { int i = courseIndex(id); return i < 0 ? null : courses.get(i); }
-    private Faculty faculty(long id) { int i = facultyIndex(id); return i < 0 ? null : faculties.get(i); }
-    private int semesterIndex(long id) { return index(semesters, id, Semester::id); }
-    private int courseIndex(long id) { return index(courses, id, Course::id); }
-    private int facultyIndex(long id) { return index(faculties, id, Faculty::id); }
+    private Semester semester(long id) {
+        int i = semesterIndex(id);
+        return i < 0 ? null : semesters.get(i);
+    }
+
+    private Course course(long id) {
+        int i = courseIndex(id);
+        return i < 0 ? null : courses.get(i);
+    }
+
+    private Faculty faculty(long id) {
+        int i = facultyIndex(id);
+        return i < 0 ? null : faculties.get(i);
+    }
+
+    private int semesterIndex(long id) {
+        return index(semesters, id, Semester::id);
+    }
+
+    private int courseIndex(long id) {
+        return index(courses, id, Course::id);
+    }
+
+    private int facultyIndex(long id) {
+        return index(faculties, id, Faculty::id);
+    }
+
+    public synchronized void adjustActiveClassCount(long semesterId, long courseId, int change) {
+        adjust(activeClassesBySemester, semesterId, change);
+        adjust(activeClassesByCourse, courseId, change);
+    }
+
+    private static void adjust(Map<Long, Integer> counts, long id, int change) {
+        int next = counts.getOrDefault(id, 0) + change;
+        if (next <= 0) counts.remove(id);
+        else counts.put(id, next);
+    }
 
     private static <T> int index(List<T> values, long id, java.util.function.ToLongFunction<T> idOf) {
         for (int i = 0; i < values.size(); i++) if (idOf.applyAsLong(values.get(i)) == id) return i;

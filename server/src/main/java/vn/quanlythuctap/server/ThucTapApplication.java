@@ -5,12 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 import vn.quanlythuctap.server.controller.InternshipController;
-import vn.quanlythuctap.server.model.DemoStore;
-import vn.quanlythuctap.server.model.MysqlStore;
-import vn.quanlythuctap.server.model.WorkflowStore;
-import vn.quanlythuctap.server.model.AcademicCatalogStore;
-import vn.quanlythuctap.server.model.DemoAcademicCatalogStore;
-import vn.quanlythuctap.server.model.MysqlAcademicCatalogStore;
+import vn.quanlythuctap.server.model.*;
 
 @SpringBootApplication
 public class ThucTapApplication {
@@ -18,7 +13,8 @@ public class ThucTapApplication {
         SpringApplication.run(ThucTapApplication.class, args);
     }
 
-    @Bean WorkflowStore store(Environment env) throws Exception {
+    @Bean
+    WorkflowStore store(Environment env) throws Exception {
         return switch (env.getRequiredProperty("internship.mode")) {
             case "demo" -> new DemoStore();
             case "mysql" -> new MysqlStore(env.getRequiredProperty("internship.jdbc-url"),
@@ -27,7 +23,8 @@ public class ThucTapApplication {
         };
     }
 
-    @Bean AcademicCatalogStore academicCatalogStore(Environment env) {
+    @Bean
+    AcademicCatalogStore academicCatalogStore(Environment env) {
         return switch (env.getRequiredProperty("internship.mode")) {
             case "demo" -> new DemoAcademicCatalogStore();
             case "mysql" -> new MysqlAcademicCatalogStore(env.getRequiredProperty("internship.jdbc-url"),
@@ -36,7 +33,28 @@ public class ThucTapApplication {
         };
     }
 
-    @Bean InternshipController internshipController(WorkflowStore store) {
+    @Bean
+    CourseClassStore courseClassStore(Environment env, AcademicCatalogStore catalog, WorkflowStore workflow) {
+        return switch (env.getRequiredProperty("internship.mode")) {
+            case "demo" -> new DemoCourseClassStore((DemoAcademicCatalogStore) catalog, workflow);
+            case "mysql" -> new MysqlCourseClassStore(env.getRequiredProperty("internship.jdbc-url"),
+                    env.getRequiredProperty("internship.jdbc-user"), env.getRequiredProperty("internship.jdbc-password"));
+            default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
+        };
+    }
+
+    @Bean
+    ClassRosterStore classRosterStore(Environment env, CourseClassStore classes, WorkflowStore workflow) {
+        return switch (env.getRequiredProperty("internship.mode")) {
+            case "demo" -> new DemoClassRosterStore((DemoCourseClassStore) classes, (DemoStore) workflow);
+            case "mysql" -> new MysqlClassRosterStore(env.getRequiredProperty("internship.jdbc-url"),
+                    env.getRequiredProperty("internship.jdbc-user"), env.getRequiredProperty("internship.jdbc-password"));
+            default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
+        };
+    }
+
+    @Bean
+    InternshipController internshipController(WorkflowStore store) {
         return new InternshipController(store);
     }
 

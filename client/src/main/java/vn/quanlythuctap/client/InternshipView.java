@@ -1,15 +1,12 @@
 package vn.quanlythuctap.client;
 
-import java.awt.BorderLayout;
-import java.awt.CardLayout;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
+import vn.quanlythuctap.api.InternshipRemote.Dossier;
+import vn.quanlythuctap.api.InternshipRemote.Session;
+
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
-import vn.quanlythuctap.api.InternshipRemote.*;
+import java.awt.*;
+import java.util.List;
 
 final class InternshipView extends JFrame {
     final JTextField username = new JTextField(20);
@@ -18,6 +15,7 @@ final class InternshipView extends JFrame {
     final JButton logout = new JButton("Đăng xuất");
     final JButton refresh = new JButton("Làm mới");
     final JButton catalog = new JButton("Danh mục học vụ");
+    final JButton courseClasses = new JButton("Lớp học phần");
     final JButton submit = new JButton("Nộp hồ sơ");
     final JButton approve = new JButton("Duyệt");
     final JButton reject = new JButton("Từ chối");
@@ -27,7 +25,10 @@ final class InternshipView extends JFrame {
     final JLabel status = new JLabel(" ");
     final DefaultTableModel model = new DefaultTableModel(
             new String[]{"Mã", "Sinh viên", "Đợt", "Đơn vị", "Vị trí", "Trạng thái"}, 0) {
-        @Override public boolean isCellEditable(int row, int column) { return false; }
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
     };
     final JTable table = new JTable(model);
     private Dossier[] dossiers = new Dossier[0];
@@ -84,7 +85,8 @@ final class InternshipView extends JFrame {
 
         var screen = new JPanel(new BorderLayout(6, 6));
         var actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        for (var item : new JComponent[]{account, refresh, catalog, submit, approve, reject, logout}) actions.add(item);
+        for (var item : new JComponent[]{account, refresh, catalog, courseClasses, submit, approve, reject, logout})
+            actions.add(item);
         screen.add(actions, BorderLayout.NORTH);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
@@ -106,6 +108,8 @@ final class InternshipView extends JFrame {
         approve.setVisible(session.facultyHead());
         reject.setVisible(session.facultyHead());
         catalog.setVisible(true);
+        courseClasses.setVisible(List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI",
+                "GIANG_VIEN_HUONG_DAN").contains(session.role()));
         status.setText(session.student() || session.facultyHead() ? " "
                 : "Chế độ xem hồ sơ. Tác vụ riêng cho vai trò này chưa được triển khai.");
         layout.show(cards, "dossiers");
@@ -132,7 +136,7 @@ final class InternshipView extends JFrame {
     }
 
     void busy(boolean busy) {
-        for (var button : new JButton[]{login, logout, refresh, catalog, submit, approve, reject})
+        for (var button : new JButton[]{login, logout, refresh, catalog, courseClasses, submit, approve, reject})
             button.setEnabled(!busy);
     }
 

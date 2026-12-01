@@ -29,6 +29,18 @@ tasks.register('lopHocPhanSmoke', JavaExec) {
     mainClass = 'vn.quanlythuctap.server.LopHocPhanApiSmoke'
 }
 
+tasks.register('lopSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.LopApiSmoke'
+}
+
+tasks.register('lopSinhVienSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.LopSinhVienApiSmoke'
+}
+
 tasks.register('passwordTool', JavaExec) {
     dependsOn classes
     classpath = sourceSets.main.runtimeClasspath

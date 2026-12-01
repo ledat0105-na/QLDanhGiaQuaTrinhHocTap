@@ -1,20 +1,28 @@
 package vn.quanlythuctap.client;
 
-import java.awt.GridLayout;
+import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.api.InternshipRemote;
+import vn.quanlythuctap.api.InternshipRemote.Dossier;
+import vn.quanlythuctap.api.InternshipRemote.Organisation;
+import vn.quanlythuctap.api.InternshipRemote.Round;
+import vn.quanlythuctap.api.InternshipRemote.Session;
+
+import javax.swing.*;
+import java.awt.*;
 import java.rmi.RemoteException;
 import java.rmi.registry.LocateRegistry;
 import java.util.Arrays;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
-import javax.swing.*;
-import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipRemote;
-import vn.quanlythuctap.api.InternshipRemote.*;
 
 final class ClientController {
-    private record Login(InternshipRemote remote, Session session) {}
-    private record Options(Round[] rounds, Organisation[] organisations) {}
+    private record Login(InternshipRemote remote, Session session) {
+    }
+
+    private record Options(Round[] rounds, Organisation[] organisations) {
+    }
+
     private final InternshipView view;
     private final String host;
     private final int port;
@@ -31,11 +39,13 @@ final class ClientController {
         view.logout.addActionListener(e -> signOut());
         view.refresh.addActionListener(e -> refresh());
         view.catalog.addActionListener(e -> openAcademicCatalog());
+        view.courseClasses.addActionListener(e -> openCourseClasses());
         view.submit.addActionListener(e -> openSubmission());
         view.approve.addActionListener(e -> decide(true));
         view.reject.addActionListener(e -> decide(false));
         view.table.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override public void mouseClicked(java.awt.event.MouseEvent event) {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent event) {
                 if (event.getClickCount() == 2 && view.selection() != null) {
                     var details = new JTextArea(view.selection().description(), 8, 40);
                     details.setEditable(false);
@@ -70,7 +80,10 @@ final class ClientController {
     }
 
     private void signOut() {
-        work(() -> { remote.logout(session.token()); return null; }, result -> {
+        work(() -> {
+            remote.logout(session.token());
+            return null;
+        }, result -> {
             session = null;
             remote = null;
             view.showLogin();
@@ -93,6 +106,11 @@ final class ClientController {
         catalog.setVisible(true);
     }
 
+    private void openCourseClasses() {
+        var window = new CourseClassWindow(view, new AcademicCatalogApi(apiUrl), session);
+        window.setVisible(true);
+    }
+
     private void openSubmission() {
         work(() -> new Options(remote.rounds(session.token()), remote.organisations(session.token())), options -> {
             if (options.rounds.length == 0) {
@@ -106,10 +124,14 @@ final class ClientController {
             var position = new JTextField(24);
             var description = new JTextField(24);
             var form = new JPanel(new GridLayout(0, 2, 8, 8));
-            form.add(new JLabel("Đợt và điều kiện")); form.add(round);
-            form.add(new JLabel("Đơn vị")); form.add(organisation);
-            form.add(new JLabel("Vị trí dự kiến")); form.add(position);
-            form.add(new JLabel("Mô tả")); form.add(description);
+            form.add(new JLabel("Đợt và điều kiện"));
+            form.add(round);
+            form.add(new JLabel("Đơn vị"));
+            form.add(organisation);
+            form.add(new JLabel("Vị trí dự kiến"));
+            form.add(position);
+            form.add(new JLabel("Mô tả"));
+            form.add(description);
             if (JOptionPane.showConfirmDialog(view, form, "Nộp hồ sơ", JOptionPane.OK_CANCEL_OPTION)
                     != JOptionPane.OK_OPTION) return;
             var selectedRound = (Round) round.getSelectedItem();
@@ -136,7 +158,10 @@ final class ClientController {
         if (reason == null) return;
         if (approve && JOptionPane.showConfirmDialog(view, "Duyệt hồ sơ số " + row.id() + "?",
                 "Xác nhận", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
-        work(() -> { remote.decide(session.token(), row.id(), approve, reason); return null; }, result -> {
+        work(() -> {
+            remote.decide(session.token(), row.id(), approve, reason);
+            return null;
+        }, result -> {
             showInfo(approve ? "Đã duyệt hồ sơ." : "Đã từ chối hồ sơ.");
             refresh();
         });
@@ -146,8 +171,13 @@ final class ClientController {
         view.busy(true);
         view.status.setText("Đang xử lý...");
         new SwingWorker<T, Void>() {
-            @Override protected T doInBackground() throws Exception { return action.call(); }
-            @Override protected void done() {
+            @Override
+            protected T doInBackground() throws Exception {
+                return action.call();
+            }
+
+            @Override
+            protected void done() {
                 view.busy(false);
                 try {
                     T result = get();
