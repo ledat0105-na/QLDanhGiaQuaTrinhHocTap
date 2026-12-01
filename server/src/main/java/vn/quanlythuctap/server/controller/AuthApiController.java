@@ -60,7 +60,8 @@ public final class AuthApiController {
 
     private static List<MenuItem> menu(String role) {
         return switch (role) {
-            case "SINH_VIEN" -> List.of(new MenuItem("registration", "Đăng ký thực tập"),
+            case "SINH_VIEN" -> List.of(new MenuItem("results", "Điểm và nhận xét"),
+                    new MenuItem("registration", "Đăng ký thực tập"),
                     new MenuItem("my-dossiers", "Hồ sơ của tôi"));
             case "GIANG_VIEN_HUONG_DAN", "NGUOI_HUONG_DAN" -> List.of(
                     new MenuItem("assigned", "Hồ sơ được phân công"));

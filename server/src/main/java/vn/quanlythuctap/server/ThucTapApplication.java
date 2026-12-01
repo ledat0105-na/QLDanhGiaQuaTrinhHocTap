@@ -8,6 +8,9 @@ import vn.quanlythuctap.server.controller.InternshipController;
 import vn.quanlythuctap.server.model.DemoStore;
 import vn.quanlythuctap.server.model.MysqlStore;
 import vn.quanlythuctap.server.model.WorkflowStore;
+import vn.quanlythuctap.server.model.AcademicCatalogStore;
+import vn.quanlythuctap.server.model.DemoAcademicCatalogStore;
+import vn.quanlythuctap.server.model.MysqlAcademicCatalogStore;
 
 @SpringBootApplication
 public class ThucTapApplication {
@@ -19,6 +22,15 @@ public class ThucTapApplication {
         return switch (env.getRequiredProperty("internship.mode")) {
             case "demo" -> new DemoStore();
             case "mysql" -> new MysqlStore(env.getRequiredProperty("internship.jdbc-url"),
+                    env.getRequiredProperty("internship.jdbc-user"), env.getRequiredProperty("internship.jdbc-password"));
+            default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
+        };
+    }
+
+    @Bean AcademicCatalogStore academicCatalogStore(Environment env) {
+        return switch (env.getRequiredProperty("internship.mode")) {
+            case "demo" -> new DemoAcademicCatalogStore();
+            case "mysql" -> new MysqlAcademicCatalogStore(env.getRequiredProperty("internship.jdbc-url"),
                     env.getRequiredProperty("internship.jdbc-user"), env.getRequiredProperty("internship.jdbc-password"));
             default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
         };

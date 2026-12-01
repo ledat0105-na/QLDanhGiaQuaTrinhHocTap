@@ -13,7 +13,7 @@
 1. Dùng File → Open, chọn thư mục chứa `settings.gradle` và import dưới dạng Gradle.
 2. Chọn JDK 17 cho Project SDK và Gradle JVM. Wrapper trong repo chọn Gradle 8.8. Lần đồng bộ đầu cần truy cập Gradle Plugin Portal và Maven Central.
 3. Chạy `:server:bootRun`. Server mở REST/web ở `http://localhost:8080` và RMI ở cổng 1099/1100.
-4. Mở `http://localhost:8080` để đăng nhập web. Nếu cần client Swing cũ, chạy thêm `:client:run`.
+4. Mở `http://localhost:8080` để đăng nhập web. Hoặc chạy `:client:run` để dùng ứng dụng Swing; Phòng Đào tạo có các tab Đợt thực tập và Xét điều kiện.
 
 Lệnh terminal tương ứng: `gradlew.bat :server:bootRun` và `gradlew.bat :client:run`. Chạy client trong terminal riêng.
 
@@ -25,18 +25,20 @@ Mặc định server dùng cấu hình `demo` lưu dữ liệu trong bộ nhớ.
 | --- | --- |
 | `demo01` đến `demo10` | Sinh viên. `demo02` chưa đủ điều kiện để nộp hồ sơ |
 | `demo_gv` | Giảng viên hướng dẫn, xem hồ sơ được phân công |
-| `demo_pdt` | Phòng Đào tạo, xem hồ sơ |
+| `demo_pdt` | Phòng Đào tạo, tạo/gửi duyệt đợt, mở đăng ký và xét điều kiện sinh viên |
 | `demo_ctsv` | Phòng Công tác sinh viên, xem hồ sơ |
 | `demo_truongkhoa` | Trưởng khoa, xem và duyệt hoặc từ chối hồ sơ đang chờ duyệt |
 | `demo_admin` | Quản trị viên, xem hồ sơ |
 
-Đăng nhập `demo_pdt` để tạo đợt và xét điều kiện; dùng `demo_truongkhoa` để duyệt đợt và xử lý hồ sơ. Sinh viên `demo01` có thể nộp hồ sơ. Các vai trò nhân sự có menu theo quyền. Tên cũ `sv01`, `sv02` và `truongkhoa` vẫn dùng được trong chế độ demo.
+Đăng nhập `demo_pdt` để tạo đợt, gửi Trưởng khoa duyệt, mở đăng ký và xét điều kiện; dùng `demo_truongkhoa` để duyệt đợt và xử lý hồ sơ. Trong Swing, các chức năng của Phòng Đào tạo nằm ở tab **Đợt thực tập** và **Xét điều kiện**. Sinh viên `demo01` có thể nộp hồ sơ. Các vai trò nhân sự có menu theo quyền. Tên cũ `sv01`, `sv02` và `truongkhoa` vẫn dùng được trong chế độ demo.
 
 ## REST API và quyền truy cập
 
 Đăng nhập qua `POST /api/auth/login` với JSON `{ "username": "demo01", "password": "Demo@12345" }`. Phản hồi trả về token phiên, role và menu phù hợp. Gửi token ở header `Authorization: Bearer <token>`. `GET /api/auth/me` xác thực phiên hiện tại; `POST /api/auth/logout` kết thúc phiên. Phiên hết hạn sau 2 giờ hoặc khi đăng xuất.
 
-Các route chính: `GET/POST /api/rounds`, `PUT /api/rounds/{id}/status`, `GET/POST /api/rounds/{id}/eligibility`, `POST /api/dossiers`, `GET /api/dossiers`, `POST /api/dossiers/{id}/advisor`, `POST /api/dossiers/{id}/organisation`, `POST /api/dossiers/{id}/decision` và `GET /api/monitoring/intake`. Route tạo đợt/xét điều kiện chỉ dành cho Phòng Đào tạo và quản trị; duyệt đợt/hồ sơ chỉ dành cho Trưởng khoa có phạm vi; sinh viên chỉ được nộp hồ sơ của mình. API trả HTTP 401 nếu chưa đăng nhập, 403 nếu sai role, 400 nếu dữ liệu hoặc chuyển trạng thái không hợp lệ.
+Các route chính: `GET/POST /api/rounds`, `PUT /api/rounds/{id}/status`, `GET/POST /api/rounds/{id}/eligibility`, `GET /api/students?departmentId={id}`, `POST /api/dossiers`, `GET /api/dossiers`, `POST /api/dossiers/{id}/advisor`, `POST /api/dossiers/{id}/organisation`, `POST /api/dossiers/{id}/decision`, `POST /api/dossiers/{id}/intake` và `GET /api/monitoring/intake`. Route tạo đợt/xét điều kiện chỉ dành cho Phòng Đào tạo và quản trị; duyệt đợt/hồ sơ chỉ dành cho Trưởng khoa có phạm vi; xác nhận tiếp nhận dành cho Phòng Đào tạo; sinh viên chỉ được nộp hồ sơ của mình. API trả HTTP 401 nếu chưa đăng nhập, 403 nếu sai role, 400 nếu dữ liệu hoặc chuyển trạng thái không hợp lệ.
+
+Sinh viên dùng `GET /api/me/ket-qua` để xem điểm và nhận xét của chính mình. API chỉ trả các kết quả có trạng thái `DA_GHI_NHAN`; `[]` nghĩa là chưa có kết quả được công bố, còn điểm `0.00` là một kết quả hợp lệ.
 
 Luồng trạng thái đợt: `NHAP` → `CHO_PHE_DUYET` → `DA_PHE_DUYET` → `MO_DANG_KY` → `DONG_DANG_KY` → `KET_THUC`; đợt có thể bị từ chối hoặc hủy theo quyền. Hồ sơ thiếu đơn vị ở trạng thái `CHO_GOI_DON_VI`; Trưởng khoa/Phòng Đào tạo gán đơn vị để đưa hồ sơ sang `CHO_DUYET`. Hồ sơ có đơn vị được Trưởng khoa duyệt thành `CHO_TIEP_NHAN` hoặc từ chối thành `TU_CHOI`.
 
@@ -51,6 +53,12 @@ RMI mặc định chỉ lắng nghe trên loopback. Nếu demo hai máy, có th�
 
 ## Kiểm thử
 
-Chạy `gradlew.bat :server:apiSmoke` để kiểm tra REST login/session, role, tạo và duyệt đợt, xét điều kiện kèm minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị và duyệt hồ sơ. Chạy `gradlew.bat :server:rmiSmoke` để kiểm tra tương thích RMI; hai cổng thử 22899 và 22900 phải còn trống.
+Chạy `gradlew.bat :server:apiSmoke` để kiểm tra REST login/session, role, tạo và duyệt đợt, lọc đợt theo điều kiện, xét điều kiện kèm minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị, duyệt và xác nhận tiếp nhận. Chạy `gradlew.bat :server:rmiSmoke` để kiểm tra client RMI gồm tải danh mục cho Phòng Đào tạo, tạo đợt, gửi duyệt, Trưởng khoa duyệt, mở đăng ký, lưu kết quả xét/minh chứng và chặn sai quyền; hai cổng thử 22899 và 22900 phải còn trống.
+
+Chạy `gradlew.bat :server:lopHocPhanSmoke` để kiểm tra CRUD học kỳ, học phần, khoa, dữ liệu sai và phân quyền trên store demo.
 
 Web UI hiện hỗ trợ tạo và duyệt đợt, xét điều kiện kèm minh chứng, nộp hồ sơ, chuyển hồ sơ thiếu đơn vị sang xử lý, phân công GVHD và theo dõi hồ sơ theo role. Các phân hệ phát hành giấy, tiếp nhận thực tế, nhật ký và đánh giá nằm ngoài phạm vi các mục DAT/DK trong bảng công việc.
+
+## Văn bản và ký duyệt bằng Java Socket (VB-01 đến VB-03)
+
+Chạy server riêng bằng `gradlew.bat :server:vanbanServer` và giao diện Swing bằng `gradlew.bat :client:vanbanRun` (TCP 9090, JDK 17). Các phần web/RMI cũ giữ nguyên. Xem [hướng dẫn đầy đủ](VANBAN_SOCKET.md) về phiên bản đề cương, ký ba bên, giấy giới thiệu, MySQL và kiểm thử `:server:vanbanSmoke`.
