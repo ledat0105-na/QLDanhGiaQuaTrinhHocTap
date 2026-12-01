@@ -1,9 +1,15 @@
 package vn.quanlythuctap.client;
 
+import java.awt.BorderLayout;
+import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.rmi.RemoteException;
 import java.rmi.registry.LocateRegistry;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -15,11 +21,15 @@ import vn.quanlythuctap.api.InternshipRemote.*;
 final class ClientController {
     private record Login(InternshipRemote remote, Session session) {}
     private record Options(Round[] rounds, Organisation[] organisations) {}
+    private record PdtCatalog(DepartmentSummary[] departments, PlanRound[] rounds) {}
+    private record EligibilityPage(StudentSummary[] students, EligibilityResult[] results) {}
+    private record RoundAction(String label, String status, String successMessage) {}
     private final InternshipView view;
     private final String host;
     private final int port;
     private InternshipRemote remote;
     private Session session;
+    private boolean updatingPdtOptions;
 
     ClientController(InternshipView view, String host, int port) {
         this.view = view;
@@ -31,6 +41,33 @@ final class ClientController {
         view.submit.addActionListener(e -> openSubmission());
         view.approve.addActionListener(e -> decide(true));
         view.reject.addActionListener(e -> decide(false));
+        view.createRound.addActionListener(e -> createRound());
+        view.refreshRounds.addActionListener(e -> refreshPdtCatalog());
+        view.addCriterion.addActionListener(e -> view.addCriterionRow());
+        view.removeCriterion.addActionListener(e -> {
+            int row = view.criteriaTable.getSelectedRow();
+            if (row >= 0) view.criteriaModel.removeRow(view.criteriaTable.convertRowIndexToModel(row));
+        });
+        view.refreshEligibility.addActionListener(e -> refreshEligibility());
+        view.saveEligibility.addActionListener(e -> saveEligibility());
+        view.eligibilityRound.addActionListener(e -> {
+            if (!updatingPdtOptions) {
+                view.clearEligibilityDraft();
+                refreshEligibility();
+            }
+        });
+        view.eligibilityStudent.addActionListener(e -> {
+            if (!updatingPdtOptions) view.clearEligibilityDraft();
+        });
+        view.roundTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent event) {
+                if (event.getButton() != java.awt.event.MouseEvent.BUTTON1 || event.getClickCount() != 1) return;
+                int row = view.roundTable.rowAtPoint(event.getPoint());
+                if (row < 0) return;
+                if (!view.roundTable.isRowSelected(row)) view.roundTable.setRowSelectionInterval(row, row);
+                showRoundDetails(view.selectedPlanRound());
+            }
+        });
         view.table.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mouseClicked(java.awt.event.MouseEvent event) {
                 if (event.getClickCount() == 2 && view.selection() != null) {
@@ -62,6 +99,8 @@ final class ClientController {
             session = login.session;
             view.showSession(session);
             showInfo("Đăng nhập thành công. Xin chào " + session.name() + ".");
+            if (InternshipView.isPdt(session.role()) || session.facultyHead() || "QUAN_TRI".equals(session.role()))
+                refreshPdtCatalog();
             refresh();
         });
     }
@@ -79,19 +118,267 @@ final class ClientController {
         work(() -> remote.dossiers(session.token()), rows -> {
             view.showRows(rows);
             if (!session.student() && !session.facultyHead()) {
-                view.status.setText("Đang đăng nhập với vai trò " + session.role()
-                        + ". Tài khoản này chỉ có quyền xem hồ sơ trong bản hiện tại.");
+                view.status.setText(InternshipView.isPdt(session.role())
+                        ? "Phòng Đào tạo: tạo đợt, gửi duyệt và xét điều kiện trong các tab bên cạnh Hồ sơ."
+                        : "Đang đăng nhập với vai trò " + session.role()
+                                + ". Tài khoản này chỉ có quyền xem hồ sơ trong bản hiện tại.");
             }
         });
     }
 
+    private void refreshPdtCatalog() {
+        if (remote == null || session == null) return;
+        boolean pdt = InternshipView.isPdt(session.role()) || "QUAN_TRI".equals(session.role());
+        work(() -> new PdtCatalog(pdt ? remote.departments(session.token()) : new DepartmentSummary[0],
+                        remote.planRounds(session.token())), catalog -> {
+            updatingPdtOptions = true;
+            view.showDepartments(catalog.departments());
+            view.showPlanRounds(catalog.rounds());
+            updatingPdtOptions = false;
+            if (pdt) refreshEligibility();
+        });
+    }
+
+    private void refreshEligibility() {
+        if (remote == null || session == null || updatingPdtOptions ||
+                !(InternshipView.isPdt(session.role()) || "QUAN_TRI".equals(session.role()))) return;
+        PlanRound round = view.selectedEligibilityRound();
+        if (round == null) {
+            view.showStudents(new StudentSummary[0]);
+            view.showEligibility(new EligibilityResult[0]);
+            return;
+        }
+        work(() -> new EligibilityPage(remote.students(session.token(), round.departmentId()),
+                        remote.eligibility(session.token(), round.id())), page -> {
+            updatingPdtOptions = true;
+            view.showStudents(page.students());
+            view.showEligibility(page.results());
+            updatingPdtOptions = false;
+        });
+    }
+
+    private void createRound() {
+        if (view.roundDepartment.getItemCount() == 0) {
+            showError("Chưa có Khoa hoạt động để tạo đợt.");
+            return;
+        }
+        LocalDate start = LocalDate.now().plusDays(1);
+        LocalDate end = start.plusMonths(4);
+        LocalDateTime now = LocalDateTime.now().withSecond(0).withNano(0);
+        var name = new JTextField("Đợt thực tập " + LocalDate.now().getYear());
+        var semester = new JTextField("Học kỳ 1");
+        var schoolYear = new JTextField(LocalDate.now().getYear() + "-" + (LocalDate.now().getYear() + 1));
+        var startDate = new JTextField(start.toString());
+        var endDate = new JTextField(end.toString());
+        var opensAt = new JTextField(now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
+        var closesAt = new JTextField(now.plusDays(30).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
+        var reportAt = new JTextField(end.atTime(8, 0).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
+        var proposal = new JTextArea(3, 28);
+        proposal.setLineWrap(true);
+        proposal.setWrapStyleWord(true);
+        var form = new JPanel(new GridLayout(0, 2, 8, 6));
+        form.add(new JLabel("Khoa")); form.add(view.roundDepartment);
+        form.add(new JLabel("Tên đợt")); form.add(name);
+        form.add(new JLabel("Học kỳ")); form.add(semester);
+        form.add(new JLabel("Năm học")); form.add(schoolYear);
+        form.add(new JLabel("Ngày bắt đầu (yyyy-MM-dd)")); form.add(startDate);
+        form.add(new JLabel("Ngày kết thúc (yyyy-MM-dd)")); form.add(endDate);
+        form.add(new JLabel("Mở đăng ký (yyyy-MM-ddTHH:mm:ss)")); form.add(opensAt);
+        form.add(new JLabel("Đóng đăng ký (yyyy-MM-ddTHH:mm:ss)")); form.add(closesAt);
+        form.add(new JLabel("Lịch báo cáo (yyyy-MM-ddTHH:mm:ss)")); form.add(reportAt);
+        form.add(new JLabel("Nội dung kế hoạch")); form.add(new JScrollPane(proposal));
+        if (JOptionPane.showConfirmDialog(view, form, "Tạo kế hoạch và đợt thực tập",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+        DepartmentSummary department = view.selectedRoundDepartment();
+        if (department == null) {
+            showError("Hãy chọn Khoa.");
+            return;
+        }
+        var draft = new RoundDraft(department.id(), name.getText(), semester.getText(), schoolYear.getText(),
+                startDate.getText(), endDate.getText(), opensAt.getText(), closesAt.getText(),
+                reportAt.getText(), proposal.getText());
+        work(() -> remote.createPlanRound(session.token(), draft), created -> {
+            showInfo("Đã tạo đợt '" + created.name() + "' ở trạng thái "
+                    + InternshipView.roundStatusName(created.status())
+                    + ". Bấm vào dòng đợt để xem chi tiết và chọn thao tác tiếp theo.");
+            refreshPdtCatalog();
+        });
+    }
+
+    private void showRoundDetails(PlanRound round) {
+        if (round == null || session == null) return;
+        var detailModel = new javax.swing.table.DefaultTableModel(new String[]{"Thông tin", "Chi tiết"}, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return false; }
+        };
+        detailModel.addRow(new Object[]{"Mã đợt", round.id()});
+        detailModel.addRow(new Object[]{"Khoa", view.departmentName(round.departmentId())});
+        detailModel.addRow(new Object[]{"Tên đợt", round.name()});
+        detailModel.addRow(new Object[]{"Học kỳ", round.semester()});
+        detailModel.addRow(new Object[]{"Năm học", round.schoolYear()});
+        detailModel.addRow(new Object[]{"Ngày bắt đầu", displayDate(round.startDate())});
+        detailModel.addRow(new Object[]{"Ngày kết thúc", displayDate(round.endDate())});
+        detailModel.addRow(new Object[]{"Mở đăng ký", displayDateTime(round.opensAt())});
+        detailModel.addRow(new Object[]{"Đóng đăng ký", displayDateTime(round.closesAt())});
+        detailModel.addRow(new Object[]{"Lịch báo cáo", displayDateTime(round.reportAt())});
+        detailModel.addRow(new Object[]{"Trạng thái", InternshipView.roundStatusName(round.status())});
+        var detailTable = new JTable(detailModel);
+        detailTable.setRowHeight(25);
+        detailTable.setFillsViewportHeight(true);
+        detailTable.getColumnModel().getColumn(0).setPreferredWidth(150);
+        detailTable.getColumnModel().getColumn(1).setPreferredWidth(390);
+
+        var proposal = new JTextArea(round.proposal() == null || round.proposal().isBlank()
+                ? "Chưa có nội dung kế hoạch." : round.proposal(), 4, 48);
+        proposal.setEditable(false);
+        proposal.setLineWrap(true);
+        proposal.setWrapStyleWord(true);
+        var proposalPanel = new JPanel(new GridLayout(1, 1));
+        proposalPanel.setBorder(BorderFactory.createTitledBorder("Nội dung kế hoạch"));
+        proposalPanel.add(new JScrollPane(proposal));
+        var content = new JPanel(new BorderLayout(8, 8));
+        content.add(new JScrollPane(detailTable), BorderLayout.CENTER);
+        content.add(proposalPanel, BorderLayout.SOUTH);
+        content.setBorder(BorderFactory.createEmptyBorder(10, 10, 4, 10));
+
+        boolean pdt = InternshipView.isPdt(session.role()) || "QUAN_TRI".equals(session.role());
+        boolean head = session.facultyHead() || "QUAN_TRI".equals(session.role());
+        var actions = new ArrayList<RoundAction>();
+        if (pdt && "NHAP".equals(round.status()))
+            actions.add(new RoundAction("Gửi Trưởng khoa duyệt", "CHO_PHE_DUYET", "Đã gửi đợt cho Trưởng khoa duyệt."));
+        if (head && "CHO_PHE_DUYET".equals(round.status())) {
+            actions.add(new RoundAction("Duyệt đợt", "DA_PHE_DUYET", "Đã duyệt đợt thực tập."));
+            actions.add(new RoundAction("Từ chối đợt", "TU_CHOI", "Đã từ chối kế hoạch thực tập."));
+        }
+        if (pdt && "DA_PHE_DUYET".equals(round.status()))
+            actions.add(new RoundAction("Mở đăng ký", "MO_DANG_KY", "Đã mở đăng ký cho đợt."));
+        if (pdt && "MO_DANG_KY".equals(round.status()))
+            actions.add(new RoundAction("Đóng đăng ký", "DONG_DANG_KY", "Đã đóng đăng ký cho đợt."));
+        if (pdt && "DONG_DANG_KY".equals(round.status()))
+            actions.add(new RoundAction("Kết thúc đợt", "KET_THUC", "Đợt thực tập đã kết thúc."));
+        if (pdt && ("NHAP".equals(round.status()) || "CHO_PHE_DUYET".equals(round.status())
+                || "DA_PHE_DUYET".equals(round.status())))
+            actions.add(new RoundAction("Hủy đợt", "HUY", "Đã hủy đợt thực tập."));
+
+        var dialog = new JDialog(view, "Chi tiết đợt thực tập", true);
+        dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        dialog.setLayout(new BorderLayout());
+        dialog.add(content, BorderLayout.CENTER);
+        var actionButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
+        if (pdt && !head && "CHO_PHE_DUYET".equals(round.status()))
+            actionButtons.add(new JLabel("Đang chờ Trưởng khoa duyệt đợt này."));
+        if (pdt && !"HUY".equals(round.status()) && !"TU_CHOI".equals(round.status())) {
+            var eligibility = new JButton("Xét điều kiện sinh viên");
+            eligibility.addActionListener(event -> {
+                dialog.dispose();
+                for (int i = 0; i < view.eligibilityRound.getItemCount(); i++) {
+                    if (view.eligibilityRound.getItemAt(i).id() == round.id()) {
+                        view.eligibilityRound.setSelectedIndex(i);
+                        break;
+                    }
+                }
+                view.sessionTabs.setSelectedIndex(2);
+                refreshEligibility();
+            });
+            actionButtons.add(eligibility);
+        }
+        for (RoundAction action : actions) {
+            var button = new JButton(action.label());
+            button.addActionListener(event -> {
+                dialog.dispose();
+                changeRoundStatus(round, action.status(), action.successMessage());
+            });
+            actionButtons.add(button);
+        }
+        var close = new JButton("Đóng");
+        close.addActionListener(event -> dialog.dispose());
+        actionButtons.add(close);
+        dialog.add(actionButtons, BorderLayout.SOUTH);
+        dialog.getRootPane().setDefaultButton(close);
+        dialog.setSize(690, 550);
+        dialog.setLocationRelativeTo(view);
+        dialog.setVisible(true);
+    }
+
+    private static String displayDate(String value) {
+        try {
+            return LocalDate.parse(value).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        } catch (RuntimeException ignored) {
+            return value == null || value.isBlank() ? "Chưa có" : value;
+        }
+    }
+
+    private static String displayDateTime(String value) {
+        try {
+            return LocalDateTime.parse(value.replace(' ', 'T'))
+                    .format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+        } catch (RuntimeException ignored) {
+            return value == null || value.isBlank() ? "Chưa có" : value;
+        }
+    }
+
+    private void changeRoundStatus(PlanRound round, String nextStatus, String successMessage) {
+        if (round == null) {
+            return;
+        }
+        String confirm = switch (nextStatus) {
+            case "DA_PHE_DUYET" -> "Duyệt kế hoạch '" + round.name() + "'?";
+            case "TU_CHOI" -> "Từ chối kế hoạch '" + round.name() + "'?";
+            case "HUY" -> "Hủy đợt thực tập '" + round.name() + "'?";
+            case "KET_THUC" -> "Kết thúc đợt thực tập '" + round.name() + "'?";
+            default -> null;
+        };
+        if (confirm != null && JOptionPane.showConfirmDialog(view, confirm, "Xác nhận thao tác",
+                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION) return;
+        work(() -> remote.changePlanRoundStatus(session.token(), round.id(), nextStatus), updated -> {
+            showInfo(successMessage);
+            refreshPdtCatalog();
+        });
+    }
+
+    private void saveEligibility() {
+        PlanRound round = view.selectedEligibilityRound();
+        StudentSummary student = view.selectedEligibilityStudent();
+        if (round == null || student == null) {
+            showError("Chọn đợt và sinh viên cần xét.");
+            return;
+        }
+        if (view.criteriaTable.isEditing() && !view.criteriaTable.getCellEditor().stopCellEditing()) return;
+        if (view.criteriaModel.getRowCount() == 0 || view.criteriaModel.getRowCount() > 25) {
+            showError("Cần nhập từ 1 đến 25 tiêu chí kèm minh chứng.");
+            return;
+        }
+        var criteria = new ArrayList<CriterionDraft>();
+        boolean allPassed = true;
+        for (int row = 0; row < view.criteriaModel.getRowCount(); row++) {
+            Object name = view.criteriaModel.getValueAt(row, 0);
+            Object threshold = view.criteriaModel.getValueAt(row, 1);
+            Object compared = view.criteriaModel.getValueAt(row, 2);
+            Object evidence = view.criteriaModel.getValueAt(row, 3);
+            Object passed = view.criteriaModel.getValueAt(row, 4);
+            boolean isPassed = Boolean.TRUE.equals(passed);
+            allPassed &= isPassed;
+            criteria.add(new CriterionDraft(value(name), value(threshold), value(compared), value(evidence), isPassed));
+        }
+        var draft = new EligibilityDraft(student.studentId(), allPassed, view.eligibilityReason.getText(),
+                criteria.toArray(CriterionDraft[]::new));
+        work(() -> remote.saveEligibility(session.token(), round.id(), draft), result -> {
+            showInfo("Đã lưu kết quả " + result.conclusion() + " cho " + result.studentCode() + ".");
+            view.clearEligibilityDraft();
+            refreshEligibility();
+        });
+    }
+
+    private static String value(Object value) { return value == null ? "" : value.toString(); }
+
     private void openSubmission() {
         work(() -> new Options(remote.rounds(session.token()), remote.organisations(session.token())), options -> {
-            if (options.rounds.length == 0) {
-                showError("Chưa có đợt đăng ký dành cho bạn.");
+            var eligibleRounds = Arrays.stream(options.rounds)
+                    .filter(round -> "DAT".equals(round.eligibility())).toArray(Round[]::new);
+            if (eligibleRounds.length == 0) {
+                showError("Chưa có đợt đang mở mà bạn đã đủ điều kiện đăng ký.");
                 return;
             }
-            var round = new JComboBox<>(options.rounds);
+            var round = new JComboBox<>(eligibleRounds);
             var organisation = new JComboBox<Organisation>();
             organisation.addItem(new Organisation(0, "Chưa có đơn vị"));
             for (Organisation item : options.organisations) organisation.addItem(item);

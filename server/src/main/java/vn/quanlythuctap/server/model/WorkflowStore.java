@@ -44,4 +44,5 @@ public interface WorkflowStore extends InternshipStore {
             throws SQLException, BusinessException;
     void assignOrganisation(long actorAccountId, long dossierId, long organisationId)
             throws SQLException, BusinessException;
+    void receiveDossier(long actorAccountId, long dossierId) throws SQLException, BusinessException;
 }
