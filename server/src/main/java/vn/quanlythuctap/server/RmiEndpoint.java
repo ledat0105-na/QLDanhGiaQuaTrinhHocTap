@@ -24,12 +24,20 @@ public final class RmiEndpoint implements AutoCloseable {
         registry = LocateRegistry.createRegistry(registryPort, null, loopback);
         try {
             ObjectInputFilter filter = info -> {
-                if (info.depth() > 4 || info.references() > 20 || info.arrayLength() > 128
-                        || info.streamBytes() > 32_000) return ObjectInputFilter.Status.REJECTED;
+                if (info.depth() > 8 || info.references() > 256 || info.streamBytes() > 512_000)
+                    return ObjectInputFilter.Status.REJECTED;
                 Class<?> type = info.serialClass();
                 if (type == null) return ObjectInputFilter.Status.UNDECIDED;
-                return type == String.class || type == char[].class
-                        ? ObjectInputFilter.Status.ALLOWED : ObjectInputFilter.Status.REJECTED;
+                boolean criteriaArray = type.isArray()
+                        && type.getComponentType() == InternshipRemote.CriterionDraft.class;
+                long maxArrayLength = criteriaArray ? 25 : type == char[].class ? 128 : 0;
+                if (info.arrayLength() >= 0 && info.arrayLength() > maxArrayLength)
+                    return ObjectInputFilter.Status.REJECTED;
+                boolean allowed = type == String.class || type == char[].class || criteriaArray
+                        || type == InternshipRemote.RoundDraft.class
+                        || type == InternshipRemote.CriterionDraft.class
+                        || type == InternshipRemote.EligibilityDraft.class;
+                return allowed ? ObjectInputFilter.Status.ALLOWED : ObjectInputFilter.Status.REJECTED;
             };
             var stub = UnicastRemoteObject.exportObject(controller, servicePort, null, loopback, filter);
             registry.rebind(InternshipRemote.NAME, stub);
