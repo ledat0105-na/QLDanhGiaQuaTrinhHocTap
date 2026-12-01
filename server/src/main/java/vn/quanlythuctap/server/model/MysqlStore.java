@@ -235,8 +235,9 @@ public final class MysqlStore implements WorkflowStore {
                 }
                 case "HUY" -> {
                     requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
-                    if (current.equals("MO_DANG_KY") || current.equals("KET_THUC"))
-                        throw new BusinessException("Không thể hủy đợt đang mở hoặc đã kết thúc.");
+                    if (!current.equals("NHAP") && !current.equals("CHO_PHE_DUYET")
+                            && !current.equals("DA_PHE_DUYET"))
+                        throw new BusinessException("Chỉ hủy được đợt nháp, chờ duyệt hoặc đã được duyệt.");
                 }
                 default -> throw new BusinessException("Trạng thái đợt không hợp lệ.");
             }
@@ -329,6 +330,13 @@ public final class MysqlStore implements WorkflowStore {
                 if (!r.next()) throw new BusinessException("Sinh viên và đợt không cùng Khoa.");
             }
             try (var p = statement(c, """
+                    SELECT h.id_ho_so FROM xet_dieu_kien x
+                    JOIN ho_so_thuc_tap h ON h.id_xet=x.id_xet
+                    WHERE x.id_dot=? AND x.id_sinh_vien=? FOR UPDATE
+                    """, roundId, draft.studentId()); var r = p.executeQuery()) {
+                if (r.next()) throw new BusinessException("Không thể sửa kết quả xét sau khi sinh viên đã nộp hồ sơ.");
+            }
+            try (var p = statement(c, """
                     INSERT INTO xet_dieu_kien(id_dot,id_sinh_vien,ket_luan,ly_do,thoi_gian_xet)
                     VALUES (?,?,?,?,CURRENT_TIMESTAMP)
                     ON DUPLICATE KEY UPDATE ket_luan=VALUES(ket_luan),ly_do=VALUES(ly_do),thoi_gian_xet=CURRENT_TIMESTAMP
@@ -339,6 +347,9 @@ public final class MysqlStore implements WorkflowStore {
                     roundId, draft.studentId()); var r = p.executeQuery()) {
                 if (!r.next()) throw new SQLException("Không đọc được mã xét điều kiện.");
                 resultId[0] = r.getLong(1);
+            }
+            try (var p = statement(c, "DELETE FROM chi_tiet_xet_dieu_kien WHERE id_xet=?", resultId[0])) {
+                p.executeUpdate();
             }
             for (var criterion : draft.criteria()) {
                 try (var p = statement(c, """
@@ -468,6 +479,24 @@ public final class MysqlStore implements WorkflowStore {
             try (var p = statement(c, "UPDATE ho_so_thuc_tap SET id_don_vi_tt=?,trang_thai='CHO_DUYET' WHERE id_ho_so=?",
                     organisationId, dossierId)) { p.executeUpdate(); }
             history(c, dossierId, roundId, actorAccountId, "BO_SUNG_DON_VI", oldStatus, "CHO_DUYET", "");
+        });
+    }
+
+    @Override public void receiveDossier(long actorAccountId, long dossierId) throws SQLException, BusinessException {
+        transaction(c -> {
+            requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            long roundId;
+            try (var p = statement(c, "SELECT d.id_dot,h.trang_thai " + DOSSIER
+                    + " WHERE h.id_ho_so=? FOR UPDATE", dossierId); var r = p.executeQuery()) {
+                if (!r.next()) throw new BusinessException("Không tìm thấy hồ sơ.");
+                roundId = r.getLong(1);
+                if (!"CHO_TIEP_NHAN".equals(r.getString(2)))
+                    throw new BusinessException("Chỉ hồ sơ đã được Trưởng khoa duyệt mới được xác nhận tiếp nhận.");
+            }
+            try (var p = statement(c, "UPDATE ho_so_thuc_tap SET trang_thai='DA_TIEP_NHAN' WHERE id_ho_so=?", dossierId)) {
+                p.executeUpdate();
+            }
+            history(c, dossierId, roundId, actorAccountId, "TIEP_NHAN_HO_SO", "CHO_TIEP_NHAN", "DA_TIEP_NHAN", "");
         });
     }
 

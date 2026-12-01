@@ -355,6 +355,8 @@ CREATE TABLE IF NOT EXISTS `lich_su_xu_ly` (
 -- DỮ LIỆU MẪU: phần dưới đây chạy sau khi tạo cấu trúc trong cùng file.
 -- Chỉ chạy một lần trên database mới, trống. Chạy lại sẽ gặp khóa trùng.
 -- Mật khẩu cho 10 tài khoản sinh viên và 5 tài khoản nhân sự mẫu là: Demo@12345
+-- Lịch 10 đợt được tính từ ngày chạy script và đang mở đăng ký để tiện kiểm thử.
+-- Hồ sơ mẫu có sẵn các trạng thái chờ bổ sung đơn vị, chờ duyệt và chờ tiếp nhận.
 
 USE quan_ly_thuc_tap;
 SET NAMES utf8mb4;
@@ -428,29 +430,55 @@ FROM so_mau;
 
 INSERT INTO ke_hoach_va_dot_thuc_tap(id_khoa, ten_dot, hoc_ky, nam_hoc, ngay_bat_dau, ngay_ket_thuc,
     mo_dang_ky, dong_dang_ky, lich_bao_cao, noi_dung_de_xuat, trang_thai)
-SELECT 1, CONCAT('Đợt thực tập mẫu ', n), 'Học kỳ 1', '2025-2026',
-       '2025-09-01', '2025-12-31', '2025-08-01 08:00:00', '2025-08-31 17:00:00',
-       '2025-12-15 08:00:00', CONCAT('Nội dung đề xuất cho đợt ', n), 'DA_PHE_DUYET'
+SELECT 1, CONCAT('Đợt thực tập mẫu ', n), 'Học kỳ 1',
+       CONCAT(YEAR(CURRENT_DATE), '-', YEAR(CURRENT_DATE) + 1),
+       DATE_ADD(CURRENT_DATE, INTERVAL 1 DAY), DATE_ADD(CURRENT_DATE, INTERVAL 4 MONTH),
+       DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 1 DAY), DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 30 DAY),
+       DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 4 MONTH), CONCAT('Nội dung đề xuất cho đợt ', n), 'MO_DANG_KY'
 FROM so_mau;
 
 INSERT INTO xet_dieu_kien(id_dot, id_sinh_vien, ket_luan, ly_do, thoi_gian_xet)
-SELECT n, n, 'DAT', CONCAT('Sinh viên ', n, ' đạt điều kiện thực tập.'), '2025-08-01 09:00:00'
+SELECT n, n, 'DAT', CONCAT('Sinh viên ', n, ' đạt điều kiện thực tập.'), CURRENT_TIMESTAMP
 FROM so_mau;
+
+-- Thêm một lượt đạt chưa có hồ sơ để demo01 thử nộp hồ sơ trong MySQL mode.
+INSERT INTO xet_dieu_kien(id_dot, id_sinh_vien, ket_luan, ly_do, thoi_gian_xet)
+VALUES (2, 1, 'DAT', 'Sinh viên mẫu 1 đủ điều kiện đăng ký đợt 2.', CURRENT_TIMESTAMP);
 
 INSERT INTO chi_tiet_xet_dieu_kien(id_xet, id_nguoi_xac_nhan, ten_tieu_chi, nguong_ap_dung,
     gia_tri_doi_chieu, nguon_minh_chung, ket_qua, thoi_gian_xac_nhan)
 SELECT n, (SELECT id_tai_khoan FROM tai_khoan WHERE ten_dang_nhap='demo_pdt'), CONCAT('Tiêu chí điều kiện ', n), 'Đủ điều kiện', 'Đạt',
-       CONCAT('Hồ sơ minh chứng ', n), 'DAT', '2025-08-01 09:30:00'
+       CONCAT('Hồ sơ minh chứng ', n), 'DAT', CURRENT_TIMESTAMP
 FROM so_mau;
+
+INSERT INTO chi_tiet_xet_dieu_kien(id_xet, id_nguoi_xac_nhan, ten_tieu_chi, nguong_ap_dung,
+    gia_tri_doi_chieu, nguon_minh_chung, ket_qua, thoi_gian_xac_nhan)
+SELECT x.id_xet, (SELECT id_tai_khoan FROM tai_khoan WHERE ten_dang_nhap='demo_pdt'),
+       'Điều kiện đăng ký', 'Đạt theo quy định', 'Đạt', 'Bảng điểm mẫu của sinh viên 1', 'DAT', CURRENT_TIMESTAMP
+FROM xet_dieu_kien x WHERE x.id_dot=2 AND x.id_sinh_vien=1;
 
 INSERT INTO ho_so_thuc_tap(id_xet, id_don_vi_tt, id_gvhd, vi_tri_cong_viec, mo_ta_cong_viec,
     ngay_tiep_nhan, ngay_bat_dau_thuc_te, ngay_ket_thuc_thuc_te, trang_thai, ly_do_ngoai_le, ngay_nop)
-SELECT n, n, (SELECT id_tai_khoan FROM tai_khoan WHERE ten_dang_nhap='demo_gv'), CONCAT('Thực tập sinh ', n), CONCAT('Mô tả công việc thực tập ', n),
-       '2025-09-01', '2025-09-02', '2025-12-30', 'DANG_THUC_TAP', '', '2025-08-15 10:00:00'
+SELECT n,
+       CASE WHEN n=1 THEN NULL ELSE n END,
+       CASE WHEN n IN (1,2) THEN NULL
+            ELSE (SELECT id_tai_khoan FROM tai_khoan WHERE ten_dang_nhap='demo_gv') END,
+       CONCAT('Thực tập sinh ', n), CONCAT('Mô tả công việc thực tập ', n),
+       CASE WHEN n <= 2 THEN NULL ELSE CURRENT_DATE END,
+       CASE WHEN n <= 2 THEN NULL ELSE DATE_ADD(CURRENT_DATE, INTERVAL 1 DAY) END,
+       CASE WHEN n <= 2 THEN NULL ELSE DATE_ADD(CURRENT_DATE, INTERVAL 4 MONTH) END,
+       CASE n WHEN 1 THEN 'CHO_GOI_DON_VI' WHEN 2 THEN 'CHO_DUYET'
+              WHEN 3 THEN 'CHO_TIEP_NHAN' WHEN 4 THEN 'DA_TIEP_NHAN'
+              ELSE 'DANG_THUC_TAP' END,
+       '', DATE_SUB(CURRENT_TIMESTAMP, INTERVAL n DAY)
 FROM so_mau;
 
 INSERT INTO nguoi_phu_trach_ho_so(id_ho_so, id_tai_khoan, vai_tro_thuc_tap, ngay_bat_dau, ngay_ket_thuc, trang_thai)
-SELECT n, (SELECT id_tai_khoan FROM tai_khoan WHERE ten_dang_nhap='demo_gv'), 'GIANG_VIEN_HUONG_DAN', '2025-09-01', NULL, 'HIEU_LUC'
+SELECT n,
+       CASE WHEN n IN (1,2) THEN (SELECT id_tai_khoan FROM tai_khoan WHERE ten_dang_nhap='demo_pdt')
+            ELSE (SELECT id_tai_khoan FROM tai_khoan WHERE ten_dang_nhap='demo_gv') END,
+       CASE WHEN n IN (1,2) THEN 'NGUOI_TIEP_NHAN' ELSE 'GIANG_VIEN_HUONG_DAN' END,
+       CURRENT_DATE, NULL, 'HIEU_LUC'
 FROM so_mau;
 
 INSERT INTO van_ban_va_phien_ban(id_dot, id_ho_so, ma_van_ban, so_phien_ban, loai_van_ban, duong_dan_tep,

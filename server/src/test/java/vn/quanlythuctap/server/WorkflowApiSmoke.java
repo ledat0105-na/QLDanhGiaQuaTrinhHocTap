@@ -35,6 +35,7 @@ public final class WorkflowApiSmoke {
             String pdt = login(base, "demo_pdt");
             String head = login(base, "demo_truongkhoa");
             String student = login(base, "demo01");
+            String ineligibleStudent = login(base, "demo02");
             String teacher = login(base, "demo_gv");
             login(base, "demo_admin");
             check(request("GET", base + "/api/auth/me", pdt, null).statusCode() == 200, "GET /api/auth/me thất bại.");
@@ -72,7 +73,8 @@ public final class WorkflowApiSmoke {
 
             String eligibility = """
                 {"studentId":1,"eligible":true,"reason":"Đủ điều kiện theo minh chứng mẫu.","criteria":[
-                  {"name":"Điều kiện tiên quyết","threshold":"Đã đạt","comparedValue":"Đạt","evidence":"BangDiem.pdf","passed":true}]}
+                  {"name":"Điều kiện tiên quyết","threshold":"Đã đạt","comparedValue":"Đạt","evidence":"BangDiem.pdf","passed":true},
+                  {"name":"Tín chỉ tích lũy","threshold":"Từ 90 tín chỉ","comparedValue":"105 tín chỉ","evidence":"BangDiem-hoc-ky.pdf","passed":true}]}
                 """;
             String contradictoryEligibility = """
                 {"studentId":1,"eligible":true,"reason":"Kết quả cố tình không khớp.","criteria":[
@@ -81,8 +83,12 @@ public final class WorkflowApiSmoke {
             check(request("POST", base + "/api/rounds/" + roundId + "/eligibility", pdt,
                     contradictoryEligibility).statusCode() == 400, "API chấp nhận kết luận trái với tiêu chí.");
             JsonNode result = body(request("POST", base + "/api/rounds/" + roundId + "/eligibility", pdt, eligibility), 200);
-            check(result.path("conclusion").asText().equals("DAT") && result.path("criteria").size() == 1,
+            check(result.path("conclusion").asText().equals("DAT") && result.path("criteria").size() == 2,
                     "Thiếu kết quả xét hoặc minh chứng.");
+            check(body(request("GET", base + "/api/rounds", student, null), 200).toString().contains("\"id\":" + roundId),
+                    "Sinh viên đủ điều kiện không thấy đợt đang mở.");
+            check(body(request("GET", base + "/api/rounds", ineligibleStudent, null), 200).isEmpty(),
+                    "Sinh viên không đạt vẫn thấy đợt đăng ký.");
 
             String dossierBody = JSON.writeValueAsString(Map.of("roundId", roundId, "organisationId", 0,
                     "position", "Thực tập phần mềm", "description", "Hồ sơ không có đơn vị"));
@@ -101,6 +107,39 @@ public final class WorkflowApiSmoke {
             JsonNode assigned = body(request("GET", base + "/api/dossiers", teacher, null), 200);
             check(findByStatus(assigned, "CHO_TIEP_NHAN").path("advisorName").asText().equals("Giảng viên mẫu"),
                     "GVHD không thấy hồ sơ được phân công.");
+            expectStatus(request("POST", base + "/api/dossiers/" + dossierId + "/intake", head, null), 403,
+                    "API cho phép Trưởng khoa xác nhận tiếp nhận thay Phòng Đào tạo.");
+            expectStatus(request("POST", base + "/api/dossiers/" + dossierId + "/intake", pdt, null), 200,
+                    "Phòng Đào tạo không xác nhận được tiếp nhận hồ sơ.");
+            check(findByStatus(body(request("GET", base + "/api/dossiers", teacher, null), 200), "DA_TIEP_NHAN").path("id").asLong() == dossierId,
+                    "Trạng thái đã tiếp nhận chưa hiển thị cho GVHD được phân công.");
+
+            var cancelRoundBody = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(roundBody);
+            cancelRoundBody.put("name", "Cancel smoke " + System.nanoTime());
+            JsonNode cancelledRound = body(request("POST", base + "/api/rounds", pdt,
+                    cancelRoundBody.toString()), 200);
+            JsonNode cancelled = body(request("PUT", base + "/api/rounds/" + cancelledRound.path("id").asLong()
+                    + "/status", pdt, "{\"status\":\"HUY\"}"), 200);
+            check(cancelled.path("status").asText().equals("HUY"), "Không hủy được đợt nháp.");
+
+            var rejectRoundBody = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(roundBody);
+            rejectRoundBody.put("name", "Reject smoke " + System.nanoTime());
+            JsonNode rejectedRound = body(request("POST", base + "/api/rounds", pdt,
+                    rejectRoundBody.toString()), 200);
+            long rejectedRoundId = rejectedRound.path("id").asLong();
+            expectStatus(request("PUT", base + "/api/rounds/" + rejectedRoundId + "/status", pdt,
+                    "{\"status\":\"CHO_PHE_DUYET\"}"), 200, "Gửi duyệt đợt kiểm thử thất bại.");
+            expectStatus(request("PUT", base + "/api/rounds/" + rejectedRoundId + "/status", head,
+                    "{\"status\":\"TU_CHOI\"}"), 200, "Từ chối đợt kiểm thử thất bại.");
+            expectStatus(request("PUT", base + "/api/rounds/" + rejectedRoundId + "/status", pdt,
+                    "{\"status\":\"HUY\"}"), 400, "Đợt đã bị từ chối không được hủy tiếp.");
+
+            expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", pdt,
+                    "{\"status\":\"DONG_DANG_KY\"}"), 200, "Đóng đăng ký thất bại.");
+            expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", pdt,
+                    "{\"status\":\"HUY\"}"), 400, "Không được hủy đợt đã đóng đăng ký.");
+            expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", pdt,
+                    "{\"status\":\"KET_THUC\"}"), 200, "Kết thúc đợt thất bại.");
 
             expectStatus(request("POST", base + "/api/auth/logout", student, null), 200, "Đăng xuất thất bại.");
             check(request("GET", base + "/api/auth/me", student, null).statusCode() == 401,
@@ -108,7 +147,7 @@ public final class WorkflowApiSmoke {
             check(request("POST", base + "/api/auth/login", null,
                     "{\"username\":\"demo01\",\"password\":\"khong-dung\"}").statusCode() == 401,
                     "API không từ chối thông tin đăng nhập sai.");
-            System.out.println("PASS: REST login/session/RBAC, tạo-duyệt-mở đợt, xét minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị và duyệt.");
+            System.out.println("PASS: REST login/session/RBAC, tạo-duyệt-mở đợt, lọc đợt đủ điều kiện, xét minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị, duyệt và tiếp nhận.");
         }
     }
 
@@ -123,6 +162,14 @@ public final class WorkflowApiSmoke {
         check(expectedRole != null && response.path("role").asText().equals(expectedRole),
                 "Sai role trả về cho tài khoản " + username + ".");
         return token;
+    }
+
+    private static void checkMenus(JsonNode profile, String... expectedItems) {
+        var actual = new java.util.HashSet<String>();
+        for (JsonNode item : profile.path("menu")) actual.add(item.path("id").asText());
+        for (String expected : expectedItems)
+            check(actual.contains(expected), "GET /api/auth/me thiếu menu " + expected + " cho role "
+                    + profile.path("role").asText() + ".");
     }
 
     private static HttpResponse<String> request(String method, String url, String token, String body) throws Exception {
