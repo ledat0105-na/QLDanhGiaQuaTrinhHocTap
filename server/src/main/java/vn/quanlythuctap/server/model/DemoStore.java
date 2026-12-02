@@ -5,6 +5,7 @@ import vn.quanlythuctap.api.InternshipRemote.Dossier;
 import vn.quanlythuctap.api.InternshipRemote.Organisation;
 import vn.quanlythuctap.api.InternshipRemote.Round;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
