@@ -29,6 +29,12 @@ tasks.register('trackingSmoke', JavaExec) {
     mainClass = 'vn.quanlythuctap.server.theodoi.TrackingApiSmoke'
 }
 
+tasks.register('duyetCongBoSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.duyetcongbo.DuyetCongBoApiSmoke'
+}
+
 tasks.register('lopSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
