@@ -20,9 +20,17 @@ public final class ClientMain {
         SwingUtilities.invokeLater(() -> {
             try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
             catch (Exception ignored) {}
-            var view = new InternshipView();
-            new ClientController(view, host, port, apiUrl);
-            view.setVisible(true);
+            try {
+                var view = new InternshipView();
+                new ClientController(view, host, port, apiUrl);
+                view.setVisible(true);
+            } catch (RuntimeException e) {
+                System.getLogger(ClientMain.class.getName()).log(System.Logger.Level.ERROR,
+                        "Không thể khởi tạo giao diện client", e);
+                JOptionPane.showMessageDialog(null,
+                        "Không thể mở giao diện. Hãy kiểm tra cấu hình Java và thử chạy lại.",
+                        "Lỗi khởi động", JOptionPane.ERROR_MESSAGE);
+            }
         });
     }
 }

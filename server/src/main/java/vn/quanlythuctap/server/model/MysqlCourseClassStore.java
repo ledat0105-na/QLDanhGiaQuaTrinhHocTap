@@ -228,6 +228,7 @@ public final class MysqlCourseClassStore implements CourseClassStore {
                        t.id_tai_khoan,t.ho_ten,lh.trang_thai,
                        (SELECT COUNT(*) FROM dang_ky_lop_hoc_phan dk
                        WHERE dk.id_lop_hoc_phan=lh.id_lop_hoc_phan AND dk.trang_thai='DANG_HOC') AS si_so
+                       ,hk.nam_hoc
                 FROM lop_hoc_phan lh
                 JOIN hoc_ky hk ON hk.id_hoc_ky=lh.id_hoc_ky
                 JOIN hoc_phan hp ON hp.id_hoc_phan=lh.id_hoc_phan
@@ -240,7 +241,7 @@ public final class MysqlCourseClassStore implements CourseClassStore {
         long teacherId = row.getLong(13);
         Teacher teacher = row.wasNull() ? null : new Teacher(teacherId, row.getString(14));
         return new CourseClass(row.getLong(1), row.getString(2),
-                new Semester(row.getLong(3), row.getString(4), row.getString(5)),
+                new Semester(row.getLong(3), row.getString(4), row.getString(5), row.getString(17)),
                 new Course(row.getLong(6), row.getString(7), row.getString(8), row.getInt(9),
                         new Faculty(row.getLong(10), row.getString(11), row.getString(12))),
                 teacher, row.getString(15), row.getLong(16));

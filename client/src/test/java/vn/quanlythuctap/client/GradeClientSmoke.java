@@ -25,9 +25,10 @@ public final class GradeClientSmoke {
         }
         GradeService service = new GradeService(store, new GradeRepository(new ObjectMapper(), null, null, null));
         try (GradeSocketServer server = new GradeSocketServer("127.0.0.1", 0, new InternshipController(store), service)) {
-            GradeClientMain app = edt(() -> {
-                var constructor = GradeClientMain.class.getDeclaredConstructor(String.class, int.class); constructor.setAccessible(true);
-                GradeClientMain frame = constructor.newInstance("127.0.0.1", server.port()); frame.setVisible(true); return frame;
+            Object app = edt(() -> {
+                Class<?> appType = Class.forName("vn.quanlythuctap.client.GradeClientMain");
+                var constructor = appType.getDeclaredConstructor(String.class, int.class); constructor.setAccessible(true);
+                JFrame frame = (JFrame) constructor.newInstance("127.0.0.1", server.port()); frame.setVisible(true); return frame;
             });
             try {
                 edt(() -> {
@@ -41,7 +42,8 @@ public final class GradeClientSmoke {
                 await(() -> edt(() -> dialog("Cấu hình thành phần (tổng trọng số 100%)") != null), "Mở cấu hình");
                 edt(() -> { answer(dialog("Cấu hình thành phần (tổng trọng số 100%)"), JOptionPane.OK_OPTION); return null; });
                 await(() -> edt(() -> current(app).sheet().revision() == 1 && !busy(app)), "Lưu cấu hình qua Socket");
-                check(edt(() -> current(app).sheet().components().size()) == 4, "Bốn thành phần và trọng số mặc định");
+                check(((Integer) edt(() -> current(app).sheet().components().size())) == 4,
+                        "Bốn thành phần và trọng số mặc định");
                 edt(() -> {
                     DefaultTableModel model = (DefaultTableModel) field(app, "model");
                     String[] scores = {"8", "7", "6", "9"};

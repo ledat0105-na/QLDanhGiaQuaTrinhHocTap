@@ -7,7 +7,8 @@ import java.sql.SQLException;
 import java.util.List;
 
 public interface CourseClassStore {
-    record Semester(long id, String code, String name) {
+    record Semester(long id, String code, String name, String schoolYear) {
+        public Semester(long id, String code, String name) { this(id, code, name, code); }
     }
 
     record Faculty(long id, String code, String name) {

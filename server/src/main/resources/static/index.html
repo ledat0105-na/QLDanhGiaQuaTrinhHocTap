@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quản lý thực tập sinh viên</title>
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/app-theme.css">
 </head>
 <body>
   <main class="shell">
@@ -21,7 +22,7 @@
 
     <section id="app-screen" class="app-screen hidden">
       <header class="topbar">
-        <div><span class="eyebrow">HỆ THỐNG THỰC TẬP</span><h1 id="page-title">Tổng quan</h1></div>
+        <div class="brand-lockup"><div class="brand-mark brand-mark-small">TT</div><div><span class="eyebrow">CỔNG ĐÀO TẠO</span><h1 id="page-title">Tổng quan</h1></div></div>
         <div class="user-area"><span id="user-badge"></span><button id="logout" class="secondary">Đăng xuất</button></div>
       </header>
       <nav id="menu" class="menu" aria-label="Chức năng"></nav>
@@ -29,6 +30,7 @@
     </section>
   </main>
   <div id="toast" class="toast hidden" role="status"></div>
+  <div id="dialog-host"></div>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -35,6 +35,12 @@ tasks.register('lopSmoke', JavaExec) {
     mainClass = 'vn.quanlythuctap.server.LopApiSmoke'
 }
 
+tasks.register('lopHocPhanSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.LopHocPhanApiSmoke'
+}
+
 tasks.register('lopSinhVienSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
@@ -69,4 +75,16 @@ tasks.register('nhapDiemSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.GradeSocketSmoke'
+}
+
+tasks.register('courseGradeSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.CourseGradeApiSmoke'
+}
+
+tasks.register('academicManagementSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.AcademicManagementSmoke'
 }

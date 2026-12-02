@@ -21,6 +21,7 @@ import vn.quanlythuctap.api.InternshipRemote.Round;
 import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.server.model.WorkflowStore;
 import vn.quanlythuctap.server.model.WorkflowStore.*;
+import vn.quanlythuctap.server.model.CourseGradeService;
 
 @RestController
 @RequestMapping("/api")
@@ -32,13 +33,22 @@ public final class WorkflowApiController {
     public record OrganisationRequest(long organisationId) {}
     public record DecisionRequest(boolean approve, String reason) {}
     public record ApiMessage(String message) {}
+    public record StudentGradeView(String semester, String schoolYear, String roundName, String classCode,
+                                   java.math.BigDecimal score, String conclusion, String comments,
+                                   LocalDateTime publishedAt,
+                                   List<CourseGradeService.ComponentScore> components,
+                                   String attendanceStatus, String absenceReason) {
+        public StudentGradeView { components = components == null ? List.of() : List.copyOf(components); }
+    }
 
     private final WorkflowStore store;
     private final InternshipController sessions;
+    private final CourseGradeService courseGrades;
 
-    public WorkflowApiController(WorkflowStore store, InternshipController sessions) {
+    public WorkflowApiController(WorkflowStore store, InternshipController sessions, CourseGradeService courseGrades) {
         this.store = store;
         this.sessions = sessions;
+        this.courseGrades = courseGrades;
     }
 
     @GetMapping("/rounds")
@@ -153,12 +163,22 @@ public final class WorkflowApiController {
     }
 
     @GetMapping("/me/ket-qua")
-    public List<PublishedGrade> myPublishedGrades(
+    public List<StudentGradeView> myPublishedGrades(
             @RequestHeader(value = "Authorization", required = false) String authorization)
             throws RemoteException, SQLException {
         Session session = current(authorization);
         requireRole(session, "SINH_VIEN");
-        return store.listPublishedGrades(accountId(session));
+        List<StudentGradeView> result = new java.util.ArrayList<>();
+        for (PublishedGrade grade : store.listPublishedGrades(accountId(session)))
+            result.add(new StudentGradeView(grade.semester(), grade.schoolYear(), grade.roundName(), "",
+                    grade.score(), grade.conclusion(), grade.comments(), grade.publishedAt(), List.of(), "CO_DIEM", ""));
+        for (CourseGradeService.StudentResult grade : courseGrades.publishedFor(accountId(session)))
+            result.add(new StudentGradeView(grade.semester(), grade.schoolYear(), grade.courseName(),
+                    grade.classCode(), grade.score(), "", grade.comments(), grade.publishedAt(),
+                    grade.components(), grade.attendanceStatus(), grade.absenceReason()));
+        result.sort(java.util.Comparator.comparing(StudentGradeView::publishedAt,
+                java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())));
+        return List.copyOf(result);
     }
 
     @PostMapping("/dossiers")

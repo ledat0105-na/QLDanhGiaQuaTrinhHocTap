@@ -1,7 +1,6 @@
 package vn.quanlythuctap.client;
 
-import vn.quanlythuctap.api.InternshipRemote.Dossier;
-import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.InternshipRemote.*;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;

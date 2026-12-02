@@ -135,7 +135,7 @@ public final class DemoCourseClassStore implements CourseClassStore {
         AcademicCatalogStore.Semester found = catalog.findSemester(id);
         if (found == null) throw new BusinessException("Học kỳ không tồn tại.");
         if (!found.status().equals("HOAT_DONG")) throw new BusinessException("Học kỳ đã ngừng hoạt động.");
-        return new Semester(found.id(), found.code(), found.name());
+        return new Semester(found.id(), found.code(), found.name(), found.schoolYear());
     }
 
     private Course course(Long id) throws BusinessException {
