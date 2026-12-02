@@ -221,14 +221,58 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
         if (faculty == null) throw new BusinessException("Không tìm thấy khoa.");
         if (status.equals("NGUNG_HOAT_DONG")) {
             try (var connection = open(); var statement = statement(connection, """
-                    SELECT COUNT(*) FROM hoc_phan WHERE id_khoa=? AND trang_thai='HOAT_DONG'
-                    """, id); var row = statement.executeQuery()) {
+                    SELECT (SELECT COUNT(*) FROM hoc_phan WHERE id_khoa=? AND trang_thai='HOAT_DONG')
+                         + (SELECT COUNT(*) FROM sinh_vien WHERE id_khoa=? AND trang_thai_hoc='DANG_HOC')
+                         + (SELECT COUNT(*) FROM ke_hoach_va_dot_thuc_tap WHERE id_khoa=? AND trang_thai IN ('NHAP','CHO_PHE_DUYET','DA_PHE_DUYET','MO_DANG_KY'))
+                    """, id,id,id); var row = statement.executeQuery()) {
                 if (row.next() && row.getLong(1) > 0)
-                    throw new BusinessException("Không thể ngừng khoa vì vẫn còn học phần đang hoạt động.");
+                    throw new BusinessException("Không thể ngừng khoa vì còn sinh viên, học phần hoặc đợt thực tập đang tham chiếu khoa này.");
             }
         }
         setStatus("don_vi_nha_truong", "id_don_vi", id, status, "khoa", " AND loai_don_vi='KHOA'");
         return findFaculty(id);
+    }
+
+    @Override public List<CampusUnit> listCampusUnits() throws SQLException {
+        return query("SELECT id_don_vi,COALESCE(ma_khoa,CONCAT('DV',id_don_vi)),ten_don_vi,loai_don_vi,trang_thai "
+                + "FROM don_vi_nha_truong ORDER BY loai_don_vi,ten_don_vi",
+                r -> new CampusUnit(r.getLong(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5)));
+    }
+
+    @Override public CampusUnit createCampusUnit(CampusUnitDraft draft)
+            throws SQLException, BusinessException, ConflictException {
+        try (var c=open(); var p=c.prepareStatement("INSERT INTO don_vi_nha_truong(ma_khoa,ten_don_vi,loai_don_vi,trang_thai) VALUES(?,?,?,'HOAT_DONG')",Statement.RETURN_GENERATED_KEYS)) {
+            p.setString(1,draft.type().equals("KHOA")?draft.code():null);p.setString(2,draft.name());p.setString(3,draft.type());
+            try { p.executeUpdate(); }
+            catch(SQLException e) { if(duplicate(e)) throw new ConflictException("Mã khoa đã tồn tại."); throw e; }
+            long id=generatedId(p);return campusUnit(id);
+        }
+    }
+
+    @Override public CampusUnit updateCampusUnit(long id, CampusUnitDraft draft)
+            throws SQLException, BusinessException, ConflictException {
+        CampusUnit old=campusUnit(id);if(old==null)throw new BusinessException("Không tìm thấy đơn vị.");
+        if(old.type().equals("KHOA")&&!draft.type().equals("KHOA")) {
+            try(var c=open();var p=statement(c,"SELECT EXISTS(SELECT 1 FROM sinh_vien WHERE id_khoa=?) OR EXISTS(SELECT 1 FROM hoc_phan WHERE id_khoa=?)",id,id);var r=p.executeQuery()) {
+                r.next();if(r.getBoolean(1))throw new BusinessException("Không đổi loại khoa đang được hồ sơ sinh viên hoặc học phần sử dụng.");
+            }
+        }
+        try(var c=open();var p=statement(c,"UPDATE don_vi_nha_truong SET ma_khoa=?,ten_don_vi=?,loai_don_vi=? WHERE id_don_vi=?",draft.type().equals("KHOA")?draft.code():null,draft.name(),draft.type(),id)) {
+            try { if(p.executeUpdate()!=1)throw new BusinessException("Không tìm thấy đơn vị."); }
+            catch(SQLException e){if(duplicate(e))throw new ConflictException("Mã khoa đã tồn tại.");throw e;}
+        }
+        return campusUnit(id);
+    }
+
+    @Override public CampusUnit changeCampusUnitStatus(long id,String status)throws SQLException,BusinessException {
+        CampusUnit old=campusUnit(id);if(old==null)throw new BusinessException("Không tìm thấy đơn vị.");
+        if(old.type().equals("KHOA")) { Faculty f=changeFacultyStatus(id,status);return new CampusUnit(id,f.code(),f.name(),"KHOA",f.status()); }
+        setStatus("don_vi_nha_truong","id_don_vi",id,status,"đơn vị");return campusUnit(id);
+    }
+
+    private CampusUnit campusUnit(long id)throws SQLException {
+        return query("SELECT id_don_vi,COALESCE(ma_khoa,CONCAT('DV',id_don_vi)),ten_don_vi,loai_don_vi,trang_thai FROM don_vi_nha_truong WHERE id_don_vi=?",
+                r->new CampusUnit(r.getLong(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5)),id).stream().findFirst().orElse(null);
     }
 
     private void requireActiveFaculty(long id) throws SQLException, BusinessException {

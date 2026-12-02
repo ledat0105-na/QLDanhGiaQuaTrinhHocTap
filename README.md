@@ -42,6 +42,8 @@ Các route chính: `GET/POST /api/rounds`, `PUT /api/rounds/{id}/status`, `GET/P
 
 Sinh viên dùng `GET /api/me/ket-qua` để xem điểm và nhận xét của chính mình. API chỉ trả các kết quả có trạng thái `DA_GHI_NHAN`; `[]` nghĩa là chưa có kết quả được công bố, còn điểm `0.00` là một kết quả hợp lệ.
 
+Nhóm Phòng Đào tạo và Quản trị có các màn hình **Đơn vị học vụ**, **Đơn vị thực tập** và **Hồ sơ sinh viên**. Quản trị viên có thêm **Tài khoản và vai trò** để cấp role, gắn phạm vi Khoa/đơn vị thực tập, đổi mật khẩu hoặc khóa tài khoản. API tương ứng nằm dưới `/api/hoc-vu`: `/don-vi`, `/don-vi-thuc-tap`, `/tai-khoan` và `/sinh-vien`; quyền được kiểm tra ở server, còn lỗi dữ liệu/trùng mã được trả bằng thông báo JSON. Các đơn vị chỉ được ngừng hoạt động để giữ liên kết lịch sử.
+
 ### Lớp học phần (CUO-02)
 
 Sau khi đăng nhập, API `GET /api/lop-hoc-phan` hỗ trợ lọc bằng `hocKyId`, `hocPhanId`, `khoaId`, `giangVienId` và `q`. `GET /api/lop-hoc-phan/{id}` trả thông tin lớp kèm học kỳ, học phần/khoa và giảng viên. Nhóm Phòng Đào tạo, Phó phòng Đào tạo, Giáo vụ và Quản trị được dùng `POST /api/lop-hoc-phan` để mở lớp; `PUT /api/lop-hoc-phan/{id}` để sửa; `PUT /api/lop-hoc-phan/{id}/giang-vien` để gán/đổi/bỏ giảng viên (`{"giangVienId":null}` để bỏ); và `PUT /api/lop-hoc-phan/{id}/status` để đóng/mở lớp (`NGUNG_HOAT_DONG`/`HOAT_DONG`). `GET /api/giang-vien` liệt kê giảng viên đủ điều kiện để gán. Giảng viên hướng dẫn chỉ xem được lớp được giao cho mình; lớp đang hoạt động sẽ ngăn ngừng học kỳ hoặc học phần tương ứng.
@@ -77,6 +79,10 @@ RMI mặc định chỉ lắng nghe trên loopback. Nếu demo hai máy, có th�
 
 Chạy `gradlew.bat :server:apiSmoke` để kiểm tra REST login/session, role, tạo và duyệt đợt, lọc đợt theo điều kiện, xét điều kiện kèm minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị, duyệt và xác nhận tiếp nhận. Chạy `gradlew.bat :server:rmiSmoke` để kiểm tra client RMI gồm tải danh mục cho Phòng Đào tạo, tạo đợt, gửi duyệt, Trưởng khoa duyệt, mở đăng ký, lưu kết quả xét/minh chứng và chặn sai quyền; hai cổng thử 22899 và 22900 phải còn trống.
 
+Chạy `gradlew.bat :server:courseGradeSmoke` để kiểm tra luồng điểm học phần gồm phân quyền, trọng số 100%, ô trống/0/vắng có phép, tổng 7,60, sửa trọng số không mất điểm, duyệt/công bố, thống kê, điểm thành phần và điều chỉnh có giữ bản cũ đến khi công bố bản mới.
+
+Chạy `gradlew.bat :server:academicManagementSmoke` để kiểm tra CRUD khoa/phòng, đơn vị thực tập, tài khoản và phạm vi role, hồ sơ sinh viên/tìm kiếm cùng các trường hợp chặn sai quyền.
+
 Chạy `gradlew.bat :server:lopHocPhanSmoke` để kiểm tra CRUD học kỳ, học phần, khoa, dữ liệu sai và phân quyền trên store demo.
 
 Chạy `gradlew.bat :server:lopSmoke` để kiểm tra API lớp học phần CUO-02 trên store demo.
@@ -89,7 +95,20 @@ Web UI hiện hỗ trợ tạo và duyệt đợt, xét điều kiện kèm minh
 
 Chạy server riêng bằng `gradlew.bat :server:vanbanServer` và giao diện Swing bằng `gradlew.bat :client:vanbanRun` (TCP 9090, JDK 17). Các phần web/RMI cũ giữ nguyên. Xem [hướng dẫn đầy đủ](VANBAN_SOCKET.md) về phiên bản đề cương, ký ba bên, giấy giới thiệu, MySQL và kiểm thử `:server:vanbanSmoke`.
 
-## Nhập và tính điểm bằng Java Socket (HAI-01 đến HAI-03)
+## Nhập, duyệt và công bố điểm học phần (HAI-01 đến HAI-03, TRA-01 đến TRA-03, DAT-03)
+
+Đăng nhập trên giao diện web bằng `demo_gv` để nhập điểm ở menu **Nhập điểm học phần**; đăng nhập `demo_pdt` để duyệt/trả lại, công bố và xem thống kê. Giảng viên chỉ thấy lớp được phân công. Điểm tổng được quy đổi theo trọng số sang thang 10 và làm tròn 2 chữ số HALF_UP. Ô trống là chưa nhập, số 0 là điểm hợp lệ, còn vắng có lý do cần trạng thái và lý do riêng. Ngưỡng đạt chưa được tự áp đặt; Phòng Đào tạo nhập ngưỡng đã được nhóm thống nhất khi xem thống kê. Điều chỉnh sau công bố tạo phiên bản mới; phiên bản cũ tiếp tục hiển thị cho sinh viên đến khi bản điều chỉnh được duyệt và công bố. Lịch sử lưu người thao tác, thời điểm, trạng thái và dữ liệu trước/sau.
+
+Các route chính:
+
+- `GET /api/lop-hoc-phan/{id}/bang-diem`, `PUT /api/lop-hoc-phan/{id}/bang-diem/thanh-phan`, `PUT /api/lop-hoc-phan/{id}/bang-diem`, `POST /api/lop-hoc-phan/{id}/bang-diem/gui-duyet` dành cho giảng viên phụ trách.
+- `POST /api/lop-hoc-phan/{id}/bang-diem/dieu-chinh` dành cho giảng viên phụ trách gửi yêu cầu điều chỉnh kèm lý do.
+- `GET /api/bang-diem/cho-duyet`, `POST /api/bang-diem/{id}/quyet-dinh`, `POST /api/bang-diem/{id}/cong-bo`, `GET /api/bang-diem/{id}/thong-ke` và `GET /api/bang-diem/{id}/lich-su` dành cho Phòng Đào tạo/quản trị.
+- `GET /api/me/ket-qua` trả kết quả thực tập và học phần đã công bố của chính sinh viên. Không có kết quả trả danh sách rỗng; điểm 0 vẫn được trả với trạng thái kết quả và nhận xét.
+
+Trong chế độ MySQL, chạy `database/nhap_diem.sql` sau `database/lop_hoc_phan.sql`; script tạo bảng lưu snapshot/lịch sử và cập nhật ràng buộc trạng thái để hỗ trợ phiên điều chỉnh. Chế độ demo giữ bảng điểm trong bộ nhớ và xóa khi tắt server. Kiểm thử luồng qua HTTP bằng `gradlew.bat :server:courseGradeSmoke`.
+
+### Nhập điểm hồ sơ thực tập bằng Java Socket (bản HAI riêng)
 
 Phân hệ này chạy Swing và TCP riêng, không khởi động HTTP hay RMI. Cần JDK 17; nếu máy mặc định dùng Java 8, đặt `JAVA_HOME` trỏ đến JDK 17 trước khi chạy Gradle.
 

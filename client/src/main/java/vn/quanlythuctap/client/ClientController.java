@@ -2,6 +2,7 @@ package vn.quanlythuctap.client;
 
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.InternshipRemote;
+import vn.quanlythuctap.api.InternshipRemote.*;
 import vn.quanlythuctap.api.InternshipRemote.Dossier;
 import vn.quanlythuctap.api.InternshipRemote.Organisation;
 import vn.quanlythuctap.api.InternshipRemote.Round;
@@ -26,6 +27,10 @@ final class ClientController {
 
     private record Options(Round[] rounds, Organisation[] organisations) {
     }
+
+    private record PdtCatalog(DepartmentSummary[] departments, PlanRound[] rounds) { }
+    private record EligibilityPage(StudentSummary[] students, EligibilityResult[] results) { }
+    private record RoundAction(String label, String status, String successMessage) { }
 
     private final InternshipView view;
     private final String host;
@@ -173,6 +178,55 @@ final class ClientController {
         });
     }
 
+    private void saveEligibility() {
+        PlanRound round = view.selectedEligibilityRound();
+        StudentSummary student = view.selectedEligibilityStudent();
+        if (round == null || student == null) {
+            showError("Hãy chọn đợt thực tập và sinh viên cần xét.");
+            return;
+        }
+        if (view.criteriaTable.isEditing()) view.criteriaTable.getCellEditor().stopCellEditing();
+        if (view.criteriaModel.getRowCount() < 1 || view.criteriaModel.getRowCount() > 25) {
+            showError("Cần nhập từ 1 đến 25 tiêu chí kèm minh chứng.");
+            return;
+        }
+        var criteria = new ArrayList<CriterionDraft>();
+        boolean eligible = true;
+        for (int i = 0; i < view.criteriaModel.getRowCount(); i++) {
+            String name = cellText(i, 0);
+            String threshold = cellText(i, 1);
+            String compared = cellText(i, 2);
+            String evidence = cellText(i, 3);
+            Object passedValue = view.criteriaModel.getValueAt(i, 4);
+            if (name.isBlank() || threshold.isBlank() || compared.isBlank() || evidence.isBlank()
+                    || !(passedValue instanceof Boolean)) {
+                showError("Mỗi tiêu chí cần tên, ngưỡng, kết quả đối chiếu, minh chứng và kết luận.");
+                return;
+            }
+            boolean passed = (Boolean) passedValue;
+            eligible &= passed;
+            criteria.add(new CriterionDraft(name, threshold, compared, evidence, passed));
+        }
+        String reason = view.eligibilityReason.getText().trim();
+        if (reason.isBlank()) {
+            showError("Nhập lý do kết luận.");
+            return;
+        }
+        var draft = new EligibilityDraft(student.studentId(), eligible, reason,
+                criteria.toArray(CriterionDraft[]::new));
+        final boolean finalEligible = eligible;
+        work(() -> remote.saveEligibility(session.token(), round.id(), draft), result -> {
+            showInfo("Da luu ket qua xet dieu kien: " + (finalEligible ? "Dat" : "Khong dat") + ".");
+            view.clearEligibilityDraft();
+            refreshEligibility();
+        });
+    }
+
+    private String cellText(int row, int column) {
+        Object value = view.criteriaModel.getValueAt(row, column);
+        return value == null ? "" : value.toString().trim();
+    }
+
     private void createRound() {
         if (view.roundDepartment.getItemCount() == 0) {
             showError("Chưa có Khoa hoạt động để tạo đợt.");
@@ -217,6 +271,14 @@ final class ClientController {
             showInfo("Đã tạo đợt '" + created.name() + "' ở trạng thái "
                     + InternshipView.roundStatusName(created.status())
                     + ". Bấm vào dòng đợt để xem chi tiết và chọn thao tác tiếp theo.");
+            refreshPdtCatalog();
+        });
+    }
+
+    private void changeRoundStatus(PlanRound round, String status, String successMessage) {
+        if (round == null || remote == null || session == null) return;
+        work(() -> remote.changePlanRoundStatus(session.token(), round.id(), status), changed -> {
+            showInfo(successMessage);
             refreshPdtCatalog();
         });
     }
@@ -424,6 +486,8 @@ final class ClientController {
                             view.showLogin();
                         }
                     } else {
+                        System.getLogger(ClientController.class.getName()).log(System.Logger.Level.ERROR,
+                                "Client request failed", cause);
                         showError("Lỗi kết nối hoặc xử lý. Kiểm tra server RMI tại " + host + ":" + port + ".");
                         if (cause instanceof RemoteException) {
                             session = null;
@@ -431,6 +495,13 @@ final class ClientController {
                             view.showLogin();
                         }
                     }
+                } catch (RuntimeException e) {
+                    System.getLogger(ClientController.class.getName()).log(System.Logger.Level.ERROR,
+                            "Client UI callback failed", e);
+                    String detail = e.getMessage();
+                    showError(detail == null || detail.isBlank()
+                            ? "Lỗi giao diện khi xử lý thao tác. Dữ liệu không bị xác nhận là đã lưu."
+                            : "Lỗi giao diện: " + detail);
                 }
             }
         }.execute();

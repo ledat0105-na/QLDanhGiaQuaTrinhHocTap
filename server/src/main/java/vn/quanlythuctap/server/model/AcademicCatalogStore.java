@@ -15,6 +15,8 @@ public interface AcademicCatalogStore {
     record CourseDraft(String code, String name, Integer credits, long facultyId) {}
     record Faculty(long id, String code, String name, String status) {}
     record FacultyDraft(String code, String name) {}
+    record CampusUnit(long id, String code, String name, String type, String status) {}
+    record CampusUnitDraft(String code, String name, String type) {}
 
     List<Semester> listSemesters() throws SQLException;
     Semester findSemester(long id) throws SQLException;
@@ -33,4 +35,9 @@ public interface AcademicCatalogStore {
     Faculty createFaculty(FacultyDraft draft) throws SQLException, ConflictException;
     Faculty updateFaculty(long id, FacultyDraft draft) throws SQLException, BusinessException, ConflictException;
     Faculty changeFacultyStatus(long id, String status) throws SQLException, BusinessException;
+
+    List<CampusUnit> listCampusUnits() throws SQLException;
+    CampusUnit createCampusUnit(CampusUnitDraft draft) throws SQLException, BusinessException, ConflictException;
+    CampusUnit updateCampusUnit(long id, CampusUnitDraft draft) throws SQLException, BusinessException, ConflictException;
+    CampusUnit changeCampusUnitStatus(long id, String status) throws SQLException, BusinessException;
 }

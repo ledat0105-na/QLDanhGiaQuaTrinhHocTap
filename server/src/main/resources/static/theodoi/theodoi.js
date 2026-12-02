@@ -18,9 +18,33 @@ function notify(message, isError = false) {
   const toast = $("#toast");
   toast.textContent = message;
   toast.classList.toggle("error", isError);
+  toast.classList.toggle("success", !isError);
+  toast.setAttribute("aria-live", isError ? "assertive" : "polite");
   toast.classList.remove("hidden");
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => toast.classList.add("hidden"), 3800);
+}
+
+function requestText(title, message, label, optional = false) {
+  return new Promise(resolve => {
+    const host = $("#dialog-host");
+    host.innerHTML = `<div class="dialog-backdrop"><section class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+      <header class="dialog-header"><div><span class="eyebrow">XÁC NHẬN THAO TÁC</span><h2 id="dialog-title">${escapeHtml(title)}</h2></div><button type="button" class="icon-button" data-dialog-cancel aria-label="Đóng">×</button></header>
+      <div class="dialog-body"><p class="dialog-copy">${escapeHtml(message)}</p><label class="dialog-field">${escapeHtml(label)}<textarea data-dialog-input rows="4" maxlength="4000" placeholder="Nhập nội dung…"></textarea><span class="dialog-validation hidden">Vui lòng nhập nội dung trước khi tiếp tục.</span></label></div>
+      <footer class="dialog-actions"><button type="button" class="secondary" data-dialog-cancel>Hủy</button><button type="button" data-dialog-confirm>Tiếp tục</button></footer></section></div>`;
+    const backdrop = host.querySelector(".dialog-backdrop"), input = host.querySelector("[data-dialog-input]");
+    let finished = false;
+    const finish = value => { if (finished) return; finished = true; document.removeEventListener("keydown", onKeyDown); host.innerHTML = ""; resolve(value); };
+    const onKeyDown = event => { if (event.key === "Escape") finish(null); };
+    document.addEventListener("keydown", onKeyDown);
+    host.querySelectorAll("[data-dialog-cancel]").forEach(button => button.addEventListener("click", () => finish(null)));
+    host.querySelector("[data-dialog-confirm]").addEventListener("click", () => {
+      if (!optional && !input.value.trim()) { host.querySelector(".dialog-validation").classList.remove("hidden"); input.focus(); return; }
+      finish(input.value.trim());
+    });
+    backdrop.addEventListener("click", event => { if (event.target === backdrop) finish(null); });
+    input.focus();
+  });
 }
 
 async function api(path, options = {}) {
@@ -60,6 +84,25 @@ function roleLabel(role) {
   })[role] || role;
 }
 
+const statusLabels = {
+  DU_KIEN:"Dự kiến",DANG_THUC_HIEN:"Đang thực hiện",HOAN_THANH:"Hoàn thành",HUY:"Đã hủy",QUA_HAN:"Quá hạn",
+  CHO_XAC_NHAN:"Chờ xác nhận",DA_XAC_NHAN:"Đã xác nhận",CO_MAT:"Có mặt",VANG_CO_PHEP:"Vắng có phép",
+  VANG_KHONG_PHEP:"Vắng không phép",CHO_GHI_NHAN:"Chờ ghi nhận",DA_GHI_NHAN:"Đã ghi nhận",DA_NOP:"Đã nộp",
+  TRA_LAI:"Cần chỉnh sửa",CHO_PHE_DUYET_KHOA:"Chờ Khoa phê duyệt",DAT:"Đạt",KHONG_DAT:"Chưa đạt",
+  CHUA_CO:"Chưa có dữ liệu",CHUA_XAC_NHAN:"Chưa xác nhận",MO:"Mới ghi nhận",DANG_XU_LY:"Đang xử lý",DA_XU_LY:"Đã xử lý",
+  SU_CO:"Sự cố",GIAM_SAT:"Giám sát"
+};
+const statusLabel = value => statusLabels[value] || (value ? value.replaceAll("_", " ") : "Chưa xác định");
+const actionLabels = {
+  TAO_LICH_BIEU:"Lập lịch biểu",CAP_NHAT_LICH_BIEU:"Cập nhật lịch biểu",GHI_NHAT_KY:"Ghi nhật ký",
+  CAP_NHAT_NHAT_KY:"Cập nhật nhật ký",XAC_NHAN_NHAT_KY:"Xác nhận nhật ký",GIAM_SAT_SU_CO:"Ghi nhận sự cố",
+  CAP_NHAT_SU_CO:"Cập nhật sự cố",CAU_HINH_TIEU_CHI:"Cấu hình tiêu chí",LAP_PHIEU_NHAN_XET:"Lập phiếu nhận xét",
+  LAP_PHIEU_DIEM:"Lập phiếu điểm",CHAM_DIEM:"Chấm điểm",DON_VI_XAC_NHAN:"Đơn vị xác nhận",
+  RA_SOAT_CHUYEN_MON:"Khoa rà soát",KHOA_PHE_DUYET:"Trưởng khoa duyệt",KHOA_TRA_LAI:"Trả lại chỉnh sửa",
+  DAO_TAO_GHI_NHAN:"Phòng Đào tạo ghi nhận"
+};
+const actionLabel = value => actionLabels[value] || (value ? value.replaceAll("_", " ") : "Thao tác");
+
 function fmtDateTime(value) {
   return value ? String(value).replace("T", " ").slice(0, 16) : "—";
 }
@@ -68,7 +111,7 @@ function pill(status) {
   const good = ["HOAN_THANH", "CO_MAT", "DA_XU_LY", "DA_NOP", "DA_XAC_NHAN", "DA_GHI_NHAN", "DAT", "CHO_GHI_NHAN"];
   const bad = ["HUY", "VANG_KHONG_PHEP", "MO", "TRA_LAI", "KHONG_DAT", "QUA_HAN"];
   const cls = good.includes(status) ? "good" : bad.includes(status) ? "bad" : "wait";
-  return `<span class="pill ${cls}">${escapeHtml(status || "CHUA_CO")}</span>`;
+  return `<span class="pill ${cls}">${escapeHtml(statusLabel(status || "CHUA_CO"))}</span>`;
 }
 
 function intro(title, description) {
@@ -97,7 +140,7 @@ function dossierSelectorHtml(items, selectedId) {
     <label class="wide">Chọn hồ sơ thực tập
       <select id="td-dossier-select">${items.map(i =>
         `<option value="${i.dossierId}" ${i.dossierId === selectedId ? "selected" : ""}>` +
-        `#${i.dossierId} · ${escapeHtml(i.studentCode)} ${escapeHtml(i.studentName)} — ${escapeHtml(i.organisationName)} (${escapeHtml(i.dossierStatus)})</option>`
+        `#${i.dossierId} · ${escapeHtml(i.studentCode)} ${escapeHtml(i.studentName)} — ${escapeHtml(i.organisationName)} (${escapeHtml(statusLabel(i.dossierStatus))})</option>`
       ).join("")}</select>
     </label>
   </div></div>`;
@@ -180,7 +223,7 @@ async function renderTd01(root) {
           <label>Từ ngày<input name="startDate" type="date" required value="${escapeHtml(current.actualStartDate || current.roundStartDate || "")}"></label>
           <label>Đến ngày<input name="endDate" type="date" required value="${escapeHtml(current.actualEndDate || current.roundEndDate || "")}"></label>
           <label>Trạng thái<select name="status">
-            <option value="DU_KIEN">DU_KIEN</option><option value="DANG_THUC_HIEN">DANG_THUC_HIEN</option><option value="HOAN_THANH">HOAN_THANH</option>
+            <option value="DU_KIEN">${statusLabel("DU_KIEN")}</option><option value="DANG_THUC_HIEN">${statusLabel("DANG_THUC_HIEN")}</option><option value="HOAN_THANH">${statusLabel("HOAN_THANH")}</option>
           </select></label>
           <label class="wide">Nhiệm vụ<input name="task" required maxlength="4000" placeholder="Ví dụ: Xây dựng API quản lý lịch biểu và nhật ký"></label>
           <label class="wide">Sản phẩm dự kiến<input name="expectedDeliverable" required maxlength="4000" placeholder="Ví dụ: Mã nguồn API + ca kiểm thử"></label>
@@ -191,7 +234,7 @@ async function renderTd01(root) {
         ${table(["Mã", "Thời gian", "Nhiệm vụ", "Sản phẩm dự kiến", "Trạng thái", "Thao tác"], schedules.map(s => {
           const actions = canManageSchedule
             ? `<select data-sch-status="${s.id}">
-                ${["DU_KIEN", "DANG_THUC_HIEN", "HOAN_THANH", "HUY"].map(st => `<option value="${st}" ${st === s.status ? "selected" : ""}>${st}</option>`).join("")}
+                ${["DU_KIEN", "DANG_THUC_HIEN", "HOAN_THANH", "HUY"].map(st => `<option value="${st}" ${st === s.status ? "selected" : ""}>${statusLabel(st)}</option>`).join("")}
                </select><button data-sch-save="${s.id}">Cập nhật</button>`
             : "—";
           return `<tr>
@@ -236,9 +279,9 @@ async function renderTd01(root) {
           const confirmBlock = canConfirmLog
             ? `<div class="stack-sm">
                 <select data-log-att="${l.id}">
-                  <option value="CO_MAT" ${l.attendanceStatus === "CO_MAT" ? "selected" : ""}>CO_MAT</option>
-                  <option value="VANG_CO_PHEP" ${l.attendanceStatus === "VANG_CO_PHEP" ? "selected" : ""}>VANG_CO_PHEP</option>
-                  <option value="VANG_KHONG_PHEP" ${l.attendanceStatus === "VANG_KHONG_PHEP" ? "selected" : ""}>VANG_KHONG_PHEP</option>
+                  <option value="CO_MAT" ${l.attendanceStatus === "CO_MAT" ? "selected" : ""}>${statusLabel("CO_MAT")}</option>
+                  <option value="VANG_CO_PHEP" ${l.attendanceStatus === "VANG_CO_PHEP" ? "selected" : ""}>${statusLabel("VANG_CO_PHEP")}</option>
+                  <option value="VANG_KHONG_PHEP" ${l.attendanceStatus === "VANG_KHONG_PHEP" ? "selected" : ""}>${statusLabel("VANG_KHONG_PHEP")}</option>
                 </select>
                 <input data-log-cmt="${l.id}" placeholder="Nhận xét..." value="${escapeHtml(l.comment || "")}">
                 <button data-log-confirm="${l.id}">Xác nhận</button>
@@ -350,8 +393,8 @@ async function renderTd02(root) {
       </div>`
     + (selectedId ? `<form id="td-incident-form" class="card"><h3>Ghi nhận giám sát / Báo sự cố — Hồ sơ #${selectedId}</h3>
         <div class="form-grid">
-          <label>Loại sự kiện<select name="eventType"><option value="SU_CO">SU_CO (Sự cố)</option><option value="GIAM_SAT">GIAM_SAT (Giám sát)</option></select></label>
-          <label>Giao người xử lý<select name="assigneeAccountId"><option value="">— Chưa phân công —</option>${assignees.map(a => `<option value="${a.accountId}">${escapeHtml(a.fullName)} (${escapeHtml(a.role)})</option>`).join("")}</select></label>
+          <label>Loại sự kiện<select name="eventType"><option value="SU_CO">Sự cố</option><option value="GIAM_SAT">Giám sát</option></select></label>
+          <label>Giao người xử lý<select name="assigneeAccountId"><option value="">— Chưa phân công —</option>${assignees.map(a => `<option value="${a.accountId}">${escapeHtml(a.fullName)} (${escapeHtml(roleLabel(a.role))})</option>`).join("")}</select></label>
           <label class="wide">Nội dung<textarea name="content" required></textarea></label>
           <label class="wide">Hướng xử lý dự kiến (tùy chọn)<textarea name="resolution"></textarea></label>
         </div>
@@ -367,7 +410,7 @@ async function renderTd02(root) {
                 </select>
                 <textarea data-inc-res="${inc.id}" placeholder="Bắt buộc nhập hướng xử lý trước khi đóng">${escapeHtml(inc.resolution || "")}</textarea>
                 <div class="row-actions">
-                  <select data-inc-status="${inc.id}">${["MO", "DANG_XU_LY", "DA_XU_LY"].map(st => `<option value="${st}" ${st === inc.status ? "selected" : ""}>${st}</option>`).join("")}</select>
+                  <select data-inc-status="${inc.id}">${["MO", "DANG_XU_LY", "DA_XU_LY"].map(st => `<option value="${st}" ${st === inc.status ? "selected" : ""}>${statusLabel(st)}</option>`).join("")}</select>
                   <button data-inc-save="${inc.id}">Lưu xử lý</button>
                 </div>
               </div>`
@@ -384,7 +427,7 @@ async function renderTd02(root) {
       </div>
       <div class="card"><h3>Lịch sử xử lý hồ sơ #${selectedId}</h3>
         ${table(["Thời gian", "Bước", "Hành động", "Chuyển trạng thái", "Người thực hiện", "Lý do / Ghi chú"], history.map(h =>
-          `<tr><td>${fmtDateTime(h.timestamp)}</td><td>${escapeHtml(h.step)}</td><td>${escapeHtml(h.action)}</td><td>${escapeHtml(h.oldStatus || "—")} → ${escapeHtml(h.newStatus || "—")}</td><td>${escapeHtml(h.actorName)}</td><td>${escapeHtml(h.reason || "")}</td></tr>`
+            `<tr><td>${fmtDateTime(h.timestamp)}</td><td>${escapeHtml(h.step)}</td><td>${escapeHtml(actionLabel(h.action))}</td><td>${escapeHtml(statusLabel(h.oldStatus))} → ${escapeHtml(statusLabel(h.newStatus))}</td><td>${escapeHtml(h.actorName)}</td><td>${escapeHtml(h.reason || "")}</td></tr>`
         ))}
       </div>` : "");
 
@@ -528,7 +571,7 @@ async function renderTd03(root) {
           <span><b>Phiếu chấm điểm:</b> ${hasSubmittedScore ? '<span class="pill good">ĐÃ NỘP</span>' : '<span class="pill bad">CHƯA ĐỦ</span>'}</span>
           <span><b>Điểm tổng kết:</b> <b>${result ? escapeHtml(result.finalScore) : "—"}</b></span>
           <span><b>Kết luận:</b> ${result ? pill(result.conclusion) : "—"}</span>
-          <span><b>Trạng thái:</b> ${result ? pill(result.status) : '<span class="pill wait">CHUA_XAC_NHAN</span>'}</span>
+          <span><b>Trạng thái:</b> ${result ? pill(result.status) : '<span class="pill wait">Chưa xác nhận</span>'}</span>
         </div>
         <div class="mt-sm">
           ${table(["Mốc xử lý", "Người thực hiện", "Thời điểm", "Trạng thái"], [
@@ -594,7 +637,8 @@ async function renderTd03(root) {
     } catch (err) { notify(err.message, true); }
   });
   $("#td-unit-confirm")?.addEventListener("click", async () => {
-    const note = prompt("Ghi chú xác nhận hoàn thành (tùy chọn):") ?? "";
+    const note = await requestText("Xác nhận hoàn thành", "Bạn có thể ghi thêm ghi chú gửi Phòng Đào tạo.", "Ghi chú xác nhận", true);
+    if (note === null) return;
     try {
       await api(`/api/tracking/dossiers/${selectedId}/result/unit-confirm`, { method: "POST", body: { note } });
       notify("Đơn vị đã xác nhận hoàn thành thực tập.");
@@ -602,7 +646,7 @@ async function renderTd03(root) {
     } catch (err) { notify(err.message, true); }
   });
   $("#td-faculty-review")?.addEventListener("click", async () => {
-    const comment = prompt("Nhập ý kiến rà soát chuyên môn của Khoa:");
+    const comment = await requestText("Rà soát chuyên môn", "Nhập ý kiến của Khoa để lưu vào hồ sơ.", "Ý kiến rà soát");
     if (!comment) return;
     try {
       await api(`/api/tracking/dossiers/${selectedId}/result/faculty-review`, { method: "POST", body: { comment } });
@@ -617,7 +661,7 @@ async function renderTd03(root) {
     } catch (err) { notify(err.message, true); }
   });
   $("#td-faculty-return")?.addEventListener("click", async () => {
-    const reason = prompt("Nhập lý do trả lại kết quả:");
+    const reason = await requestText("Trả lại kết quả", "Ghi rõ nội dung cần đơn vị hoàn thiện.", "Lý do trả lại");
     if (!reason) return;
     try {
       await api(`/api/tracking/dossiers/${selectedId}/result/faculty-approve`, { method: "POST", body: { approve: false, reason } });
@@ -626,7 +670,8 @@ async function renderTd03(root) {
     } catch (err) { notify(err.message, true); }
   });
   $("#td-academic-record")?.addEventListener("click", async () => {
-    const note = prompt("Ghi chú ghi nhận kết quả học vụ (tùy chọn):") ?? "";
+    const note = await requestText("Ghi nhận kết quả học vụ", "Bạn có thể ghi chú thêm vào lịch sử xử lý.", "Ghi chú", true);
+    if (note === null) return;
     try {
       await api(`/api/tracking/dossiers/${selectedId}/result/academic-record`, { method: "POST", body: { note } });
       notify("Phòng Đào tạo đã ghi nhận kết quả học vụ chính thức.");

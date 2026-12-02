@@ -13,17 +13,21 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
     private final ArrayList<Semester> semesters = new ArrayList<>();
     private final ArrayList<Course> courses = new ArrayList<>();
     private final ArrayList<Faculty> faculties = new ArrayList<>();
+    private final ArrayList<CampusUnit> otherUnits = new ArrayList<>();
     private final Map<Long, Integer> activeClassesBySemester = new HashMap<>();
     private final Map<Long, Integer> activeClassesByCourse = new HashMap<>();
     private long nextSemesterId = 1;
     private long nextCourseId = 1;
     private long nextFacultyId = 1;
+    private long nextUnitId = 1000;
 
     public DemoAcademicCatalogStore() {
         LocalDate today = LocalDate.now();
         faculties.add(new Faculty(nextFacultyId++, "CNTT", "Khoa Công nghệ thông tin", "HOAT_DONG"));
         faculties.add(new Faculty(nextFacultyId++, "KINHTE", "Khoa Kinh tế", "HOAT_DONG"));
         faculties.add(new Faculty(nextFacultyId++, "DIENTU", "Khoa Điện - Điện tử", "HOAT_DONG"));
+        otherUnits.add(new CampusUnit(nextUnitId++, "PDT", "Phòng Đào tạo", "PHONG_DAO_TAO", "HOAT_DONG"));
+        otherUnits.add(new CampusUnit(nextUnitId++, "CTSV", "Phòng Công tác sinh viên", "PHONG_CTSV", "HOAT_DONG"));
         semesters.add(new Semester(nextSemesterId++, "HK1-2026", "Học kỳ 1", "2026-2027",
                 today, today.plusMonths(5), "HOAT_DONG"));
         semesters.add(new Semester(nextSemesterId++, "HK2-2026", "Học kỳ 2", "2026-2027",
@@ -177,6 +181,50 @@ public final class DemoAcademicCatalogStore implements AcademicCatalogStore {
         Faculty result = new Faculty(id, old.code(), old.name(), status);
         faculties.set(index, result);
         return result;
+    }
+
+    @Override public synchronized List<CampusUnit> listCampusUnits() {
+        var result=new ArrayList<CampusUnit>();
+        faculties.forEach(f->result.add(new CampusUnit(f.id(),f.code(),f.name(),"KHOA",f.status())));
+        result.addAll(otherUnits); return List.copyOf(result);
+    }
+
+    @Override public synchronized CampusUnit createCampusUnit(CampusUnitDraft draft)
+            throws BusinessException, ConflictException {
+        if (draft.type().equals("KHOA")) {
+            Faculty faculty=createFaculty(new FacultyDraft(draft.code(),draft.name()));
+            return new CampusUnit(faculty.id(),faculty.code(),faculty.name(),"KHOA",faculty.status());
+        }
+        unique(otherUnits.stream().anyMatch(u->u.name().equalsIgnoreCase(draft.name())),"Tên đơn vị đã tồn tại.");
+        CampusUnit unit=new CampusUnit(nextUnitId++,draft.code(),draft.name(),draft.type(),"HOAT_DONG");
+        otherUnits.add(unit); return unit;
+    }
+
+    @Override public synchronized CampusUnit updateCampusUnit(long id, CampusUnitDraft draft)
+            throws BusinessException, ConflictException {
+        Faculty faculty=faculty(id);
+        if (faculty!=null) {
+            if (!draft.type().equals("KHOA")) throw new BusinessException("Không thể đổi loại khoa sau khi tạo; hãy ngừng hoạt động và tạo đơn vị mới.");
+            Faculty changed=updateFaculty(id,new FacultyDraft(draft.code(),draft.name()));
+            return new CampusUnit(changed.id(),changed.code(),changed.name(),"KHOA",changed.status());
+        }
+        for(int i=0;i<otherUnits.size();i++) if(otherUnits.get(i).id()==id) {
+            unique(otherUnits.stream().anyMatch(u->u.id()!=id&&u.name().equalsIgnoreCase(draft.name())),"Tên đơn vị đã tồn tại.");
+            CampusUnit old=otherUnits.get(i);
+            if(draft.type().equals("KHOA")) throw new BusinessException("Không thể đổi loại đơn vị thành khoa; hãy tạo khoa mới.");
+            CampusUnit changed=new CampusUnit(id,draft.code(),draft.name(),draft.type(),old.status());otherUnits.set(i,changed);return changed;
+        }
+        throw new BusinessException("Không tìm thấy đơn vị.");
+    }
+
+    @Override public synchronized CampusUnit changeCampusUnitStatus(long id, String status) throws BusinessException {
+        Faculty faculty=faculty(id);
+        if(faculty!=null) { Faculty changed=changeFacultyStatus(id,status);return new CampusUnit(id,changed.code(),changed.name(),"KHOA",changed.status()); }
+        for(int i=0;i<otherUnits.size();i++) if(otherUnits.get(i).id()==id) {
+            CampusUnit old=otherUnits.get(i);CampusUnit changed=new CampusUnit(id,old.code(),old.name(),old.type(),status);
+            otherUnits.set(i,changed);return changed;
+        }
+        throw new BusinessException("Không tìm thấy đơn vị.");
     }
 
     private Semester semester(long id) {
