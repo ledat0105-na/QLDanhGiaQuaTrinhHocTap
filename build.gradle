@@ -12,5 +12,51 @@ subprojects {
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
         options.release = 17
+        options.incremental = false
+        options.fork = true
+        def javacName = System.getProperty('os.name').toLowerCase().contains('windows') ? 'javac.exe' : 'javac'
+        options.forkOptions.executable = new File(System.getProperty('java.home'), "bin/${javacName}").absolutePath
+        if (project.path != ':common') {
+            dependsOn rootProject.project(':common').tasks.named('jar')
+        }
+        if (name == 'compileTestJava' && project.path == ':server') {
+            dependsOn rootProject.project(':server').tasks.named('jar')
+        }
+        if (name == 'compileTestJava' && project.path == ':client') {
+            dependsOn rootProject.project(':server').tasks.named('jar')
+        }
+        doFirst {
+            def commonClasses = rootProject.project(':common').layout.buildDirectory
+                    .dir('classes/java/main').get().asFile.canonicalFile
+            def commonJar = rootProject.project(':common').tasks.named('jar').get()
+                    .archiveFile.get().asFile.canonicalFile
+            def serverClasses = rootProject.project(':server').layout.buildDirectory
+                    .dir('classes/java/main').get().asFile.canonicalFile
+            def serverJar = rootProject.project(':server').tasks.named('jar').get()
+                    .archiveFile.get().asFile.canonicalFile
+            def dependencyCache = rootProject.layout.buildDirectory.dir('compile-dependencies').get().asFile
+            dependencyCache.mkdirs()
+            def commonJarCopy = new File(dependencyCache, commonJar.name)
+            java.nio.file.Files.copy(commonJar.toPath(), commonJarCopy.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            def serverJarCopy = new File(dependencyCache, serverJar.name)
+            if (name == 'compileTestJava' && project.path in [':server', ':client']) {
+                java.nio.file.Files.copy(serverJar.toPath(), serverJarCopy.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+            def resolvedClasspath = classpath.files.collect { dependency ->
+                def resolved = dependency.canonicalFile
+                if (resolved == commonClasses) commonJarCopy
+                else if (name == 'compileTestJava' && resolved == serverClasses) serverJarCopy
+                else dependency
+            }
+            if (name == 'compileJava') {
+                resolvedClasspath.add(project.layout.buildDirectory.dir('classes/java/main').get().asFile)
+            }
+            if (name == 'compileTestJava') {
+                resolvedClasspath.add(project.layout.buildDirectory.dir('classes/java/main').get().asFile)
+            }
+            setClasspath(project.files(resolvedClasspath))
+        }
     }
 }

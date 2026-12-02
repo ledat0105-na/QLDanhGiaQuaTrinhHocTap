@@ -1,22 +1,19 @@
 package vn.quanlythuctap.server.model;
 
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.SQLIntegrityConstraintViolationException;
-import java.sql.Statement;
-import java.sql.Types;
+import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.api.ConflictException;
+
+import java.sql.*;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.ConflictException;
-import vn.quanlythuctap.server.model.AcademicCatalogStore.*;
 
 public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
-    @FunctionalInterface private interface Mapper<T> { T map(ResultSet row) throws SQLException; }
+    @FunctionalInterface
+    private interface Mapper<T> {
+        T map(ResultSet row) throws SQLException;
+    }
+
     private final String url;
     private final String user;
     private final String password;
@@ -27,7 +24,9 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
         this.password = password;
     }
 
-    private Connection open() throws SQLException { return DriverManager.getConnection(url, user, password); }
+    private Connection open() throws SQLException {
+        return DriverManager.getConnection(url, user, password);
+    }
 
     private static PreparedStatement statement(Connection connection, String sql, Object... args) throws SQLException {
         PreparedStatement statement = connection.prepareStatement(sql);
@@ -49,18 +48,21 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
         return result;
     }
 
-    @Override public List<Semester> listSemesters() throws SQLException {
+    @Override
+    public List<Semester> listSemesters() throws SQLException {
         return query("SELECT id_hoc_ky,ma_hoc_ky,ten_hoc_ky,nam_hoc,ngay_bat_dau,ngay_ket_thuc,trang_thai "
                 + "FROM hoc_ky ORDER BY id_hoc_ky", MysqlAcademicCatalogStore::semester);
     }
 
-    @Override public Semester findSemester(long id) throws SQLException {
+    @Override
+    public Semester findSemester(long id) throws SQLException {
         return query("SELECT id_hoc_ky,ma_hoc_ky,ten_hoc_ky,nam_hoc,ngay_bat_dau,ngay_ket_thuc,trang_thai "
                 + "FROM hoc_ky WHERE id_hoc_ky=?", MysqlAcademicCatalogStore::semester, id).stream()
                 .findFirst().orElse(null);
     }
 
-    @Override public Semester createSemester(SemesterDraft draft) throws SQLException, ConflictException {
+    @Override
+    public Semester createSemester(SemesterDraft draft) throws SQLException, ConflictException {
         try (var connection = open(); var statement = connection.prepareStatement("""
                 INSERT INTO hoc_ky(ma_hoc_ky,ten_hoc_ky,nam_hoc,ngay_bat_dau,ngay_ket_thuc,trang_thai)
                 VALUES(?,?,?,?,?,'HOAT_DONG')
@@ -76,7 +78,8 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
         }
     }
 
-    @Override public Semester updateSemester(long id, SemesterDraft draft)
+    @Override
+    public Semester updateSemester(long id, SemesterDraft draft)
             throws SQLException, BusinessException, ConflictException {
         if (findSemester(id) == null) throw new BusinessException("Không tìm thấy học kỳ.");
         try (var connection = open(); var statement = connection.prepareStatement("""
@@ -95,21 +98,26 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
         return findSemester(id);
     }
 
-    @Override public Semester changeSemesterStatus(long id, String status) throws SQLException, BusinessException {
+    @Override
+    public Semester changeSemesterStatus(long id, String status) throws SQLException, BusinessException {
+        if (status.equals("NGUNG_HOAT_DONG")) requireNoActiveClasses("id_hoc_ky", id, "học kỳ");
         setStatus("hoc_ky", "id_hoc_ky", id, status, "học kỳ");
         return findSemester(id);
     }
 
-    @Override public List<Course> listCourses() throws SQLException {
+    @Override
+    public List<Course> listCourses() throws SQLException {
         return query(courseSelect() + " ORDER BY hp.id_hoc_phan", MysqlAcademicCatalogStore::course);
     }
 
-    @Override public Course findCourse(long id) throws SQLException {
+    @Override
+    public Course findCourse(long id) throws SQLException {
         return query(courseSelect() + " WHERE hp.id_hoc_phan=?", MysqlAcademicCatalogStore::course, id).stream()
                 .findFirst().orElse(null);
     }
 
-    @Override public Course createCourse(CourseDraft draft)
+    @Override
+    public Course createCourse(CourseDraft draft)
             throws SQLException, BusinessException, ConflictException {
         requireActiveFaculty(draft.facultyId());
         try (var connection = open(); var statement = connection.prepareStatement("""
@@ -127,7 +135,8 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
         }
     }
 
-    @Override public Course updateCourse(long id, CourseDraft draft)
+    @Override
+    public Course updateCourse(long id, CourseDraft draft)
             throws SQLException, BusinessException, ConflictException {
         if (findCourse(id) == null) throw new BusinessException("Không tìm thấy học phần.");
         requireActiveFaculty(draft.facultyId());
@@ -146,24 +155,29 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
         return findCourse(id);
     }
 
-    @Override public Course changeCourseStatus(long id, String status) throws SQLException, BusinessException {
+    @Override
+    public Course changeCourseStatus(long id, String status) throws SQLException, BusinessException {
         Course course = findCourse(id);
         if (course == null) throw new BusinessException("Không tìm thấy học phần.");
         if (status.equals("HOAT_DONG")) requireActiveFaculty(course.facultyId());
+        if (status.equals("NGUNG_HOAT_DONG")) requireNoActiveClasses("id_hoc_phan", id, "học phần");
         setStatus("hoc_phan", "id_hoc_phan", id, status, "học phần");
         return findCourse(id);
     }
 
-    @Override public List<Faculty> listFaculties() throws SQLException {
+    @Override
+    public List<Faculty> listFaculties() throws SQLException {
         return query(facultySelect() + " ORDER BY id_don_vi", MysqlAcademicCatalogStore::faculty);
     }
 
-    @Override public Faculty findFaculty(long id) throws SQLException {
+    @Override
+    public Faculty findFaculty(long id) throws SQLException {
         return query(facultySelect() + " AND id_don_vi=?", MysqlAcademicCatalogStore::faculty, id).stream()
                 .findFirst().orElse(null);
     }
 
-    @Override public Faculty createFaculty(FacultyDraft draft) throws SQLException, ConflictException {
+    @Override
+    public Faculty createFaculty(FacultyDraft draft) throws SQLException, ConflictException {
         try (var connection = open(); var statement = connection.prepareStatement("""
                 INSERT INTO don_vi_nha_truong(ma_khoa,ten_don_vi,loai_don_vi,trang_thai)
                 VALUES(?,?,'KHOA','HOAT_DONG')
@@ -180,7 +194,8 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
         }
     }
 
-    @Override public Faculty updateFaculty(long id, FacultyDraft draft)
+    @Override
+    public Faculty updateFaculty(long id, FacultyDraft draft)
             throws SQLException, BusinessException, ConflictException {
         if (findFaculty(id) == null) throw new BusinessException("Không tìm thấy khoa.");
         try (var connection = open(); var statement = connection.prepareStatement("""
@@ -200,19 +215,64 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
         return findFaculty(id);
     }
 
-    @Override public Faculty changeFacultyStatus(long id, String status) throws SQLException, BusinessException {
+    @Override
+    public Faculty changeFacultyStatus(long id, String status) throws SQLException, BusinessException {
         Faculty faculty = findFaculty(id);
         if (faculty == null) throw new BusinessException("Không tìm thấy khoa.");
         if (status.equals("NGUNG_HOAT_DONG")) {
             try (var connection = open(); var statement = statement(connection, """
-                    SELECT COUNT(*) FROM hoc_phan WHERE id_khoa=? AND trang_thai='HOAT_DONG'
-                    """, id); var row = statement.executeQuery()) {
+                    SELECT (SELECT COUNT(*) FROM hoc_phan WHERE id_khoa=? AND trang_thai='HOAT_DONG')
+                         + (SELECT COUNT(*) FROM sinh_vien WHERE id_khoa=? AND trang_thai_hoc='DANG_HOC')
+                         + (SELECT COUNT(*) FROM ke_hoach_va_dot_thuc_tap WHERE id_khoa=? AND trang_thai IN ('NHAP','CHO_PHE_DUYET','DA_PHE_DUYET','MO_DANG_KY'))
+                    """, id,id,id); var row = statement.executeQuery()) {
                 if (row.next() && row.getLong(1) > 0)
-                    throw new BusinessException("Không thể ngừng khoa vì vẫn còn học phần đang hoạt động.");
+                    throw new BusinessException("Không thể ngừng khoa vì còn sinh viên, học phần hoặc đợt thực tập đang tham chiếu khoa này.");
             }
         }
         setStatus("don_vi_nha_truong", "id_don_vi", id, status, "khoa", " AND loai_don_vi='KHOA'");
         return findFaculty(id);
+    }
+
+    @Override public List<CampusUnit> listCampusUnits() throws SQLException {
+        return query("SELECT id_don_vi,COALESCE(ma_khoa,CONCAT('DV',id_don_vi)),ten_don_vi,loai_don_vi,trang_thai "
+                + "FROM don_vi_nha_truong ORDER BY loai_don_vi,ten_don_vi",
+                r -> new CampusUnit(r.getLong(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5)));
+    }
+
+    @Override public CampusUnit createCampusUnit(CampusUnitDraft draft)
+            throws SQLException, BusinessException, ConflictException {
+        try (var c=open(); var p=c.prepareStatement("INSERT INTO don_vi_nha_truong(ma_khoa,ten_don_vi,loai_don_vi,trang_thai) VALUES(?,?,?,'HOAT_DONG')",Statement.RETURN_GENERATED_KEYS)) {
+            p.setString(1,draft.type().equals("KHOA")?draft.code():null);p.setString(2,draft.name());p.setString(3,draft.type());
+            try { p.executeUpdate(); }
+            catch(SQLException e) { if(duplicate(e)) throw new ConflictException("Mã khoa đã tồn tại."); throw e; }
+            long id=generatedId(p);return campusUnit(id);
+        }
+    }
+
+    @Override public CampusUnit updateCampusUnit(long id, CampusUnitDraft draft)
+            throws SQLException, BusinessException, ConflictException {
+        CampusUnit old=campusUnit(id);if(old==null)throw new BusinessException("Không tìm thấy đơn vị.");
+        if(old.type().equals("KHOA")&&!draft.type().equals("KHOA")) {
+            try(var c=open();var p=statement(c,"SELECT EXISTS(SELECT 1 FROM sinh_vien WHERE id_khoa=?) OR EXISTS(SELECT 1 FROM hoc_phan WHERE id_khoa=?)",id,id);var r=p.executeQuery()) {
+                r.next();if(r.getBoolean(1))throw new BusinessException("Không đổi loại khoa đang được hồ sơ sinh viên hoặc học phần sử dụng.");
+            }
+        }
+        try(var c=open();var p=statement(c,"UPDATE don_vi_nha_truong SET ma_khoa=?,ten_don_vi=?,loai_don_vi=? WHERE id_don_vi=?",draft.type().equals("KHOA")?draft.code():null,draft.name(),draft.type(),id)) {
+            try { if(p.executeUpdate()!=1)throw new BusinessException("Không tìm thấy đơn vị."); }
+            catch(SQLException e){if(duplicate(e))throw new ConflictException("Mã khoa đã tồn tại.");throw e;}
+        }
+        return campusUnit(id);
+    }
+
+    @Override public CampusUnit changeCampusUnitStatus(long id,String status)throws SQLException,BusinessException {
+        CampusUnit old=campusUnit(id);if(old==null)throw new BusinessException("Không tìm thấy đơn vị.");
+        if(old.type().equals("KHOA")) { Faculty f=changeFacultyStatus(id,status);return new CampusUnit(id,f.code(),f.name(),"KHOA",f.status()); }
+        setStatus("don_vi_nha_truong","id_don_vi",id,status,"đơn vị");return campusUnit(id);
+    }
+
+    private CampusUnit campusUnit(long id)throws SQLException {
+        return query("SELECT id_don_vi,COALESCE(ma_khoa,CONCAT('DV',id_don_vi)),ten_don_vi,loai_don_vi,trang_thai FROM don_vi_nha_truong WHERE id_don_vi=?",
+                r->new CampusUnit(r.getLong(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5)),id).stream().findFirst().orElse(null);
     }
 
     private void requireActiveFaculty(long id) throws SQLException, BusinessException {
@@ -221,6 +281,16 @@ public final class MysqlAcademicCatalogStore implements AcademicCatalogStore {
                   AND trang_thai='HOAT_DONG'
                 """, id); var row = statement.executeQuery()) {
             if (!row.next()) throw new BusinessException("Khoa không tồn tại hoặc đã ngừng hoạt động.");
+        }
+    }
+
+    private void requireNoActiveClasses(String referenceColumn, long id, String label)
+            throws SQLException, BusinessException {
+        try (var connection = open(); var statement = statement(connection,
+                "SELECT COUNT(*) FROM lop_hoc_phan WHERE " + referenceColumn + "=? AND trang_thai='HOAT_DONG'", id);
+             var row = statement.executeQuery()) {
+            if (row.next() && row.getLong(1) > 0)
+                throw new BusinessException("Không thể ngừng " + label + " vì vẫn còn lớp học phần đang hoạt động.");
         }
     }
 

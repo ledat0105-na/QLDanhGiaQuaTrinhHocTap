@@ -59,7 +59,7 @@ public final class InternshipController implements InternshipRemote {
             return new Session(token, account.id(), account.name(), account.role(), account.student(), account.facultyHead());
         } catch (SQLException e) {
             LOGGER.log(System.Logger.Level.ERROR, "Không đọc được phiên đăng nhập", e);
-            throw new RemoteException("Không thể kiểm tra phiên đăng nhập.");
+            throw new RemoteException("Không thể kiểm tra phiên đăng nhập.", e);
         }
     }
 
@@ -269,7 +269,7 @@ public final class InternshipController implements InternshipRemote {
             return action.run();
         } catch (SQLException e) {
             LOGGER.log(System.Logger.Level.ERROR, "Lỗi thao tác MySQL", e);
-            throw new RemoteException("Không thể xử lý dữ liệu. Xem nhật ký máy chủ.");
+            throw new RemoteException("Không thể xử lý dữ liệu. Xem nhật ký máy chủ.", e);
         }
     }
 }

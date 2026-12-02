@@ -63,17 +63,30 @@ public final class AuthApiController {
             case "SINH_VIEN" -> List.of(new MenuItem("results", "Điểm và nhận xét"),
                     new MenuItem("registration", "Đăng ký thực tập"),
                     new MenuItem("my-dossiers", "Hồ sơ của tôi"));
-            case "GIANG_VIEN_HUONG_DAN", "NGUOI_HUONG_DAN" -> List.of(
-                    new MenuItem("assigned", "Hồ sơ được phân công"));
+            case "GIANG_VIEN_HUONG_DAN" -> List.of(
+                    new MenuItem("assigned", "Hồ sơ được phân công"),
+                    new MenuItem("course-grades", "Nhập điểm học phần"));
+            case "NGUOI_HUONG_DAN" -> List.of(new MenuItem("assigned", "Hồ sơ được phân công"));
             case "TRUONG_KHOA" -> List.of(new MenuItem("review", "Duyệt hồ sơ"),
                     new MenuItem("missing-unit", "Hồ sơ thiếu đơn vị"), new MenuItem("rounds", "Duyệt đợt"));
             case "NHAN_VIEN_DAO_TAO", "GIAO_VU", "PHO_PHONG_DAO_TAO" -> List.of(
                     new MenuItem("rounds", "Kế hoạch và đợt"), new MenuItem("eligibility", "Xét điều kiện"),
-                    new MenuItem("intake", "Tiếp nhận và phân công"));
+                    new MenuItem("intake", "Tiếp nhận và phân công"),
+                    new MenuItem("academic-units", "Đơn vị học vụ"),
+                    new MenuItem("internship-units", "Đơn vị thực tập"),
+                    new MenuItem("students", "Hồ sơ sinh viên"),
+                    new MenuItem("grade-review", "Duyệt và công bố điểm"),
+                    new MenuItem("grade-stats", "Thống kê điểm"));
             case "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV" -> List.of(new MenuItem("monitoring", "Theo dõi hồ sơ"));
             case "QUAN_TRI" -> List.of(new MenuItem("rounds", "Kế hoạch và đợt"),
                     new MenuItem("eligibility", "Xét điều kiện"), new MenuItem("intake", "Tiếp nhận và phân công"),
-                    new MenuItem("monitoring", "Theo dõi hồ sơ"));
+                    new MenuItem("monitoring", "Theo dõi hồ sơ"),
+                    new MenuItem("academic-units", "Đơn vị học vụ"),
+                    new MenuItem("internship-units", "Đơn vị thực tập"),
+                    new MenuItem("accounts", "Tài khoản và vai trò"),
+                    new MenuItem("students", "Hồ sơ sinh viên"),
+                    new MenuItem("grade-review", "Duyệt và công bố điểm"),
+                    new MenuItem("grade-stats", "Thống kê điểm"));
             default -> List.of(new MenuItem("dossiers", "Hồ sơ"));
         };
     }

@@ -1,24 +1,25 @@
 package vn.quanlythuctap.server;
 
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 import vn.quanlythuctap.server.controller.InternshipController;
-import vn.quanlythuctap.server.model.DemoStore;
-import vn.quanlythuctap.server.model.MysqlStore;
-import vn.quanlythuctap.server.model.WorkflowStore;
-import vn.quanlythuctap.server.model.AcademicCatalogStore;
-import vn.quanlythuctap.server.model.DemoAcademicCatalogStore;
-import vn.quanlythuctap.server.model.MysqlAcademicCatalogStore;
+import vn.quanlythuctap.server.model.*;
 
 @SpringBootApplication
 public class ThucTapApplication {
+    private static final Logger LOG=LoggerFactory.getLogger(ThucTapApplication.class);
     public static void main(String[] args) {
         SpringApplication.run(ThucTapApplication.class, args);
     }
 
-    @Bean WorkflowStore store(Environment env) throws Exception {
+    @Bean
+    WorkflowStore store(Environment env) throws Exception {
         return switch (env.getRequiredProperty("internship.mode")) {
             case "demo" -> new DemoStore();
             case "mysql" -> new MysqlStore(env.getRequiredProperty("internship.jdbc-url"),
@@ -27,7 +28,21 @@ public class ThucTapApplication {
         };
     }
 
-    @Bean AcademicCatalogStore academicCatalogStore(Environment env) {
+    @Bean
+    ApplicationRunner mysqlConnectivityProbe(Environment env, WorkflowStore store) {
+        return args -> {
+            if (!env.getRequiredProperty("internship.mode").equals("mysql") || !(store instanceof MysqlStore mysql)) return;
+            try {
+                mysql.checkConnection();
+                LOG.info("MySQL đã kết nối thành công.");
+            } catch (java.sql.SQLException error) {
+                LOG.error("Không kết nối được MySQL. Server vẫn chạy để hiển thị lỗi thân thiện; kiểm tra DB_URL, DB_USER, DB_PASSWORD và quyền trên database.", error);
+            }
+        };
+    }
+
+    @Bean
+    AcademicCatalogStore academicCatalogStore(Environment env) {
         return switch (env.getRequiredProperty("internship.mode")) {
             case "demo" -> new DemoAcademicCatalogStore();
             case "mysql" -> new MysqlAcademicCatalogStore(env.getRequiredProperty("internship.jdbc-url"),
@@ -36,7 +51,43 @@ public class ThucTapApplication {
         };
     }
 
-    @Bean InternshipController internshipController(WorkflowStore store) {
+    @Bean
+    CourseClassStore courseClassStore(Environment env, AcademicCatalogStore catalog, WorkflowStore workflow) {
+        return switch (env.getRequiredProperty("internship.mode")) {
+            case "demo" -> new DemoCourseClassStore((DemoAcademicCatalogStore) catalog, workflow);
+            case "mysql" -> new MysqlCourseClassStore(env.getRequiredProperty("internship.jdbc-url"),
+                    env.getRequiredProperty("internship.jdbc-user"), env.getRequiredProperty("internship.jdbc-password"));
+            default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
+        };
+    }
+
+    @Bean
+    ClassRosterStore classRosterStore(Environment env, CourseClassStore classes, WorkflowStore workflow) {
+        return switch (env.getRequiredProperty("internship.mode")) {
+            case "demo" -> new DemoClassRosterStore((DemoCourseClassStore) classes, (DemoStore) workflow);
+            case "mysql" -> new MysqlClassRosterStore(env.getRequiredProperty("internship.jdbc-url"),
+                    env.getRequiredProperty("internship.jdbc-user"), env.getRequiredProperty("internship.jdbc-password"));
+            default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
+        };
+    }
+
+    @Bean
+    CourseGradeRepository courseGradeRepository(Environment env, ObjectMapper json) {
+        boolean mysql = env.getRequiredProperty("internship.mode").equals("mysql");
+        return new CourseGradeRepository(json,
+                mysql ? env.getRequiredProperty("internship.jdbc-url") : null,
+                mysql ? env.getRequiredProperty("internship.jdbc-user") : null,
+                mysql ? env.getRequiredProperty("internship.jdbc-password") : null);
+    }
+
+    @Bean
+    CourseGradeService courseGradeService(CourseGradeRepository repository, CourseClassStore classes,
+                                          ClassRosterStore roster, WorkflowStore workflow) {
+        return new CourseGradeService(repository, classes, roster, workflow);
+    }
+
+    @Bean
+    InternshipController internshipController(WorkflowStore store) {
         return new InternshipController(store);
     }
 

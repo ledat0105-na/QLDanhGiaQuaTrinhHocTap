@@ -1,18 +1,28 @@
 package vn.quanlythuctap.server.model;
 
+import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.api.InternshipRemote.Dossier;
+import vn.quanlythuctap.api.InternshipRemote.Organisation;
+import vn.quanlythuctap.api.InternshipRemote.Round;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipRemote.*;
 
 public final class DemoStore implements WorkflowStore {
-    private record Entry(long owner, Dossier dossier) {}
+    public record ClassRosterStudent(long studentId, String code, String fullName, String studentClass,
+                                     String major, String studyStatus, boolean accountActive) {}
+
+    private record Entry(long owner, Dossier dossier) {
+    }
+
     private final Map<String, Account> accounts;
+    private final Map<Long, ManagedAccount> managedAccounts = new HashMap<>();
+    private final Map<Long, StudentProfile> studentProfiles = new HashMap<>();
+    private final Map<Long, ManagedOrganisation> managedOrganisations = new HashMap<>();
     private final ArrayList<Entry> records = new ArrayList<>();
     private final ArrayList<PlanRound> planRounds = new ArrayList<>();
     private final Map<String, EligibilityResult> eligibility = new HashMap<>();
@@ -20,6 +30,7 @@ public final class DemoStore implements WorkflowStore {
     private final Map<Long, Long> organisationByDossier = new HashMap<>();
     private long nextId = 1;
     private long nextRoundId = 2;
+    private long nextOrganisationId = 2;
 
     public DemoStore() {
         String hash = Passwords.encode("Demo@12345".toCharArray());
@@ -31,6 +42,8 @@ public final class DemoStore implements WorkflowStore {
         }
         sampleAccounts.put("demo_gv", new Account(11, "Giảng viên mẫu", hash,
                 "GIANG_VIEN_HUONG_DAN", false, false));
+        sampleAccounts.put("demo_gv2", new Account(16, "Giảng viên mẫu 2", hash,
+                "GIANG_VIEN_HUONG_DAN", false, false));
         sampleAccounts.put("demo_pdt", new Account(12, "Nhân viên phòng đào tạo", hash,
                 "NHAN_VIEN_DAO_TAO", false, false));
         sampleAccounts.put("demo_ctsv", new Account(13, "Nhân viên công tác sinh viên", hash,
@@ -39,40 +52,176 @@ public final class DemoStore implements WorkflowStore {
                 "TRUONG_KHOA", false, true));
         sampleAccounts.put("demo_admin", new Account(15, "Quản trị viên mẫu", hash,
                 "QUAN_TRI", false, false));
+        sampleAccounts.put("demo_baoluu", new Account(17, "Sinh viên bảo lưu mẫu", hash,
+                "SINH_VIEN", true, false));
         sampleAccounts.put("sv01", sampleAccounts.get("demo01"));
         sampleAccounts.put("sv02", sampleAccounts.get("demo02"));
         sampleAccounts.put("truongkhoa", sampleAccounts.get("demo_truongkhoa"));
-        accounts = Map.copyOf(sampleAccounts);
+        accounts = new HashMap<>(sampleAccounts);
+        for (String username : List.of("demo01","demo02","demo03","demo04","demo05","demo06","demo07","demo08","demo09","demo10",
+                "demo_gv","demo_gv2","demo_pdt","demo_ctsv","demo_truongkhoa","demo_admin","demo_baoluu")) {
+            Account account = accounts.get(username);
+            managedAccounts.put(account.id(), new ManagedAccount(account.id(), username, account.name(), username + "@example.edu.vn",
+                    account.role(), "HOAT_DONG", account.student() || account.facultyHead() ? 1L : null, null));
+        }
+        for (int i=1; i<=10; i++) {
+            Account account=accounts.get("demo"+String.format("%02d",i));
+            studentProfiles.put((long)i,new StudentProfile(i,account.id(),"demo"+String.format("%02d",i),account.name(),
+                    "demo"+String.format("%02d",i)+"@example.edu.vn","SV2025"+String.format("%04d",i),1,
+                    "Khoa mẫu","CTK"+String.format("%02d",i),"Công nghệ thông tin",LocalDate.of(2005,1,1).plusDays(i),
+                    "DANG_HOC","HOAT_DONG"));
+        }
+        managedOrganisations.put(1L,new ManagedOrganisation(1,"Đơn vị thực tập minh họa","Đường mẫu, TP. Hồ Chí Minh",
+                "Nguyễn Văn A","0900000000","HOAT_DONG"));
         LocalDate now = LocalDate.now();
         planRounds.add(new PlanRound(1, 1, "Đợt thực tập minh họa", "Học kỳ 1", "2026-2027",
                 now, now.plusMonths(4), now.atStartOfDay(), now.plusDays(30).atTime(23, 59),
                 now.plusMonths(4).atTime(8, 0), "Đợt mẫu cho chế độ demo", "MO_DANG_KY"));
     }
 
-    @Override public Account byUsername(String username) { return accounts.get(username); }
+    @Override
+    public synchronized Account byUsername(String username) {
+        Account result=accounts.get(username);
+        ManagedAccount record=result==null?null:managedAccounts.get(result.id());
+        return record!=null && !record.status().equals("HOAT_DONG") ? null : result;
+    }
 
-    @Override public Account byId(long id) {
+    @Override
+    public synchronized Account byId(long id) {
+        ManagedAccount record=managedAccounts.get(id);
+        if (record!=null && !record.status().equals("HOAT_DONG")) return null;
         return accounts.values().stream().filter(a -> a.id() == id).findFirst().orElse(null);
     }
 
-    @Override public Round[] rounds(long accountId) {
+    @Override public synchronized List<ManagedAccount> listManagedAccounts() {
+        return managedAccounts.values().stream().sorted(java.util.Comparator.comparingLong(ManagedAccount::id)).toList();
+    }
+
+    @Override public synchronized ManagedAccount createManagedAccount(AccountDraft draft)
+            throws BusinessException, vn.quanlythuctap.api.ConflictException {
+        if (managedAccounts.values().stream().anyMatch(a -> a.username().equalsIgnoreCase(draft.username())))
+            throw new vn.quanlythuctap.api.ConflictException("Tên đăng nhập đã tồn tại.");
+        long id=managedAccounts.keySet().stream().mapToLong(Long::longValue).max().orElse(0)+1;
+        String hash=Passwords.encode(draft.password().toCharArray());
+        boolean student=draft.role().equals("SINH_VIEN");
+        Account account=new Account(id,draft.fullName(),hash,draft.role(),student,draft.role().equals("TRUONG_KHOA"));
+        accounts.put(draft.username(),account);
+        ManagedAccount managed=new ManagedAccount(id,draft.username(),draft.fullName(),draft.email(),draft.role(),
+                draft.status()==null?"HOAT_DONG":draft.status(),draft.facultyId(),draft.internshipUnitId());
+        managedAccounts.put(id,managed);
+        return managed;
+    }
+
+    @Override public synchronized ManagedAccount updateManagedAccount(long id, AccountDraft draft)
+            throws BusinessException, vn.quanlythuctap.api.ConflictException {
+        ManagedAccount old=managedAccounts.get(id);
+        if(old==null) throw new BusinessException("Không tìm thấy tài khoản.");
+        if(old.role().equals("QUAN_TRI")&&(!draft.role().equals("QUAN_TRI")||!draft.status().equals("HOAT_DONG"))
+                &&managedAccounts.values().stream().noneMatch(a->a.id()!=id&&a.role().equals("QUAN_TRI")&&a.status().equals("HOAT_DONG")))
+            throw new BusinessException("Không thể hạ quyền hoặc khóa quản trị viên cuối cùng đang hoạt động.");
+        if(studentProfiles.values().stream().anyMatch(s->s.accountId()==id) && !draft.role().equals("SINH_VIEN"))
+            throw new BusinessException("Tài khoản đang gắn với hồ sơ sinh viên nên không thể đổi vai trò.");
+        if(managedAccounts.values().stream().anyMatch(a->a.id()!=id && a.username().equalsIgnoreCase(draft.username())))
+            throw new vn.quanlythuctap.api.ConflictException("Tên đăng nhập đã tồn tại.");
+        Account previous=accounts.values().stream().filter(a->a.id()==id).findFirst().orElse(null);
+        if(previous==null) throw new BusinessException("Không tìm thấy tài khoản.");
+        String hash=draft.password()==null||draft.password().isBlank()?previous.hash():Passwords.encode(draft.password().toCharArray());
+        Account updated=new Account(id,draft.fullName(),hash,draft.role(),draft.role().equals("SINH_VIEN"),draft.role().equals("TRUONG_KHOA"));
+        accounts.entrySet().removeIf(e->e.getValue().id()==id);
+        accounts.put(draft.username(),updated);
+        ManagedAccount managed=new ManagedAccount(id,draft.username(),draft.fullName(),draft.email(),draft.role(),draft.status(),draft.facultyId(),draft.internshipUnitId());
+        managedAccounts.put(id,managed);
+        studentProfiles.replaceAll((studentId,profile)->profile.accountId()==id
+                ? new StudentProfile(profile.id(),profile.accountId(),profile.username(),profile.fullName(),profile.email(),profile.studentCode(),profile.facultyId(),profile.facultyName(),profile.className(),profile.major(),profile.birthDate(),profile.studyStatus(),draft.status())
+                : profile);
+        return managed;
+    }
+
+    @Override public synchronized List<StudentProfile> listStudentProfiles(String search, Long facultyId) {
+        String needle=search==null?"":search.trim().toLowerCase(java.util.Locale.ROOT);
+        return studentProfiles.values().stream().filter(s->facultyId==null||s.facultyId()==facultyId)
+                .filter(s->needle.isBlank()||String.join(" ",s.username(),s.fullName(),s.email(),s.studentCode(),s.className(),s.major()).toLowerCase(java.util.Locale.ROOT).contains(needle))
+                .sorted(java.util.Comparator.comparing(StudentProfile::studentCode)).toList();
+    }
+
+    @Override public synchronized StudentProfile createStudentProfile(StudentDraft draft)
+            throws BusinessException, vn.quanlythuctap.api.ConflictException {
+        if(studentProfiles.values().stream().anyMatch(s->s.studentCode().equalsIgnoreCase(draft.studentCode())))
+            throw new vn.quanlythuctap.api.ConflictException("Mã sinh viên đã tồn tại.");
+        ManagedAccount account=createManagedAccount(new AccountDraft(draft.username(),draft.password(),draft.fullName(),draft.email(),
+                "SINH_VIEN",draft.facultyId(),null,"HOAT_DONG"));
+        long id=studentProfiles.keySet().stream().mapToLong(Long::longValue).max().orElse(0)+1;
+        StudentProfile student=new StudentProfile(id,account.id(),draft.username(),draft.fullName(),draft.email(),draft.studentCode(),
+                draft.facultyId(),"Khoa mẫu",draft.className(),draft.major(),draft.birthDate(),draft.studyStatus(),"HOAT_DONG");
+        studentProfiles.put(id,student); return student;
+    }
+
+    @Override public synchronized StudentProfile updateStudentProfile(long id, StudentDraft draft)
+            throws BusinessException, vn.quanlythuctap.api.ConflictException {
+        StudentProfile old=studentProfiles.get(id);
+        if(old==null) throw new BusinessException("Không tìm thấy hồ sơ sinh viên.");
+        if(studentProfiles.values().stream().anyMatch(s->s.id()!=id&&s.studentCode().equalsIgnoreCase(draft.studentCode())))
+            throw new vn.quanlythuctap.api.ConflictException("Mã sinh viên đã tồn tại.");
+        Account existing=accounts.values().stream().filter(a->a.id()==old.accountId()).findFirst().orElse(null);
+        if(existing==null) throw new BusinessException("Không tìm thấy tài khoản sinh viên.");
+        String hash=draft.password()==null||draft.password().isBlank()?existing.hash():Passwords.encode(draft.password().toCharArray());
+        Account changed=new Account(existing.id(),draft.fullName(),hash,existing.role(),true,existing.facultyHead());
+        accounts.replaceAll((key,value)->value.id()==existing.id()?changed:value);
+        ManagedAccount managed=managedAccounts.get(existing.id());
+        managedAccounts.put(existing.id(),new ManagedAccount(managed.id(),managed.username(),draft.fullName(),draft.email(),managed.role(),managed.status(),draft.facultyId(),null));
+        StudentProfile result=new StudentProfile(id,old.accountId(),old.username(),draft.fullName(),draft.email(),draft.studentCode(),draft.facultyId(),
+                "Khoa mẫu",draft.className(),draft.major(),draft.birthDate(),draft.studyStatus(),old.accountStatus());
+        studentProfiles.put(id,result);return result;
+    }
+
+    @Override
+    public Round[] rounds(long accountId) {
         Account account = byId(accountId);
-        if (account == null || !account.student()) return new Round[0];
-        LocalDateTime now = LocalDateTime.now();
-        return planRounds.stream().filter(round -> round.status().equals("MO_DANG_KY")
-                        && !now.isBefore(round.opensAt()) && !now.isAfter(round.closesAt()))
-                .map(round -> {
-                    var checked = eligibility.get(round.id() + ":" + accountId);
-                    String result = checked == null ? (accountId == 2 ? "KHONG_DAT" : "DAT") : checked.conclusion();
-                    return new Round(round.id(), round.name(), result);
-                }).toArray(Round[]::new);
+        var active = planRounds.stream().filter(round -> round.status().equals("MO_DANG_KY")
+                        && !LocalDateTime.now().isBefore(round.opensAt()) && !LocalDateTime.now().isAfter(round.closesAt()))
+                .max(java.util.Comparator.comparingLong(PlanRound::id)).orElse(null);
+        if (active == null || account == null || !account.student()) return new Round[0];
+        var checked = eligibility.get(active.id() + ":" + accountId);
+        String result = checked == null ? (accountId == 2 ? "KHONG_DAT" : "DAT") : checked.conclusion();
+        return new Round[]{new Round(active.id(), active.name(), result)};
     }
 
-    @Override public Organisation[] organisations() {
-        return new Organisation[] {new Organisation(1, "Đơn vị thực tập minh họa")};
+    @Override
+    public synchronized Organisation[] organisations() {
+        return managedOrganisations.values().stream().filter(o->o.status().equals("HOAT_DONG"))
+                .sorted(java.util.Comparator.comparingLong(ManagedOrganisation::id))
+                .map(o->new Organisation(o.id(),o.name())).toArray(Organisation[]::new);
     }
 
-    @Override public synchronized Dossier[] dossiers(long accountId) {
+    @Override public synchronized List<ManagedOrganisation> listManagedOrganisations() {
+        return managedOrganisations.values().stream().sorted(java.util.Comparator.comparingLong(ManagedOrganisation::id)).toList();
+    }
+
+    @Override public synchronized ManagedOrganisation createManagedOrganisation(OrganisationDraft draft)
+            throws vn.quanlythuctap.api.ConflictException {
+        if(managedOrganisations.values().stream().anyMatch(o->o.name().equalsIgnoreCase(draft.name())))
+            throw new vn.quanlythuctap.api.ConflictException("Tên đơn vị thực tập đã tồn tại.");
+        ManagedOrganisation result=new ManagedOrganisation(nextOrganisationId++,draft.name(),draft.address(),draft.representative(),draft.phone(),"HOAT_DONG");
+        managedOrganisations.put(result.id(),result);return result;
+    }
+
+    @Override public synchronized ManagedOrganisation updateManagedOrganisation(long id,OrganisationDraft draft)
+            throws BusinessException,vn.quanlythuctap.api.ConflictException {
+        ManagedOrganisation old=managedOrganisations.get(id);if(old==null)throw new BusinessException("Không tìm thấy đơn vị thực tập.");
+        if(managedOrganisations.values().stream().anyMatch(o->o.id()!=id&&o.name().equalsIgnoreCase(draft.name())))
+            throw new vn.quanlythuctap.api.ConflictException("Tên đơn vị thực tập đã tồn tại.");
+        ManagedOrganisation changed=new ManagedOrganisation(id,draft.name(),draft.address(),draft.representative(),draft.phone(),old.status());
+        managedOrganisations.put(id,changed);return changed;
+    }
+
+    @Override public synchronized ManagedOrganisation changeManagedOrganisationStatus(long id,String status)throws BusinessException {
+        ManagedOrganisation old=managedOrganisations.get(id);if(old==null)throw new BusinessException("Không tìm thấy đơn vị thực tập.");
+        ManagedOrganisation changed=new ManagedOrganisation(id,old.name(),old.address(),old.representative(),old.phone(),status);
+        managedOrganisations.put(id,changed);return changed;
+    }
+
+    @Override
+    public synchronized Dossier[] dossiers(long accountId) {
         Account account = byId(accountId);
         boolean canViewAll = account.facultyHead() || account.role().equals("NHAN_VIEN_DAO_TAO")
                 || account.role().equals("PHO_PHONG_DAO_TAO") || account.role().equals("GIAO_VU")
@@ -82,28 +231,32 @@ public final class DemoStore implements WorkflowStore {
                 .map(Entry::dossier).toArray(Dossier[]::new);
     }
 
-    @Override public synchronized void submit(long accountId, long roundId, long organisationId,
-                                              String position, String description) throws BusinessException {
+    @Override
+    public synchronized void submit(long accountId, long roundId, long organisationId,
+                                    String position, String description) throws BusinessException {
         Account account = byId(accountId);
         PlanRound active = planRounds.stream().filter(round -> round.id() == roundId
-                && round.status().equals("MO_DANG_KY")
-                && !LocalDateTime.now().isBefore(round.opensAt()) && !LocalDateTime.now().isAfter(round.closesAt()))
+                        && round.status().equals("MO_DANG_KY")
+                        && !LocalDateTime.now().isBefore(round.opensAt()) && !LocalDateTime.now().isAfter(round.closesAt()))
                 .findFirst().orElse(null);
         if (account == null || !account.student() || active == null)
             throw new BusinessException("Tài khoản hoặc đợt đăng ký không hợp lệ.");
         var checked = eligibility.get(roundId + ":" + accountId);
         if (checked != null && !checked.conclusion().equals("DAT") || checked == null && accountId == 2)
             throw new BusinessException("Chưa đủ điều kiện đăng ký đợt này.");
-        if (organisationId < 0 || organisationId > 1) throw new BusinessException("Đơn vị không hợp lệ.");
+        ManagedOrganisation selected=managedOrganisations.get(organisationId);
+        if (organisationId < 0 || (organisationId != 0 && (selected==null||!selected.status().equals("HOAT_DONG"))))
+            throw new BusinessException("Đơn vị không hợp lệ hoặc đã ngừng hoạt động.");
         if (records.stream().anyMatch(e -> e.owner == accountId && e.dossier.round().equals(active.name())))
             throw new BusinessException("Đã có hồ sơ trong đợt.");
-        String organisation = organisationId == 0 ? "Chưa có đơn vị" : organisations()[0].name();
+        String organisation = organisationId == 0 ? "Chưa có đơn vị" : selected.name();
         String status = organisationId == 0 ? "CHO_GOI_DON_VI" : "CHO_DUYET";
         records.add(new Entry(accountId, new Dossier(nextId++, byId(accountId).name(), active.name(),
                 organisation, position, description, status)));
     }
 
-    @Override public synchronized void decide(long accountId, long id, boolean approve, String reason)
+    @Override
+    public synchronized void decide(long accountId, long id, boolean approve, String reason)
             throws BusinessException {
         Account account = byId(accountId);
         if (account == null || !account.facultyHead()) throw new BusinessException("Bạn không có quyền duyệt hồ sơ.");
@@ -119,16 +272,21 @@ public final class DemoStore implements WorkflowStore {
         throw new BusinessException("Không tìm thấy hồ sơ.");
     }
 
-    @Override public synchronized List<PlanRound> listPlanRounds(long accountId) { return List.copyOf(planRounds); }
-
-    @Override public List<PublishedGrade> listPublishedGrades(long studentAccountId) {
-        if (studentAccountId != 1) return List.of();
-        return List.of(new PublishedGrade(1, "Học kỳ 1", "2026-2027", "Đợt thực tập minh họa",
-                BigDecimal.ZERO, "KHONG_DAT", "Điểm mẫu 0.00 để kiểm tra hiển thị; nhận xét đã công bố.",
-                LocalDateTime.now()));
+    @Override
+    public synchronized List<PlanRound> listPlanRounds(long accountId) {
+        return List.copyOf(planRounds);
     }
 
-    @Override public synchronized PlanRound createPlanRound(long actorAccountId, RoundDraft draft)
+    @Override
+    public synchronized List<PublishedGrade> listPublishedGrades(long studentAccountId) {
+        if (studentAccountId != 1) return List.of();
+        return List.of(new PublishedGrade(1, "Học kỳ 1", "2026-2027", "Học phần mẫu",
+                java.math.BigDecimal.ZERO, "CHUA_DAT", "Điểm mẫu đã công bố.",
+                LocalDateTime.of(2026, 1, 10, 9, 0)));
+    }
+
+    @Override
+    public synchronized PlanRound createPlanRound(long actorAccountId, RoundDraft draft)
             throws BusinessException {
         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
         var round = new PlanRound(nextRoundId++, draft.departmentId(), draft.name(), draft.semester(),
@@ -138,19 +296,22 @@ public final class DemoStore implements WorkflowStore {
         return round;
     }
 
-    @Override public synchronized PlanRound changePlanRoundStatus(long actorAccountId, long roundId, String status)
+    @Override
+    public synchronized PlanRound changePlanRoundStatus(long actorAccountId, long roundId, String status)
             throws BusinessException {
         for (int i = 0; i < planRounds.size(); i++) {
             PlanRound old = planRounds.get(i);
             if (old.id() != roundId) continue;
             switch (status) {
-                case "CHO_PHE_DUYET" -> requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+                case "CHO_PHE_DUYET" ->
+                        requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
                 case "DA_PHE_DUYET", "TU_CHOI" -> requireRole(actorAccountId, "TRUONG_KHOA", "QUAN_TRI");
                 case "MO_DANG_KY", "DONG_DANG_KY", "KET_THUC", "HUY" ->
                         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
                 default -> throw new BusinessException("Trạng thái đợt không hợp lệ.");
             }
-            if (!allowedTransition(old.status(), status)) throw new BusinessException("Chuyển trạng thái đợt không hợp lệ.");
+            if (!allowedTransition(old.status(), status))
+                throw new BusinessException("Chuyển trạng thái đợt không hợp lệ.");
             if (status.equals("MO_DANG_KY") && (LocalDateTime.now().isBefore(old.opensAt())
                     || LocalDateTime.now().isAfter(old.closesAt())))
                 throw new BusinessException("Thời gian đăng ký chưa đến hoặc đã kết thúc.");
@@ -173,24 +334,27 @@ public final class DemoStore implements WorkflowStore {
         };
     }
 
-    @Override public List<StudentSummary> listStudents(long departmentId) {
-        return accounts.values().stream().filter(Account::student).distinct()
-                .sorted(java.util.Comparator.comparingLong(Account::id))
-                .map(account -> new StudentSummary(account.id(), account.id(), 1, "demo" + String.format("%02d", account.id()),
-                        account.name(), "SV" + String.format("%04d", account.id()), "DANG_HOC"))
+    @Override
+    public List<StudentSummary> listStudents(long departmentId) {
+        return studentProfiles.values().stream().filter(s->s.studyStatus().equals("DANG_HOC") && s.accountStatus().equals("HOAT_DONG"))
+                .filter(s->departmentId<=0||s.facultyId()==departmentId).sorted(java.util.Comparator.comparing(StudentProfile::studentCode))
+                .map(s -> new StudentSummary(s.id(), s.accountId(), s.facultyId(), s.username(), s.fullName(),s.studentCode(),s.studyStatus()))
                 .toList();
     }
 
-    @Override public List<DepartmentSummary> listDepartments() {
+    @Override
+    public List<DepartmentSummary> listDepartments() {
         return List.of(new DepartmentSummary(1, "Khoa mẫu"));
     }
 
-    @Override public synchronized List<EligibilityResult> listEligibility(long roundId) {
+    @Override
+    public synchronized List<EligibilityResult> listEligibility(long roundId) {
         return eligibility.values().stream().filter(result -> result.roundId() == roundId).toList();
     }
 
-    @Override public synchronized EligibilityResult saveEligibility(long actorAccountId, long roundId,
-                                                                     EligibilityDraft draft) throws BusinessException {
+    @Override
+    public synchronized EligibilityResult saveEligibility(long actorAccountId, long roundId,
+                                                          EligibilityDraft draft) throws BusinessException {
         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
         Account student = byId(draft.studentId());
         if (student == null || !student.student()) throw new BusinessException("Không tìm thấy sinh viên.");
@@ -212,7 +376,8 @@ public final class DemoStore implements WorkflowStore {
         return result;
     }
 
-    @Override public synchronized List<DossierItem> listWorkflowDossiers(long accountId) {
+    @Override
+    public synchronized List<DossierItem> listWorkflowDossiers(long accountId) {
         Account account = byId(accountId);
         boolean staff = account.facultyHead() || account.role().equals("NHAN_VIEN_DAO_TAO")
                 || account.role().equals("PHO_PHONG_DAO_TAO") || account.role().equals("GIAO_VU")
@@ -236,25 +401,46 @@ public final class DemoStore implements WorkflowStore {
                 }).toList();
     }
 
-    @Override public List<UserSummary> listAdvisors() {
+    @Override
+    public List<UserSummary> listAdvisors() {
         Account advisor = accounts.get("demo_gv");
-        return List.of(new UserSummary(advisor.id(), advisor.name(), advisor.role()));
+        Account advisor2 = accounts.get("demo_gv2");
+        return List.of(new UserSummary(advisor.id(), advisor.name(), advisor.role()),
+                new UserSummary(advisor2.id(), advisor2.name(), advisor2.role()));
     }
 
-    @Override public synchronized void assignAdvisor(long actorAccountId, long dossierId, long advisorAccountId)
+    public List<ClassRosterStudent> classRosterStudents() {
+        return accounts.values().stream().filter(Account::student).distinct()
+                .sorted(java.util.Comparator.comparingLong(Account::id))
+                .map(account -> {
+                    boolean onLeave = account.id() == 17;
+                    long studentId = onLeave ? 11 : account.id();
+                    String code = onLeave ? "SV20259999"
+                            : "SV2025" + String.format("%04d", studentId);
+                    return new ClassRosterStudent(studentId, code, account.name(),
+                            onLeave ? "CTK-BL" : "CTK" + studentId, "Công nghệ thông tin",
+                            onLeave ? "BAO_LUU" : "DANG_HOC", true);
+                }).toList();
+    }
+
+    @Override
+    public synchronized void assignAdvisor(long actorAccountId, long dossierId, long advisorAccountId)
             throws BusinessException {
         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
         Account advisor = byId(advisorAccountId);
         if (advisor == null || !advisor.role().equals("GIANG_VIEN_HUONG_DAN"))
             throw new BusinessException("Tài khoản được chọn không có vai trò GVHD.");
-        if (records.stream().noneMatch(e -> e.dossier().id() == dossierId)) throw new BusinessException("Không tìm thấy hồ sơ.");
+        if (records.stream().noneMatch(e -> e.dossier().id() == dossierId))
+            throw new BusinessException("Không tìm thấy hồ sơ.");
         advisorByDossier.put(dossierId, advisorAccountId);
     }
 
-    @Override public synchronized void assignOrganisation(long actorAccountId, long dossierId, long organisationId)
+    @Override
+    public synchronized void assignOrganisation(long actorAccountId, long dossierId, long organisationId)
             throws BusinessException {
         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
-        if (organisationId != 1) throw new BusinessException("Đơn vị thực tập không hợp lệ.");
+        ManagedOrganisation selected=managedOrganisations.get(organisationId);
+        if (selected==null||!selected.status().equals("HOAT_DONG")) throw new BusinessException("Đơn vị thực tập không hợp lệ hoặc đã ngừng hoạt động.");
         for (int i = 0; i < records.size(); i++) {
             Entry old = records.get(i);
             if (old.dossier().id() != dossierId) continue;
@@ -262,7 +448,7 @@ public final class DemoStore implements WorkflowStore {
                 throw new BusinessException("Chỉ hồ sơ đang chờ hỗ trợ đơn vị mới được xử lý.");
             Dossier item = old.dossier();
             records.set(i, new Entry(old.owner(), new Dossier(item.id(), item.student(), item.round(),
-                    organisations()[0].name(), item.position(), item.description(), "CHO_DUYET")));
+                    selected.name(), item.position(), item.description(), "CHO_DUYET")));
             organisationByDossier.put(dossierId, organisationId);
             return;
         }

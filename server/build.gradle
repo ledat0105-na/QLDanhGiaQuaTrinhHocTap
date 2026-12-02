@@ -23,10 +23,28 @@ tasks.register('apiSmoke', JavaExec) {
     mainClass = 'vn.quanlythuctap.server.WorkflowApiSmoke'
 }
 
+tasks.register('trackingSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.theodoi.TrackingApiSmoke'
+}
+
+tasks.register('lopSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.LopApiSmoke'
+}
+
 tasks.register('lopHocPhanSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.LopHocPhanApiSmoke'
+}
+
+tasks.register('lopSinhVienSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.LopSinhVienApiSmoke'
 }
 
 tasks.register('passwordTool', JavaExec) {
@@ -45,4 +63,28 @@ tasks.register('vanbanSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.DocumentSocketSmoke'
+}
+
+tasks.register('nhapDiemServer', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.GradeServerMain'
+}
+
+tasks.register('nhapDiemSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.GradeSocketSmoke'
+}
+
+tasks.register('courseGradeSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.CourseGradeApiSmoke'
+}
+
+tasks.register('academicManagementSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.AcademicManagementSmoke'
 }
