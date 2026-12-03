@@ -59,7 +59,7 @@ public final class AuthApiController {
     }
 
     private static List<MenuItem> menu(String role) {
-        return switch (role) {
+        var base = switch (role) {
             case "SINH_VIEN" -> List.of(new MenuItem("results", "Điểm và nhận xét"),
                     new MenuItem("registration", "Đăng ký thực tập"),
                     new MenuItem("my-dossiers", "Hồ sơ của tôi"), new MenuItem("documents", "Văn bản và ký duyệt"));
@@ -81,12 +81,13 @@ public final class AuthApiController {
                     new MenuItem("academic-units", "Đơn vị học vụ"),
                     new MenuItem("internship-units", "Đơn vị thực tập"),
                     new MenuItem("students", "Hồ sơ sinh viên"),
-                    new MenuItem("grade-review", "Duyệt và công bố điểm"),
-                    new MenuItem("grade-stats", "Thống kê điểm"), new MenuItem("notices", "Thông báo và công văn"),
+                    new MenuItem("grade-review", "Duyệt và công bố điểm"), new MenuItem("grade-stats", "Thống kê điểm"),
+                    new MenuItem("notices", "Thông báo và công văn"),
                     new MenuItem("documents", "Văn bản và ký duyệt"));
             case "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV" -> List.of(new MenuItem("monitoring", "Theo dõi hồ sơ"),
                     new MenuItem("notices", "Thông báo và công văn"), new MenuItem("documents", "Văn bản và ký duyệt"));
             case "HANH_CHINH" -> List.of(new MenuItem("documents", "Đóng dấu và phát hành văn bản"));
+            case "BAN_GIAM_HIEU" -> List.of(new MenuItem("executive", "Điều hành toàn trường"));
             case "QUAN_TRI" -> List.of(new MenuItem("rounds", "Kế hoạch và đợt"),
                     new MenuItem("eligibility", "Xét điều kiện"), new MenuItem("intake", "Tiếp nhận và phân công"),
                     new MenuItem("monitoring", "Theo dõi hồ sơ"),
@@ -94,12 +95,18 @@ public final class AuthApiController {
                     new MenuItem("internship-units", "Đơn vị thực tập"),
                     new MenuItem("accounts", "Tài khoản và vai trò"),
                     new MenuItem("students", "Hồ sơ sinh viên"),
-                    new MenuItem("grade-review", "Duyệt và công bố điểm"),
-                    new MenuItem("grade-stats", "Thống kê điểm"), new MenuItem("notices", "Thông báo và công văn"),
+                    new MenuItem("grade-review", "Duyệt và công bố điểm"), new MenuItem("notices", "Thông báo và công văn"),
                     new MenuItem("documents", "Văn bản và ký duyệt"),
                     new MenuItem("home-content", "Ảnh trang chủ"));
             default -> List.of(new MenuItem("dossiers", "Hồ sơ"));
         };
+        var menu=new java.util.ArrayList<MenuItem>(base);
+        if(List.of("GIAO_VU","PHO_KHOA","TRUONG_KHOA","BAN_GIAM_HIEU","NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO").contains(role))menu.add(new MenuItem("school-plans","Kế hoạch và phê duyệt cấp trường"));
+        if(!role.equals("HANH_CHINH"))menu.add(new MenuItem("workflow-process","Luồng hồ sơ và bàn giao"));
+        if(List.of("GIAO_VU","PHO_KHOA","TRUONG_KHOA","NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO","NHAN_VIEN_CTSV","PHO_PHONG_CTSV","QUAN_TRI").contains(role))menu.add(new MenuItem("preliminary","Đề xuất và xét sơ bộ"));
+        if(!List.of("HANH_CHINH","BAN_GIAM_HIEU").contains(role))menu.add(new MenuItem("tracking","Theo dõi và đánh giá"));
+        if(role.equals("GIAO_VU"))menu.removeIf(item->List.of("grade-review","grade-stats","eligibility").contains(item.id()));
+        return List.copyOf(menu);
     }
 
     static String token(String authorization) {

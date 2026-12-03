@@ -25,7 +25,7 @@ public final class CourseGradeApiController {
     public record PublishRequest(long revision) { }
     public record AdjustmentRequest(long revision, String reason) { }
 
-    private static final String[] PDT_ROLES = {"NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI"};
+    private static final String[] PDT_ROLES = {"NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO"};
     private final CourseGradeService grades;
     private final CourseClassStore classes;
     private final InternshipController sessions;
@@ -142,6 +142,12 @@ public final class CourseGradeApiController {
         return grades.history(classId);
     }
 
+    @GetMapping("/bang-diem/thong-ke-hoc-ky")
+    public Object semesterStats(@RequestHeader(value="Authorization",required=false)String auth,@RequestParam long semesterId,@RequestParam(required=false)java.math.BigDecimal nguongDat)throws Exception {
+        requirePdt(current(auth));var rows=new java.util.ArrayList<CourseGradeService.Stats>();for(var c:classes.list(semesterId,null,null,null,"",null))rows.add(grades.stats(c.id(),nguongDat));
+        int total=rows.stream().mapToInt(CourseGradeService.Stats::totalStudents).sum(),withGrade=rows.stream().mapToInt(CourseGradeService.Stats::withGrade).sum(),without=rows.stream().mapToInt(CourseGradeService.Stats::withoutGrade).sum(),excused=rows.stream().mapToInt(CourseGradeService.Stats::excusedAbsent).sum(),passed=rows.stream().mapToInt(CourseGradeService.Stats::passed).sum();
+        var result=new java.util.LinkedHashMap<String,Object>();result.put("semesterId",semesterId);result.put("classes",rows);result.put("totalStudents",total);result.put("withGrade",withGrade);result.put("withoutGrade",without);result.put("excusedAbsent",excused);result.put("passed",passed);result.put("passingThreshold",nguongDat);result.put("passRate",nguongDat==null||withGrade==0?null:java.math.BigDecimal.valueOf(passed*100L).divide(java.math.BigDecimal.valueOf(withGrade),2,java.math.RoundingMode.HALF_UP));return result;
+    }
     private Session current(String authorization) throws RemoteException {
         try { return sessions.currentSession(AuthApiController.token(authorization)); }
         catch (BusinessException e) { throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, e.getMessage()); }

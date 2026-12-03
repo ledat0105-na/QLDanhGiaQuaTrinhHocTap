@@ -471,10 +471,10 @@ async function renderTd03(root) {
 
   const canConfigCriteria = ["TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI"].includes(role);
   const canEvaluate = ["NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "DON_VI_THUC_TAP", "GIANG_VIEN_HUONG_DAN", "QUAN_TRI"].includes(role);
-  const canUnitConfirm = ["DON_VI_THUC_TAP", "NGUOI_QUAN_LY_THUC_TAP", "QUAN_TRI"].includes(role);
+  const canUnitConfirm = role === "DON_VI_THUC_TAP";
   const canFacultyReview = role === "PHO_KHOA";
   const canFacultyApprove = role === "TRUONG_KHOA";
-  const canAcademicRecord = ["NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI"].includes(role);
+  const canAcademicRecord = ["NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO"].includes(role);
 
   if (!selectedId) {
     root.innerHTML = intro("TD-03 · Đánh giá & Công nhận kết quả", "Chưa có hồ sơ thực tập trong phạm vi của bạn.")

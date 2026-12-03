@@ -1,6 +1,7 @@
 package vn.quanlythuctap.server.theodoi;
 
 import java.math.BigDecimal;
+import vn.quanlythuctap.server.model.WorkflowIntegrity;
 import java.math.RoundingMode;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -16,6 +17,8 @@ import java.util.Set;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.server.model.InternshipStore.Account;
 import vn.quanlythuctap.server.model.WorkflowStore;
+import vn.quanlythuctap.server.model.WorkflowPipeline;
+import vn.quanlythuctap.server.model.WorkflowFlow;
 
 /** Kho dữ liệu mẫu trong bộ nhớ riêng cho phân hệ Theo dõi & Đánh giá (không sửa DemoStore chung). */
 final class DemoTrackingDao implements TrackingStore {
@@ -41,6 +44,7 @@ final class DemoTrackingDao implements TrackingStore {
     private final WorkflowStore baseStore;
     private final Map<Long, DossierRecord> dossiers = new LinkedHashMap<>();
     private final Map<Long, Set<Long>> assigneesByDossier = new HashMap<>();
+    private final Map<Long,Long> facultyByDossier=new HashMap<>();
     private final ArrayList<ScheduleRecord> schedules = new ArrayList<>();
     private final ArrayList<LogRecord> logs = new ArrayList<>();
     private final ArrayList<IncidentRecord> incidents = new ArrayList<>();
@@ -71,54 +75,6 @@ final class DemoTrackingDao implements TrackingStore {
                 new RubricCriterion(104, 1, "Báo cáo và trình bày kết quả", new BigDecimal("10.00"), new BigDecimal("20.00"), 4)
         )));
 
-        dossiers.put(101L, new DossierRecord(101, 1, "Đợt thực tập minh họa", 3, "SV0003", "Sinh viên mẫu 3",
-                1L, "Đơn vị thực tập minh họa", "Thực tập phát triển Java Backend", "DANG_THUC_TAP",
-                now.minusDays(14), now.plusMonths(3), rStart, rEnd, 101, "DA_XAC_NHAN"));
-        assigneesByDossier.put(101L, new HashSet<>(Set.of(11L)));
-
-        dossiers.put(102L, new DossierRecord(102, 1, "Đợt thực tập minh họa", 4, "SV0004", "Sinh viên mẫu 4",
-                1L, "Đơn vị thực tập minh họa", "Thực tập kiểm thử & phân tích hệ thống", "DANG_THUC_TAP",
-                now.minusDays(14), now.plusMonths(3), rStart, rEnd, 102, "DA_XAC_NHAN"));
-        assigneesByDossier.put(102L, new HashSet<>(Set.of(11L)));
-
-        // Hồ sơ #103 không phân công cho demo_gv (11) để kiểm thử KT20 (người không được phân công không xác nhận được nhật ký)
-        dossiers.put(103L, new DossierRecord(103, 1, "Đợt thực tập minh họa", 5, "SV0005", "Sinh viên mẫu 5",
-                1L, "Đơn vị thực tập minh họa", "Thực tập quản trị dữ liệu", "DANG_THUC_TAP",
-                now.minusDays(14), now.plusMonths(3), rStart, rEnd, 103, "DA_XAC_NHAN"));
-        assigneesByDossier.put(103L, new HashSet<>());
-
-        schedules.add(new ScheduleRecord(101, 101, 101, now.minusDays(12), now.minusDays(2),
-                "Khảo sát quy trình và dựng môi trường phát triển", "Tài liệu khảo sát + môi trường chạy thử", "DANG_THUC_HIEN"));
-        schedules.add(new ScheduleRecord(102, 101, 101, now.minusDays(1), now.plusDays(14),
-                "Thiết kế và cài đặt module theo dõi thực tập", "API lịch biểu, nhật ký và chuyên cần", "DANG_THUC_HIEN"));
-        schedules.add(new ScheduleRecord(103, 101, 101, now.minusDays(1), now.plusDays(10),
-                "Viết kiểm thử tích hợp và tài liệu bàn giao", "Bộ smoke test và biên bản kiểm thử", "DU_KIEN"));
-
-        logs.add(new LogRecord(101, 101, 102, now, "Hoàn thành phân tích bảng lich_bieu_thuc_tap và thiết kế API",
-                "Đã chốt hợp đồng JSON cho lịch biểu", "CO_MAT",
-                now.atTime(8, 0), now.atTime(12, 0), "/minh-chung/nhat-ky-101.pdf", "Tiến độ tốt, bám sát đề cương",
-                11L, now.atTime(17, 30)));
-        logs.add(new LogRecord(102, 101, 103, now, "Xây dựng kịch bản kiểm thử chuyên cần không đếm trùng ngày",
-                "Hoàn tất danh sách ca thử KT17-KT20", "CO_MAT",
-                now.atTime(13, 30), now.atTime(17, 0), "/minh-chung/nhat-ky-102.pdf", "Đầy đủ trường hợp biên",
-                11L, now.atTime(17, 35)));
-
-        incidents.add(new IncidentRecord(101, 101, 13L, 11L, "GIAM_SAT",
-                "Kiểm tra định kỳ tuần 2: sinh viên đi làm đầy đủ, cần đẩy nhanh mốc khảo sát quá hạn",
-                "Đã thống nhất điều chỉnh đầu ra mốc 1", "DA_XU_LY", now.minusDays(1).atTime(10, 0)));
-        incidents.add(new IncidentRecord(102, 101, 3L, 13L, "SU_CO",
-                "Thiếu quyền truy cập máy chủ thử nghiệm tại đơn vị thực tập",
-                "", "MO", now.atTime(9, 15)));
-
-        schedules.add(new ScheduleRecord(104, 102, 102, now.minusDays(5), now.plusDays(20),
-                "Lập kịch bản kiểm thử chức năng và đối chiếu báo cáo", "Bộ ca kiểm thử KT01-KT30", "DANG_THUC_HIEN"));
-
-        schedules.add(new ScheduleRecord(105, 103, 103, now.minusDays(3), now.plusDays(15),
-                "Chuẩn hóa dữ liệu mẫu thực tập", "Báo cáo chuẩn hóa", "DANG_THUC_HIEN"));
-        logs.add(new LogRecord(105, 103, 105, now, "Tổng hợp dữ liệu bảng thực tập", "Hoàn tất 50%",
-                "CHO_XAC_NHAN", now.atTime(8, 0), now.atTime(17, 0), "/minh-chung/nhat-ky-105.pdf", "", null, null));
-
-        recordHistory(101L, 1L, 11L, "THEO_DOI", "KHOI_TAO_LICH", "", "DANG_THUC_HIEN", "Khởi tạo dữ liệu mẫu phân hệ Theo dõi");
     }
 
     @Override
@@ -211,6 +167,7 @@ final class DemoTrackingDao implements TrackingStore {
         Account actor = requireAccount(actorAccountId);
         DossierRecord d = findDossier(dossierId);
         requireCanManageSchedule(actor, d);
+        WorkflowIntegrity.editable(baseStore,null,d.id());
         if (!"DA_XAC_NHAN".equals(d.outlineStatus())) {
             throw new BusinessException("Hồ sơ chưa có đề cương được xác nhận để lập lịch biểu.");
         }
@@ -269,6 +226,7 @@ final class DemoTrackingDao implements TrackingStore {
             throws SQLException, BusinessException {
         Account actor = requireAccount(actorAccountId);
         DossierRecord d = findDossier(dossierId);
+        WorkflowIntegrity.editable(baseStore,null,d.id());
         if (!actor.student() || d.studentAccountId() != actor.id()) {
             throw new BusinessException("Chỉ sinh viên sở hữu hồ sơ mới được ghi nhật ký thực tập.");
         }
@@ -298,6 +256,7 @@ final class DemoTrackingDao implements TrackingStore {
             LogRecord old = logs.get(i);
             if (old.id() != logId) continue;
             DossierRecord d = findDossier(old.dossierId());
+        WorkflowIntegrity.editable(baseStore,null,d.id());
             if (!actor.student() || d.studentAccountId() != actor.id()) {
                 throw new BusinessException("Sinh viên khác không được chỉnh sửa nhật ký này.");
             }
@@ -329,6 +288,7 @@ final class DemoTrackingDao implements TrackingStore {
             LogRecord old = logs.get(i);
             if (old.id() != logId) continue;
             DossierRecord d = findDossier(old.dossierId());
+        WorkflowIntegrity.editable(baseStore,null,d.id());
             if (!isAssignedSupervisor(actor, d.id())) {
                 throw new BusinessException("Chỉ người được phân công phụ trách hồ sơ mới được xác nhận nhật ký.");
             }
@@ -559,6 +519,12 @@ final class DemoTrackingDao implements TrackingStore {
         Account actor = requireAccount(actorAccountId);
         DossierRecord d = findDossier(dossierId);
         requireCanUnitConfirm(actor, d);
+        var summary=baseStore.pipeline().read(WorkflowPipeline.dossier(dossierId));if(summary.get("managerSummary").isBlank())throw new BusinessException("Người quản lý phải tổng hợp đánh giá trước khi đơn vị xác nhận.");
+        vn.quanlythuctap.server.model.WorkflowEvidence.require(baseStore,null,WorkflowPipeline.dossier(dossierId),note);
+        if(!d.outlineStatus().equals("DA_XAC_NHAN"))throw new BusinessException("Đề cương chưa đủ chữ ký.");
+        var schedule=schedules.stream().filter(s->s.dossierId()==dossierId&&!s.status().equals("HUY")).toList();
+        if(schedule.isEmpty()||schedule.stream().anyMatch(s->!s.status().equals("HOAN_THANH")))throw new BusinessException("Lịch biểu phải hoàn thành trước khi đơn vị xác nhận kết quả.");
+        var entries=logs.stream().filter(l->l.dossierId()==dossierId).toList();if(entries.isEmpty()||entries.stream().anyMatch(l->l.confirmedById()==null))throw new BusinessException("Nhật ký phải được xác nhận đầy đủ trước khi đơn vị xác nhận kết quả.");
         EvaluationRecord commentSheet = latestSubmittedSheet(dossierId, "NHAN_XET");
         EvaluationRecord scoreSheet = latestSubmittedSheet(dossierId, "CHAM_DIEM");
         if (commentSheet == null || scoreSheet == null) {
@@ -570,7 +536,7 @@ final class DemoTrackingDao implements TrackingStore {
             throw new BusinessException("Phiếu chấm điểm chưa đầy đủ tiêu chí hợp lệ của đợt.");
         }
         BigDecimal finalScore = mapEvaluation(scoreSheet, criteria).computedScore();
-        String conclusion = finalScore.compareTo(TrackingCalculations.PASS_THRESHOLD) >= 0 ? "DAT" : "KHONG_DAT";
+        String conclusion = TrackingCalculations.conclusion(finalScore);
 
         ResultRecord existing = resultsByDossier.get(dossierId);
         if (existing != null && ("CHO_GHI_NHAN".equals(existing.status()) || "DA_GHI_NHAN".equals(existing.status()))) {
@@ -585,6 +551,8 @@ final class DemoTrackingDao implements TrackingStore {
         ResultRecord saved = new ResultRecord(resId, dossierId, finalScore, conclusion,
                 actorAccountId, LocalDateTime.now(), null, null, null, null, "CHO_PHE_DUYET_KHOA");
         resultsByDossier.put(dossierId, saved);
+        var process=baseStore.pipeline().read(WorkflowPipeline.dossier(dossierId));
+        baseStore.pipeline().save(null,WorkflowPipeline.dossier(dossierId),WorkflowFlow.move(baseStore,process,actorAccountId,"DON_VI_XAC_NHAN","GIAO_VU",facultyByDossier.getOrDefault(dossierId,1L),null,note,"",Map.of("confirmation",java.util.UUID.randomUUID().toString(),"finalChecklistFor","","specialistFinalFor","","stage","GIAO_VU_KIEM_TRA_CUOI_KY")));
         recordHistory(dossierId, d.roundId(), actorAccountId, "KET_QUA", "DON_VI_XAC_NHAN",
                 oldStatus, "CHO_PHE_DUYET_KHOA", note == null ? "" : note);
         return mapResult(saved);
@@ -599,7 +567,12 @@ final class DemoTrackingDao implements TrackingStore {
         if (existing == null || !"CHO_PHE_DUYET_KHOA".equals(existing.status())) {
             throw new BusinessException("Chỉ rà soát chuyên môn khi kết quả đang chờ Khoa phê duyệt.");
         }
+        baseStore.requireFacultyScope(actorAccountId,facultyByDossier.getOrDefault(dossierId,1L));
+        var process=baseStore.pipeline().read(WorkflowPipeline.dossier(dossierId));
+        WorkflowIntegrity.finalSnapshot(baseStore,dossierId,process);
+        if(process.get("confirmation").isBlank()||!process.get("confirmation").equals(process.get("finalChecklistFor")))throw new BusinessException("Giáo vụ phải xác nhận đủ checklist hồ sơ cuối kỳ của lần xác nhận đơn vị hiện tại.");
         facultyReviewAt.put(dossierId, LocalDateTime.now());
+        baseStore.pipeline().save(null,WorkflowPipeline.dossier(dossierId),WorkflowFlow.move(baseStore,process,actorAccountId,"PHO_KHOA_THAM_DINH_KET_QUA","TRUONG_KHOA",facultyByDossier.getOrDefault(dossierId,1L),null,comment,"",Map.of("specialistFinalFor",process.get("confirmation"),"stage","CHO_KHOA_PHE_DUYET_KET_QUA")));
         recordHistory(dossierId, d.roundId(), actorAccountId, "KET_QUA", "RA_SOAT_CHUYEN_MON",
                 existing.status(), existing.status(), comment);
     }
@@ -620,6 +593,10 @@ final class DemoTrackingDao implements TrackingStore {
             throw new BusinessException("Phó khoa phải rà soát chuyên môn sau khi đơn vị xác nhận trước khi Trưởng khoa phê duyệt.");
         }
         String nextStatus = approve ? "CHO_GHI_NHAN" : "TRA_LAI";
+        baseStore.requireFacultyScope(actorAccountId,facultyByDossier.getOrDefault(dossierId,1L));
+        var process=baseStore.pipeline().read(WorkflowPipeline.dossier(dossierId));
+        WorkflowIntegrity.finalSnapshot(baseStore,dossierId,process);
+        if(process.get("confirmation").isBlank()||!process.get("confirmation").equals(process.get("specialistFinalFor")))throw new BusinessException("Bộ hồ sơ cuối kỳ chưa được Giáo vụ kiểm tra và Phó khoa thẩm định theo lần xác nhận hiện tại.");
         ResultRecord saved = new ResultRecord(existing.id(), dossierId, existing.finalScore(), existing.conclusion(),
                 existing.unitConfirmedById(), existing.unitConfirmedAt(),
                 approve ? actorAccountId : null, approve ? LocalDateTime.now() : null,
@@ -627,6 +604,7 @@ final class DemoTrackingDao implements TrackingStore {
         resultsByDossier.put(dossierId, saved);
         recordHistory(dossierId, d.roundId(), actorAccountId, "KET_QUA",
                 approve ? "KHOA_PHE_DUYET" : "KHOA_TRA_LAI", existing.status(), nextStatus, reason == null ? "" : reason);
+        baseStore.pipeline().save(null,WorkflowPipeline.dossier(dossierId),WorkflowFlow.move(baseStore,process,actorAccountId,approve?"KHOA_PHE_DUYET_KET_QUA":"KHOA_TRA_LAI_KET_QUA",approve?"NHAN_VIEN_DAO_TAO":"GIAO_VU",approve?null:facultyByDossier.getOrDefault(dossierId,1L),null,reason,"",Map.of("stage",approve?"CHO_DAO_TAO_GHI_NHAN":"GIAO_VU_KIEM_TRA_CUOI_KY","managerSummary",approve?process.get("managerSummary"):"","confirmation",approve?process.get("confirmation"):"","finalChecklistFor",approve?process.get("finalChecklistFor"):"","specialistFinalFor",approve?process.get("specialistFinalFor"):"")));
         return mapResult(saved);
     }
 
@@ -650,23 +628,17 @@ final class DemoTrackingDao implements TrackingStore {
                 d.actualStart(), d.actualEnd(), d.roundStart(), d.roundEnd(), d.outlineId(), d.outlineStatus()));
         recordHistory(dossierId, d.roundId(), actorAccountId, "KET_QUA", "DAO_TAO_GHI_NHAN",
                 "CHO_GHI_NHAN", "DA_GHI_NHAN", note == null ? "" : note);
+        var process=baseStore.pipeline().read(WorkflowPipeline.dossier(dossierId));
+        baseStore.pipeline().save(null,WorkflowPipeline.dossier(dossierId),WorkflowFlow.move(baseStore,process,actorAccountId,"DAO_TAO_GHI_NHAN","SINH_VIEN",null,d.studentAccountId(),note,"",Map.of("stage","DA_CONG_NHAN")));
+        if(baseStore instanceof vn.quanlythuctap.server.model.DemoStore demo)demo.recordOfficialResult(dossierId,d.studentAccountId(),d.roundId(),saved.finalScore(),saved.conclusion(),note);
         return mapResult(saved);
     }
 
     // ==================== HELPERS ====================
 
-    private boolean canViewDossier(Account account, DossierRecord d) {
-        if (account == null) return false;
-        if (d.studentAccountId() == account.id()) return true;
-        String r = account.role();
-        if (r.equals("TRUONG_KHOA") || r.equals("PHO_KHOA") || r.equals("GIAO_VU")
-                || r.equals("NHAN_VIEN_DAO_TAO") || r.equals("PHO_PHONG_DAO_TAO")
-                || r.equals("NHAN_VIEN_CTSV") || r.equals("PHO_PHONG_CTSV")
-                || r.equals("BAN_GIAM_HIEU") || r.equals("QUAN_TRI")
-                || r.equals("DON_VI_THUC_TAP") || r.equals("NGUOI_TIEP_NHAN")) {
-            return true;
-        }
-        return isAssignedSupervisor(account, d.id());
+    private boolean canViewDossier(Account account,DossierRecord dossier) {
+        if(account==null)return false;
+        try{return baseStore.listWorkflowDossiers(account.id()).stream().anyMatch(d->d.id()==dossier.id());}catch(SQLException e){return false;}
     }
 
     private boolean isAssignedSupervisor(Account account, long dossierId) {
@@ -680,6 +652,7 @@ final class DemoTrackingDao implements TrackingStore {
     }
 
     private void requireCanManageSchedule(Account actor, DossierRecord d) throws BusinessException {
+        requireCanView(actor,d);requireActivePractice(d);
         String r = actor.role();
         if (r.equals("QUAN_TRI") || r.equals("DON_VI_THUC_TAP")) return;
         if ((r.equals("NGUOI_QUAN_LY_THUC_TAP") || r.equals("NGUOI_HUONG_DAN") || r.equals("GIANG_VIEN_HUONG_DAN"))
@@ -688,6 +661,7 @@ final class DemoTrackingDao implements TrackingStore {
     }
 
     private void requireCanEvaluate(Account actor, DossierRecord d) throws BusinessException {
+        requireCanView(actor,d);requireActivePractice(d);
         String r = actor.role();
         if (r.equals("QUAN_TRI") || r.equals("DON_VI_THUC_TAP")) return;
         if ((r.equals("NGUOI_HUONG_DAN") || r.equals("NGUOI_QUAN_LY_THUC_TAP") || r.equals("GIANG_VIEN_HUONG_DAN"))
@@ -696,14 +670,15 @@ final class DemoTrackingDao implements TrackingStore {
     }
 
     private void requireCanUnitConfirm(Account actor, DossierRecord d) throws BusinessException {
+        requireCanView(actor,d);requireActivePractice(d);
         String r = actor.role();
-        if (r.equals("DON_VI_THUC_TAP") || r.equals("NGUOI_QUAN_LY_THUC_TAP") || r.equals("QUAN_TRI")) return;
+        if (r.equals("DON_VI_THUC_TAP")) return;
         throw new BusinessException("Chỉ đại diện có thẩm quyền của đơn vị thực tập mới được xác nhận hoàn thành.");
     }
 
     private void ensureResultEditable(long dossierId) throws BusinessException {
         ResultRecord res = resultsByDossier.get(dossierId);
-        if (res != null && ("CHO_GHI_NHAN".equals(res.status()) || "DA_GHI_NHAN".equals(res.status()))) {
+        if (res != null && !"TRA_LAI".equals(res.status())) {
             throw new BusinessException("Hồ sơ đã được Khoa phê duyệt kết quả, không thể sửa phiếu đánh giá.");
         }
     }
@@ -728,6 +703,7 @@ final class DemoTrackingDao implements TrackingStore {
     }
 
     private Account requireAccount(long accountId) throws SQLException, BusinessException {
+        syncDossiers();
         Account a = baseStore.byId(accountId);
         if (a == null) throw new BusinessException("Tài khoản không hợp lệ.");
         return a;
@@ -834,5 +810,21 @@ final class DemoTrackingDao implements TrackingStore {
                                String oldStatus, String newStatus, String reason) {
         histories.add(new HistoryItem(nextHistoryId++, dossierId, roundId, actorId, nameOf(actorId),
                 step, action, oldStatus, newStatus, reason == null ? "" : reason, LocalDateTime.now()));
+    }
+    private void syncDossiers()throws SQLException {
+        long admin=baseStore.listManagedAccounts().stream().filter(a->a.role().equals("QUAN_TRI")&&a.status().equals("HOAT_DONG")).mapToLong(a->a.id()).findFirst().orElseThrow();
+        var rounds=baseStore.listPlanRounds(admin);
+        for(var d:baseStore.listWorkflowDossiers(admin)) {
+            var round=rounds.stream().filter(r->r.id()==d.roundId()).findFirst().orElse(null);if(round==null)continue;
+            var outline=baseStore.documents().read(d.id()).stream().filter(v->v.type().equals("DE_CUONG")).max(java.util.Comparator.comparingInt(v->v.revision()));
+            var state=baseStore.pipeline().read(WorkflowPipeline.dossier(d.id()));
+            LocalDate start=state.get("hostStart").isBlank()?round.startDate():LocalDate.parse(state.get("hostStart")),end=state.get("hostEnd").isBlank()?round.endDate():LocalDate.parse(state.get("hostEnd"));
+            dossiers.put(d.id(),new DossierRecord(d.id(),d.roundId(),d.roundName(),d.studentAccountId(),d.studentCode(),d.studentName(),d.organisationId(),d.organisationName(),d.position(),d.status(),start,end,round.startDate(),round.endDate(),d.id(),outline.isPresent()&&outline.get().status().equals("DA_KY")?"DA_XAC_NHAN":"CHUA_XAC_NHAN"));
+            facultyByDossier.put(d.id(),round.departmentId());var assigned=new HashSet<Long>();if(d.advisorAccountId()!=null)assigned.add(d.advisorAccountId());
+            for(String key:List.of("hostManager","hostInstructor"))if(!state.get(key).isBlank())assigned.add(Long.parseLong(state.get(key)));assigneesByDossier.put(d.id(),assigned);
+        }
+    }
+    private static void requireActivePractice(DossierRecord dossier)throws BusinessException {
+        if(!dossier.status().equals("DANG_THUC_TAP"))throw new BusinessException("Hồ sơ phải được đơn vị tiếp nhận trước khi ghi nhận quá trình và đánh giá.");
     }
 }

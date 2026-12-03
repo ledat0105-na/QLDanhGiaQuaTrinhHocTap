@@ -19,13 +19,27 @@ import vn.quanlythuctap.server.theodoi.TrackingStore.ScoreLine;
 final class TrackingCalculations {
     static final BigDecimal HUNDRED = new BigDecimal("100.00");
     static final BigDecimal TEN = BigDecimal.TEN;
-    static final BigDecimal PASS_THRESHOLD = new BigDecimal("5.00");
     static final Set<String> VALID_SCHEDULE_STATUS = Set.of("DU_KIEN", "DANG_THUC_HIEN", "HOAN_THANH", "HUY");
     static final Set<String> VALID_CONFIRM_ATTENDANCE = Set.of("CO_MAT", "VANG_CO_PHEP", "VANG_KHONG_PHEP");
     static final Set<String> VALID_INCIDENT_TYPE = Set.of("GIAM_SAT", "SU_CO");
     static final Set<String> VALID_INCIDENT_STATUS = Set.of("MO", "DANG_XU_LY", "DA_XU_LY");
 
     private TrackingCalculations() {}
+
+    /** No academic pass score is inferred: the school must configure its approved threshold. */
+    static String conclusion(BigDecimal finalScore) throws vn.quanlythuctap.api.BusinessException {
+        return conclusion(finalScore,System.getenv("INTERNSHIP_PASS_THRESHOLD"));
+    }
+    static String conclusion(BigDecimal finalScore,String configured) throws vn.quanlythuctap.api.BusinessException {
+        if(configured==null||configured.isBlank())throw new vn.quanlythuctap.api.BusinessException("Chưa cấu hình ngưỡng đạt theo quy chế trường (INTERNSHIP_PASS_THRESHOLD).");
+        try {
+            BigDecimal threshold=new BigDecimal(configured.trim());
+            if(threshold.compareTo(BigDecimal.ZERO)<0||threshold.compareTo(TEN)>0)throw new IllegalArgumentException();
+            return finalScore.compareTo(threshold)>=0?"DAT":"KHONG_DAT";
+        } catch(Exception e) {
+            throw new vn.quanlythuctap.api.BusinessException("INTERNSHIP_PASS_THRESHOLD phải là số từ 0 đến 10.");
+        }
+    }
 
     /** Tổng hợp chuyên cần theo ngày duy nhất để không đếm trùng khi nhiều mục lịch chồng ngày (KT17). */
     static AttendanceSummary summarizeAttendance(List<LogItem> logs) {

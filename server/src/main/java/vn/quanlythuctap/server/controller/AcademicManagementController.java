@@ -108,20 +108,23 @@ public final class AcademicManagementController {
     @GetMapping("/sinh-vien")
     public List<StudentProfile> students(@RequestHeader(value="Authorization",required=false) String authorization,
                                          @RequestParam(required=false) String q,@RequestParam(required=false) Long facultyId)
-            throws RemoteException,SQLException {requireEditor(current(authorization));return workflow.listStudentProfiles(q,facultyId);}
+            throws RemoteException,SQLException,BusinessException {
+        var actor=current(authorization);requireEditor(actor);long faculty=workflow.scopedFaculty(actor.accountId(),facultyId==null?0:facultyId);
+        return workflow.listStudentProfiles(q,faculty<=0?null:faculty);
+    }
 
     @PostMapping("/sinh-vien")
     public StudentProfile createStudent(@RequestHeader(value="Authorization",required=false) String authorization,
                                         @RequestBody StudentDraft draft)
             throws RemoteException,SQLException,BusinessException,ConflictException {
-        requireEditor(current(authorization));validateStudent(draft,true);return workflow.createStudentProfile(clean(draft));
+        var actor=current(authorization);requireEditor(actor);validateStudent(draft,true);workflow.requireFacultyScope(actor.accountId(),draft.facultyId());return workflow.createStudentProfile(clean(draft));
     }
 
     @PutMapping("/sinh-vien/{id}")
     public StudentProfile updateStudent(@RequestHeader(value="Authorization",required=false) String authorization,
                                         @PathVariable long id,@RequestBody StudentDraft draft)
             throws RemoteException,SQLException,BusinessException,ConflictException {
-        requireEditor(current(authorization));validateStudent(draft,false);return workflow.updateStudentProfile(id,clean(draft));
+        var actor=current(authorization);requireEditor(actor);validateStudent(draft,false);var old=workflow.listStudentProfiles("",null).stream().filter(s->s.id()==id).findFirst().orElseThrow(()->bad("Không tìm thấy sinh viên."));workflow.requireFacultyScope(actor.accountId(),old.facultyId());workflow.requireFacultyScope(actor.accountId(),draft.facultyId());return workflow.updateStudentProfile(id,clean(draft));
     }
 
     public record Status(String status) {}
@@ -139,7 +142,7 @@ public final class AcademicManagementController {
         if(d.username().length()>100||d.fullName().length()>150||d.email().length()>200)throw bad("Độ dài tên đăng nhập, họ tên hoặc email vượt giới hạn.");
         if(!d.email().matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))throw bad("Email không đúng định dạng.");
         if(!List.of(ROLES).contains(d.role()))throw bad("Vai trò không hợp lệ.");
-        if((d.role().equals("SINH_VIEN")||d.role().equals("TRUONG_KHOA")||d.role().equals("PHO_KHOA"))&&d.facultyId()==null)
+        if((d.role().equals("SINH_VIEN")||d.role().equals("TRUONG_KHOA")||d.role().equals("PHO_KHOA")||d.role().equals("GIAO_VU"))&&d.facultyId()==null)
             throw bad("Vai trò này cần được gắn phạm vi Khoa.");
         if((d.role().equals("DON_VI_THUC_TAP")||d.role().equals("NGUOI_TIEP_NHAN")||d.role().equals("NGUOI_QUAN_LY_THUC_TAP")||d.role().equals("NGUOI_HUONG_DAN"))&&d.internshipUnitId()==null)
             throw bad("Vai trò này cần được gắn phạm vi đơn vị thực tập.");

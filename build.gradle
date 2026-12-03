@@ -37,8 +37,10 @@ subprojects {
             def dependencyCache = rootProject.layout.buildDirectory.dir('compile-dependencies').get().asFile
             dependencyCache.mkdirs()
             def commonJarCopy = new File(dependencyCache, commonJar.name)
-            java.nio.file.Files.copy(commonJar.toPath(), commonJarCopy.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            if (project.path != ':common') {
+                java.nio.file.Files.copy(commonJar.toPath(), commonJarCopy.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
             def serverJarCopy = new File(dependencyCache, serverJar.name)
             if (name == 'compileTestJava' && project.path in [':server', ':client']) {
                 java.nio.file.Files.copy(serverJar.toPath(), serverJarCopy.toPath(),

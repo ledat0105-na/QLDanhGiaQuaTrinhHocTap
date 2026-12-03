@@ -50,6 +50,7 @@ final class ClientController {
         view.refresh.addActionListener(e -> refresh());
         view.catalog.addActionListener(e -> openAcademicCatalog());
         view.courseClasses.addActionListener(e -> openCourseClasses());
+        view.workflow.addActionListener(e -> openWorkflow());
         view.submit.addActionListener(e -> openSubmission());
         view.approve.addActionListener(e -> decide(true));
         view.reject.addActionListener(e -> decide(false));
@@ -98,6 +99,11 @@ final class ClientController {
     private void openAcademicCatalog() {
         if (session == null) return;
         new AcademicCatalogWindow(view, new AcademicCatalogApi(apiUrl), session).setVisible(true);
+    }
+
+    private void openWorkflow() {
+        if (session == null) return;
+        new WorkflowWindow(session, apiUrl).setVisible(true);
     }
 
     private void signIn() {

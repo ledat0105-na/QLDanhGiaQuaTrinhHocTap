@@ -127,6 +127,13 @@ public final class CourseGradeApiSmoke {
             check(submitted.path("status").asText().equals("CHO_DUYET"), "Submission did not enter review queue.");
             expectStatus(request("GET", base + "/api/bang-diem/cho-duyet", teacher, null), 403,
                     "Teacher could access the PDT review queue.");
+            String clerk = login(base, "demo_giaovu");
+            String decision = "{\"revision\":" + submitted.path("revision").asLong() + ",\"approve\":true,\"reason\":\"\"}";
+            expectStatus(request("POST", base + "/api/bang-diem/" + classId + "/quyet-dinh", clerk, decision), 403,
+                    "Faculty clerk could approve a course-grade sheet.");
+            expectStatus(request("POST", base + "/api/bang-diem/" + classId + "/cong-bo", clerk,
+                    "{\"revision\":" + submitted.path("revision").asLong() + "}"), 403,
+                    "Faculty clerk could publish a course-grade sheet.");
             JsonNode approved = body(request("POST", base + "/api/bang-diem/" + classId + "/quyet-dinh", pdt,
                     "{\"revision\":" + submitted.path("revision").asLong() + ",\"approve\":true,\"reason\":\"\"}"), 200);
             JsonNode published = body(request("POST", base + "/api/bang-diem/" + classId + "/cong-bo", pdt,
@@ -148,6 +155,19 @@ public final class CourseGradeApiSmoke {
                     && stats.path("passed").asInt() == 1
                     && stats.path("passRate").decimalValue().compareTo(new java.math.BigDecimal("50.00")) == 0,
                     "Grade statistics did not match the course roster.");
+            JsonNode semesters = body(request("GET", base + "/api/hoc-ky", pdt, null), 200);
+            check(!semesters.isEmpty(), "No semester was available for aggregate statistics.");
+            long semesterId = classes.get(0).path("semester").path("id").asLong();
+            JsonNode semesterStats = body(request("GET", base + "/api/bang-diem/thong-ke-hoc-ky?semesterId="
+                    + semesterId + "&nguongDat=5", pdt, null), 200);
+            boolean includesClass = false;
+            for (JsonNode courseStats : semesterStats.path("classes"))
+                if (courseStats.path("classId").asLong() == classId) includesClass = true;
+            check(includesClass && semesterStats.path("totalStudents").asInt() >= stats.path("totalStudents").asInt()
+                            && semesterStats.path("withGrade").asInt() >= stats.path("withGrade").asInt(),
+                    "Semester statistics did not aggregate the selected course and its roster.");
+            expectStatus(request("GET", base + "/api/bang-diem/thong-ke-hoc-ky?semesterId=" + semesterId,
+                    clerk, null), 403, "Faculty clerk could access Phòng Đào tạo grade statistics.");
 
             JsonNode adjustment = body(request("POST", base + "/api/lop-hoc-phan/" + classId
                     + "/bang-diem/dieu-chinh", teacher, "{\"revision\":" + published.path("revision").asLong()

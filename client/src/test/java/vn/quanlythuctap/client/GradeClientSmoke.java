@@ -19,9 +19,7 @@ public final class GradeClientSmoke {
     public static void main(String[] args) throws Exception {
         DemoStore store = new DemoStore();
         for (long student : new long[]{1, 3}) {
-            store.submit(student, 1, 1, "Thực tập", "UI smoke");
-            long id = store.listWorkflowDossiers(student).get(0).id();
-            store.assignAdvisor(12, id, 11); store.decide(14, id, true, ""); store.receiveDossier(12, id);
+            DemoWorkflowScenario.practicing(store,student,11);
         }
         GradeService service = new GradeService(store, new GradeRepository(new ObjectMapper(), null, null, null));
         try (GradeSocketServer server = new GradeSocketServer("127.0.0.1", 0, new InternshipController(store), service)) {

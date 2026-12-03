@@ -119,7 +119,7 @@ public final class InternshipController implements InternshipRemote {
         return run(() -> {
             requireRole(account(token), "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
             if (departmentId < 0) throw new BusinessException("Khoa không hợp lệ.");
-            return store.listStudents(departmentId).stream()
+            return store.listStudents(store.scopedFaculty(account(token).id(),departmentId)).stream()
                     .map(item -> new StudentSummary(item.studentId(), item.accountId(), item.departmentId(),
                             item.username(), item.fullName(), item.studentCode(), item.studyStatus()))
                     .toArray(StudentSummary[]::new);
@@ -131,6 +131,7 @@ public final class InternshipController implements InternshipRemote {
         return run(() -> {
             requireRole(account(token), "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
             if (roundId <= 0) throw new BusinessException("Đợt thực tập không hợp lệ.");
+            if(store.listPlanRounds(account(token).id()).stream().noneMatch(r->r.id()==roundId))throw new BusinessException("Đợt ngoài phạm vi Khoa.");
             return store.listEligibility(roundId).stream().map(InternshipController::toRemote)
                     .toArray(EligibilityResult[]::new);
         });
@@ -140,7 +141,7 @@ public final class InternshipController implements InternshipRemote {
             throws RemoteException, BusinessException {
         return run(() -> {
             Account actor = account(token);
-            requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            requireRole(actor, "GIAO_VU", "QUAN_TRI");
             if (draft == null || draft.departmentId() <= 0 || blank(draft.name()) || blank(draft.semester())
                     || blank(draft.schoolYear()) || blank(draft.startDate()) || blank(draft.endDate())
                     || blank(draft.opensAt()) || blank(draft.closesAt()) || blank(draft.reportAt()))

@@ -257,7 +257,7 @@ public final class TrackingApiController {
                                         @PathVariable long dossierId, @RequestBody(required = false) NoteRequest request)
             throws RemoteException, SQLException, BusinessException {
         Session session = current(authorization);
-        requireRole(session, "DON_VI_THUC_TAP", "NGUOI_QUAN_LY_THUC_TAP", "QUAN_TRI");
+        requireRole(session, "DON_VI_THUC_TAP");
         String note = request == null || request.note() == null ? "" : request.note().trim();
         return store.unitConfirmResult(session.accountId(), dossierId, note);
     }
@@ -292,7 +292,7 @@ public final class TrackingApiController {
                                            @PathVariable long dossierId, @RequestBody(required = false) NoteRequest request)
             throws RemoteException, SQLException, BusinessException {
         Session session = current(authorization);
-        requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
+        requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
         String note = request == null || request.note() == null ? "" : request.note().trim();
         return store.academicRecordResult(session.accountId(), dossierId, note);
     }

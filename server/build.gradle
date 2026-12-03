@@ -94,3 +94,14 @@ tasks.register('academicManagementSmoke', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.AcademicManagementSmoke'
 }
+tasks.register('workflowSlideSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.WorkflowSlideSmoke'
+    args (project.findProperty('smokeMode') ?: 'demo')
+}
+tasks.register('trackingPolicySmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.theodoi.TrackingPolicySmoke'
+}
