@@ -62,13 +62,19 @@ public final class AuthApiController {
         return switch (role) {
             case "SINH_VIEN" -> List.of(new MenuItem("results", "Điểm và nhận xét"),
                     new MenuItem("registration", "Đăng ký thực tập"),
-                    new MenuItem("my-dossiers", "Hồ sơ của tôi"));
+                    new MenuItem("my-dossiers", "Hồ sơ của tôi"), new MenuItem("documents", "Văn bản và ký duyệt"));
             case "GIANG_VIEN_HUONG_DAN" -> List.of(
                     new MenuItem("assigned", "Hồ sơ được phân công"),
-                    new MenuItem("course-grades", "Nhập điểm học phần"));
-            case "NGUOI_HUONG_DAN" -> List.of(new MenuItem("assigned", "Hồ sơ được phân công"));
+                    new MenuItem("course-grades", "Nhập điểm học phần"), new MenuItem("documents", "Văn bản và ký duyệt"));
+            case "NGUOI_HUONG_DAN" -> List.of(new MenuItem("assigned", "Hồ sơ được phân công"),
+                    new MenuItem("documents", "Văn bản và ký duyệt"));
+            case "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP" ->
+                    List.of(new MenuItem("unit-intake", "Tiếp nhận thực tập"));
             case "TRUONG_KHOA" -> List.of(new MenuItem("review", "Duyệt hồ sơ"),
-                    new MenuItem("missing-unit", "Hồ sơ thiếu đơn vị"), new MenuItem("rounds", "Duyệt đợt"));
+                    new MenuItem("missing-unit", "Hồ sơ thiếu đơn vị"), new MenuItem("rounds", "Duyệt đợt"),
+                    new MenuItem("documents", "Văn bản và ký duyệt"));
+            case "PHO_KHOA" -> List.of(new MenuItem("review", "Rà soát hồ sơ chuyên môn"),
+                    new MenuItem("monitoring", "Theo dõi hồ sơ"));
             case "NHAN_VIEN_DAO_TAO", "GIAO_VU", "PHO_PHONG_DAO_TAO" -> List.of(
                     new MenuItem("rounds", "Kế hoạch và đợt"), new MenuItem("eligibility", "Xét điều kiện"),
                     new MenuItem("intake", "Tiếp nhận và phân công"),
@@ -76,8 +82,11 @@ public final class AuthApiController {
                     new MenuItem("internship-units", "Đơn vị thực tập"),
                     new MenuItem("students", "Hồ sơ sinh viên"),
                     new MenuItem("grade-review", "Duyệt và công bố điểm"),
-                    new MenuItem("grade-stats", "Thống kê điểm"));
-            case "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV" -> List.of(new MenuItem("monitoring", "Theo dõi hồ sơ"));
+                    new MenuItem("grade-stats", "Thống kê điểm"), new MenuItem("notices", "Thông báo và công văn"),
+                    new MenuItem("documents", "Văn bản và ký duyệt"));
+            case "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV" -> List.of(new MenuItem("monitoring", "Theo dõi hồ sơ"),
+                    new MenuItem("notices", "Thông báo và công văn"), new MenuItem("documents", "Văn bản và ký duyệt"));
+            case "HANH_CHINH" -> List.of(new MenuItem("documents", "Đóng dấu và phát hành văn bản"));
             case "QUAN_TRI" -> List.of(new MenuItem("rounds", "Kế hoạch và đợt"),
                     new MenuItem("eligibility", "Xét điều kiện"), new MenuItem("intake", "Tiếp nhận và phân công"),
                     new MenuItem("monitoring", "Theo dõi hồ sơ"),
@@ -86,7 +95,9 @@ public final class AuthApiController {
                     new MenuItem("accounts", "Tài khoản và vai trò"),
                     new MenuItem("students", "Hồ sơ sinh viên"),
                     new MenuItem("grade-review", "Duyệt và công bố điểm"),
-                    new MenuItem("grade-stats", "Thống kê điểm"));
+                    new MenuItem("grade-stats", "Thống kê điểm"), new MenuItem("notices", "Thông báo và công văn"),
+                    new MenuItem("documents", "Văn bản và ký duyệt"),
+                    new MenuItem("home-content", "Ảnh trang chủ"));
             default -> List.of(new MenuItem("dossiers", "Hồ sơ"));
         };
     }

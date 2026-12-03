@@ -42,7 +42,7 @@ public final class DocumentService {
             if (!(actor.role().equals("SINH_VIEN") && item.studentAccountId() == actor.accountId()))
                 throw error("Chỉ sinh viên sở hữu hồ sơ được tạo phiên bản đề cương.");
         } else {
-            requireOffice(actor);
+            requireClerical(actor);
             if (item.organisationId() == null || !Set.of("CHO_TIEP_NHAN", "DA_TIEP_NHAN", "DANG_THUC_TAP", "HOAN_THANH").contains(item.status()))
                 throw error("Chỉ tạo giấy giới thiệu khi hồ sơ đã được duyệt và có đơn vị thực tập.");
         }
@@ -82,7 +82,7 @@ public final class DocumentService {
                     if (type.equals("DE_CUONG")) {
                         if (!actor.role().equals("SINH_VIEN") || item.studentAccountId() != actor.accountId())
                             throw error("Chỉ sinh viên sở hữu hồ sơ được gửi đề cương ký.");
-                    } else requireOffice(actor);
+                    } else requireClerical(actor);
                     requireStatus(v, "NHAP"); status = "CHO_KY";
                 }
                 case "SIGN" -> {
@@ -91,19 +91,19 @@ public final class DocumentService {
                     if (signatures.stream().anyMatch(s -> s.role().equals(role))) throw error("Bên này đã ký phiên bản hiện tại.");
                     signatures.add(new Signature(actor.accountId(), actor.name(), role, at, v.contentHash()));
                     Set<String> signed = new HashSet<>(); signatures.forEach(s -> signed.add(s.role()));
-                    if (type.equals("DE_CUONG") ? signed.containsAll(Set.of("SINH_VIEN", "CTSV", "NGUOI_HUONG_DAN")) : signed.contains("CTSV")) status = "DA_KY";
+                    if (type.equals("DE_CUONG") ? signed.containsAll(Set.of("SINH_VIEN", "CTSV", "NGUOI_HUONG_DAN")) : signed.contains("TRUONG_KHOA")) status = "DA_KY";
                 }
                 case "STAMP" -> {
-                    requireOffice(actor);
+                    requireAdministration(actor);
                     if (!type.equals("GIAY_GIOI_THIEU")) throw error("Chức năng đóng dấu dành cho giấy giới thiệu.");
                     requireStatus(v, "DA_KY"); status = "DA_DONG_DAU"; stampedBy = actor.accountId(); stampedAt = at;
                 }
                 case "ISSUE" -> {
-                    requireOffice(actor); requireLetter(v); requireStatus(v, "DA_DONG_DAU");
+                    requireAdministration(actor); requireLetter(v); requireStatus(v, "DA_DONG_DAU");
                     status = "DA_PHAT_HANH"; issuedAt = at;
                 }
                 case "RECEIVE" -> {
-                    requireOffice(actor); requireLetter(v); requireStatus(v, "DA_PHAT_HANH");
+                    requireAdministration(actor); requireLetter(v); requireStatus(v, "DA_PHAT_HANH");
                     if (returnedAt != null) throw error("Đã ghi nhận ngày nhận lại.");
                     LocalDate date;
                     try { date = LocalDate.parse(detail == null ? "" : detail); }
@@ -127,16 +127,23 @@ public final class DocumentService {
                 .orElseThrow(() -> error("Hồ sơ không tồn tại hoặc bạn không có quyền truy cập."));
     }
     private static String signingRole(Session actor, DossierItem item, String type) throws BusinessException {
-        if (CTSV.contains(actor.role())) return "CTSV";
         if (type.equals("DE_CUONG")) {
+            if (CTSV.contains(actor.role())) return "CTSV";
             if (actor.role().equals("SINH_VIEN") && item.studentAccountId() == actor.accountId()) return "SINH_VIEN";
             if (Set.of("GIANG_VIEN_HUONG_DAN", "NGUOI_HUONG_DAN").contains(actor.role())
                     && Objects.equals(item.advisorAccountId(), actor.accountId())) return "NGUOI_HUONG_DAN";
+        } else if (type.equals("GIAY_GIOI_THIEU") && actor.role().equals("TRUONG_KHOA")) {
+            return "TRUONG_KHOA";
         }
         throw error("Bạn không phải bên được ký văn bản này. Kiểm tra phân công người hướng dẫn.");
     }
-    private static void requireOffice(Session actor) throws BusinessException {
-        if (!CTSV.contains(actor.role()) && !actor.role().equals("QUAN_TRI")) throw error("Thao tác chỉ dành cho CTSV hoặc quản trị viên.");
+    private static void requireClerical(Session actor) throws BusinessException {
+        if (!actor.role().equals("GIAO_VU"))
+            throw error("Giấy giới thiệu do Giáo vụ soạn và gửi trình ký.");
+    }
+    private static void requireAdministration(Session actor) throws BusinessException {
+        if (!actor.role().equals("HANH_CHINH"))
+            throw error("Đóng dấu, phát hành và ghi nhận văn bản thuộc quyền Hành chính.");
     }
     private static void requireLetter(Version v) throws BusinessException {
         if (!v.type().equals("GIAY_GIOI_THIEU")) throw error("Thao tác chỉ dành cho giấy giới thiệu.");

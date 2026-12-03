@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.ConflictException;
 
@@ -29,6 +30,7 @@ public interface WorkflowStore extends InternshipStore {
                        String studentCode, String roundName, Long organisationId, String organisationName,
                        String position, String description, String status, Long advisorAccountId,
                        String advisorName, LocalDateTime submittedAt) {}
+    record PublicDossierStatus(String roundName, String status, LocalDateTime submittedAt) {}
     record UserSummary(long accountId, String fullName, String role) {}
     record PublishedGrade(long id, String semester, String schoolYear, String roundName,
                           BigDecimal score, String conclusion, String comments, LocalDateTime publishedAt) {}
@@ -44,6 +46,12 @@ public interface WorkflowStore extends InternshipStore {
                         LocalDate birthDate, String studyStatus) {}
     record ManagedOrganisation(long id, String name, String address, String representative, String phone, String status) {}
     record OrganisationDraft(String name, String address, String representative, String phone) {}
+    record UnitContactSummary(long accountId, String fullName, String role) {}
+    record UnitDecisionDraft(boolean accepted, String reason, Long managerAccountId, Long instructorAccountId,
+                             LocalDate startDate, LocalDate endDate, String location, String rules) {}
+    record VerificationDraft(boolean passed, String reason, String evidence) {}
+    record DossierVerification(long id, String domain, String result, String reason, String evidence,
+                               String verifierName, LocalDateTime verifiedAt) {}
 
     List<PlanRound> listPlanRounds(long accountId) throws SQLException;
     List<PublishedGrade> listPublishedGrades(long studentAccountId) throws SQLException;
@@ -56,6 +64,7 @@ public interface WorkflowStore extends InternshipStore {
     EligibilityResult saveEligibility(long actorAccountId, long roundId, EligibilityDraft draft)
             throws SQLException, BusinessException;
     List<DossierItem> listWorkflowDossiers(long accountId) throws SQLException;
+    Optional<PublicDossierStatus> findPublicDossierByStudentCode(String studentCode) throws SQLException;
     List<UserSummary> listAdvisors() throws SQLException;
     List<ManagedAccount> listManagedAccounts() throws SQLException;
     ManagedAccount createManagedAccount(AccountDraft draft) throws SQLException, BusinessException, ConflictException;
@@ -74,5 +83,14 @@ public interface WorkflowStore extends InternshipStore {
             throws SQLException, BusinessException;
     void assignOrganisation(long actorAccountId, long dossierId, long organisationId)
             throws SQLException, BusinessException;
+    void reviewDossier(long actorAccountId, long dossierId, String comment)
+            throws SQLException, BusinessException;
     void receiveDossier(long actorAccountId, long dossierId) throws SQLException, BusinessException;
+    List<UnitContactSummary> listUnitContacts(long actorAccountId, long dossierId) throws SQLException, BusinessException;
+    void decideByHostUnit(long actorAccountId, long dossierId, UnitDecisionDraft decision) throws SQLException, BusinessException;
+    List<DossierVerification> listDossierVerifications(long actorAccountId, long dossierId) throws SQLException, BusinessException;
+    void verifyDossier(long actorAccountId, long dossierId, String domain, VerificationDraft verification)
+            throws SQLException, BusinessException;
+    void supplementDossier(long actorAccountId, long dossierId, String position, String description, String evidence)
+            throws SQLException, BusinessException;
 }

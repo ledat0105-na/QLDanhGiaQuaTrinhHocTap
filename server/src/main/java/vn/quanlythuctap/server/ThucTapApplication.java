@@ -29,6 +29,16 @@ public class ThucTapApplication {
     }
 
     @Bean
+    PublicContentStore publicContentStore(Environment env) {
+        return switch (env.getRequiredProperty("internship.mode")) {
+            case "demo" -> new DemoPublicContentStore();
+            case "mysql" -> new MysqlPublicContentStore(env.getRequiredProperty("internship.jdbc-url"),
+                    env.getRequiredProperty("internship.jdbc-user"), env.getRequiredProperty("internship.jdbc-password"));
+            default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
+        };
+    }
+
+    @Bean
     ApplicationRunner mysqlConnectivityProbe(Environment env, WorkflowStore store) {
         return args -> {
             if (!env.getRequiredProperty("internship.mode").equals("mysql") || !(store instanceof MysqlStore mysql)) return;
@@ -84,6 +94,20 @@ public class ThucTapApplication {
     CourseGradeService courseGradeService(CourseGradeRepository repository, CourseClassStore classes,
                                           ClassRosterStore roster, WorkflowStore workflow) {
         return new CourseGradeService(repository, classes, roster, workflow);
+    }
+
+    @Bean
+    DocumentRepository documentRepository(Environment env, ObjectMapper json) {
+        boolean mysql = env.getRequiredProperty("internship.mode").equals("mysql");
+        return new DocumentRepository(json,
+                mysql ? env.getRequiredProperty("internship.jdbc-url") : null,
+                mysql ? env.getRequiredProperty("internship.jdbc-user") : null,
+                mysql ? env.getRequiredProperty("internship.jdbc-password") : null);
+    }
+
+    @Bean
+    DocumentService documentService(WorkflowStore store, DocumentRepository repository) {
+        return new DocumentService(store, repository);
     }
 
     @Bean
