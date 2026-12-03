@@ -267,7 +267,7 @@ public final class TrackingApiController {
                                     @PathVariable long dossierId, @RequestBody FacultyReviewRequest request)
             throws RemoteException, SQLException, BusinessException {
         Session session = current(authorization);
-        requireRole(session, "PHO_KHOA", "TRUONG_KHOA", "GIAO_VU", "QUAN_TRI");
+        requireRole(session, "PHO_KHOA");
         if (request == null || blank(request.comment())) throw badRequest("Nhập ý kiến rà soát chuyên môn.");
         store.facultyReviewResult(session.accountId(), dossierId, request.comment().trim());
         return new ApiMessage("Đã ghi nhận ý kiến rà soát chuyên môn của Khoa.");
@@ -278,7 +278,7 @@ public final class TrackingApiController {
                                            @PathVariable long dossierId, @RequestBody FacultyApproveRequest request)
             throws RemoteException, SQLException, BusinessException {
         Session session = current(authorization);
-        requireRole(session, "TRUONG_KHOA", "QUAN_TRI");
+        requireRole(session, "TRUONG_KHOA");
         if (request == null) throw badRequest("Thiếu quyết định phê duyệt kết quả.");
         if (!request.approve() && blank(request.reason())) {
             throw badRequest("Nhập lý do khi trả lại kết quả thực tập.");

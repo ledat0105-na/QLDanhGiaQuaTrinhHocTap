@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,6 +33,11 @@ public final class WorkflowApiController {
     public record AdvisorRequest(long advisorAccountId) {}
     public record OrganisationRequest(long organisationId) {}
     public record DecisionRequest(boolean approve, String reason) {}
+    public record DossierReviewRequest(String comment) {}
+    public record HostDecisionRequest(boolean accepted, String reason, Long managerAccountId, Long instructorAccountId,
+                                      java.time.LocalDate startDate, java.time.LocalDate endDate, String location, String rules) {}
+    public record VerificationRequest(boolean passed, String reason, String evidence) {}
+    public record SupplementRequest(String position, String description, String evidence) {}
     public record ApiMessage(String message) {}
     public record StudentGradeView(String semester, String schoolYear, String roundName, String classCode,
                                    java.math.BigDecimal score, String conclusion, String comments,
@@ -40,6 +46,7 @@ public final class WorkflowApiController {
                                    String attendanceStatus, String absenceReason) {
         public StudentGradeView { components = components == null ? List.of() : List.copyOf(components); }
     }
+    public record PublicDossierView(boolean found, String roundName, String status, String submittedAt) {}
 
     private final WorkflowStore store;
     private final InternshipController sessions;
@@ -162,6 +169,17 @@ public final class WorkflowApiController {
         return store.listWorkflowDossiers(accountId(session));
     }
 
+    @GetMapping("/tra-cuu/ho-so")
+    public PublicDossierView lookupPublicDossier(@RequestParam String mssv) throws SQLException {
+        String code = mssv == null ? "" : mssv.trim();
+        if (!code.matches("[A-Za-z0-9._-]{3,30}"))
+            throw badRequest("MSSV cần có từ 3 đến 30 ký tự chữ hoặc số.");
+        Optional<PublicDossierStatus> status = store.findPublicDossierByStudentCode(code);
+        return status.map(item -> new PublicDossierView(true, item.roundName(), item.status(),
+                        item.submittedAt() == null ? null : item.submittedAt().toString()))
+                .orElseGet(() -> new PublicDossierView(false, "", "", null));
+    }
+
     @GetMapping("/me/ket-qua")
     public List<StudentGradeView> myPublishedGrades(
             @RequestHeader(value = "Authorization", required = false) String authorization)
@@ -228,6 +246,85 @@ public final class WorkflowApiController {
         return new ApiMessage("Đã xác nhận tiếp nhận hồ sơ.");
     }
 
+    @GetMapping("/dossiers/{dossierId}/unit-contacts")
+    public List<UnitContactSummary> unitContacts(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                  @PathVariable long dossierId)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
+        requireRole(session, "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP");
+        return store.listUnitContacts(accountId(session), dossierId);
+    }
+
+    @PostMapping("/dossiers/{dossierId}/unit-decision")
+    public ApiMessage decideByHostUnit(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                       @PathVariable long dossierId, @RequestBody HostDecisionRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
+        requireRole(session, "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP");
+        if (request == null) throw badRequest("Thiếu thông tin phản hồi của đơn vị.");
+        if (!request.accepted() && blank(request.reason())) throw badRequest("Nhập lý do đơn vị chưa thể tiếp nhận.");
+        if (request.reason() != null && request.reason().length() > 4000) throw badRequest("Lý do tối đa 4.000 ký tự.");
+        if (request.accepted()) {
+            if (request.managerAccountId() == null || request.instructorAccountId() == null
+                    || request.startDate() == null || request.endDate() == null
+                    || request.endDate().isBefore(request.startDate()) || blank(request.location()) || blank(request.rules()))
+                throw badRequest("Khi nhận thực tập cần chọn quản lý, người hướng dẫn, thời gian, địa điểm và quy định.");
+            if (request.location().length() > 500 || request.rules().length() > 4000)
+                throw badRequest("Địa điểm tối đa 500 và quy định tối đa 4.000 ký tự.");
+        }
+        store.decideByHostUnit(accountId(session), dossierId, new UnitDecisionDraft(request.accepted(),
+                request.reason() == null ? "" : request.reason().trim(), request.managerAccountId(), request.instructorAccountId(),
+                request.startDate(), request.endDate(), request.location() == null ? "" : request.location().trim(),
+                request.rules() == null ? "" : request.rules().trim()));
+        return new ApiMessage(request.accepted() ? "Đơn vị đã xác nhận tiếp nhận và phân công người phụ trách."
+                : "Đơn vị từ chối; hồ sơ đã được trả về Khoa để xử lý.");
+    }
+
+    @GetMapping("/dossiers/{dossierId}/verifications")
+    public List<DossierVerification> dossierVerifications(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable long dossierId) throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
+        requireRole(session, "SINH_VIEN", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU",
+                "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV", "PHO_KHOA", "TRUONG_KHOA", "QUAN_TRI");
+        return store.listDossierVerifications(accountId(session), dossierId);
+    }
+
+    @PostMapping("/dossiers/{dossierId}/verification")
+    public ApiMessage verifyDossier(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @PathVariable long dossierId, @RequestBody VerificationRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
+        String domain = switch (session.role()) {
+            case "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV" -> "CTSV";
+            case "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU" -> "DAO_TAO";
+            default -> throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Vai trò hiện tại không được xác minh hồ sơ.");
+        };
+        if (request == null || blank(request.evidence())) throw badRequest("Ghi rõ giấy tờ hoặc nội dung đã đối chiếu.");
+        if (!request.passed() && blank(request.reason())) throw badRequest("Nhập nội dung cần sinh viên bổ sung.");
+        if (request.reason() != null && request.reason().length() > 4000 || request.evidence().length() > 4000)
+            throw badRequest("Nhận xét và minh chứng tối đa 4.000 ký tự.");
+        store.verifyDossier(accountId(session), dossierId, domain,
+                new VerificationDraft(request.passed(), request.reason() == null ? "" : request.reason().trim(), request.evidence().trim()));
+        return new ApiMessage(request.passed() ? "Đã xác nhận hồ sơ đạt yêu cầu." : "Đã yêu cầu sinh viên bổ sung hồ sơ.");
+    }
+
+    @PutMapping("/dossiers/{dossierId}/supplement")
+    public ApiMessage supplementDossier(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable long dossierId, @RequestBody SupplementRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
+        requireRole(session, "SINH_VIEN");
+        if (request == null || blank(request.position()) || blank(request.evidence()))
+            throw badRequest("Nhập vị trí và ghi rõ tài liệu/nội dung vừa bổ sung.");
+        if (request.position().length() > 200 || request.evidence().length() > 4000
+                || request.description() != null && request.description().length() > 4000)
+            throw badRequest("Vị trí tối đa 200, mô tả và minh chứng tối đa 4.000 ký tự.");
+        store.supplementDossier(accountId(session), dossierId, request.position().trim(),
+                request.description() == null ? "" : request.description().trim(), request.evidence().trim());
+        return new ApiMessage("Đã gửi lại hồ sơ bổ sung để Phòng Đào tạo và CTSV xác minh.");
+    }
+
     @PostMapping("/dossiers/{dossierId}/decision")
     public ApiMessage decide(@RequestHeader(value = "Authorization", required = false) String authorization,
                              @PathVariable long dossierId, @RequestBody DecisionRequest request)
@@ -240,11 +337,23 @@ public final class WorkflowApiController {
         return new ApiMessage(request.approve() ? "Đã duyệt hồ sơ." : "Đã từ chối hồ sơ.");
     }
 
+    @PostMapping("/dossiers/{dossierId}/faculty-review")
+    public ApiMessage facultyReviewDossier(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                           @PathVariable long dossierId, @RequestBody DossierReviewRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
+        requireRole(session, "PHO_KHOA");
+        if (request == null || blank(request.comment())) throw badRequest("Nhập ý kiến rà soát chuyên môn của Khoa.");
+        if (request.comment().length() > 10000) throw badRequest("Ý kiến rà soát tối đa 10.000 ký tự.");
+        store.reviewDossier(accountId(session), dossierId, request.comment().trim());
+        return new ApiMessage("Đã ghi nhận bước Phó khoa rà soát hồ sơ.");
+    }
+
     @GetMapping("/monitoring/intake")
     public List<DossierItem> monitoring(@RequestHeader(value = "Authorization", required = false) String authorization)
             throws RemoteException, SQLException {
         Session session = current(authorization);
-        requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA",
+        requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "PHO_KHOA", "TRUONG_KHOA",
                 "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV", "QUAN_TRI");
         return store.listWorkflowDossiers(accountId(session));
     }

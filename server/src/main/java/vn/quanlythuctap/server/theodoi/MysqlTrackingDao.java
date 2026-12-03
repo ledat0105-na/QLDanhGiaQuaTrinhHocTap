@@ -822,7 +822,7 @@ final class MysqlTrackingDao implements TrackingStore {
             throws SQLException, BusinessException {
         inTx(c -> {
             DossierContext ctx = loadDossier(c, dossierId, true);
-            requireDepartmentRole(c, actorAccountId, ctx.departmentId(), "PHO_KHOA", "TRUONG_KHOA", "GIAO_VU");
+            requireDepartmentRole(c, actorAccountId, ctx.departmentId(), "PHO_KHOA");
             InternshipResult existing = fetchResult(c, dossierId);
             if (existing == null || !"CHO_PHE_DUYET_KHOA".equals(existing.status())) {
                 throw new BusinessException("Chỉ rà soát chuyên môn khi kết quả đang chờ Khoa phê duyệt.");
@@ -842,6 +842,10 @@ final class MysqlTrackingDao implements TrackingStore {
             InternshipResult existing = fetchResult(c, dossierId);
             if (existing == null || existing.unitConfirmedById() == null || !"CHO_PHE_DUYET_KHOA".equals(existing.status())) {
                 throw new BusinessException("Chỉ được phê duyệt sau khi đơn vị thực tập đã xác nhận hoàn thành.");
+            }
+            if (existing.unitConfirmedAt() == null
+                    || !hasDeputyDeanReview(c, dossierId, ctx.departmentId(), existing.unitConfirmedAt())) {
+                throw new BusinessException("Phó khoa phải rà soát chuyên môn sau khi đơn vị xác nhận trước khi Trưởng khoa phê duyệt.");
             }
             String nextStatus = approve ? "CHO_GHI_NHAN" : "TRA_LAI";
             if (approve) {
@@ -892,6 +896,23 @@ final class MysqlTrackingDao implements TrackingStore {
                     "CHO_GHI_NHAN", "DA_GHI_NHAN", note == null ? "" : note);
             return fetchResult(c, dossierId);
         });
+    }
+
+    private boolean hasDeputyDeanReview(Connection c, long dossierId, long departmentId, LocalDateTime after)
+            throws SQLException {
+        try (var p = stmt(c, """
+                SELECT 1
+                FROM lich_su_xu_ly l
+                JOIN vai_tro_theo_pham_vi v ON v.id_tai_khoan = l.id_nguoi_xu_ly
+                WHERE l.id_ho_so = ? AND l.buoc_xu_ly = 'KET_QUA'
+                  AND l.hanh_dong = 'RA_SOAT_CHUYEN_MON'
+                  AND l.thoi_gian >= ? AND v.ma_vai_tro = 'PHO_KHOA' AND v.id_don_vi = ?
+                  AND v.hieu_luc_tu <= DATE(l.thoi_gian)
+                  AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den >= DATE(l.thoi_gian))
+                LIMIT 1
+                """, dossierId, Timestamp.valueOf(after), departmentId); var r = p.executeQuery()) {
+            return r.next();
+        }
     }
 
     private DossierContext loadDossier(Connection c, long dossierId, boolean lock) throws SQLException, BusinessException {

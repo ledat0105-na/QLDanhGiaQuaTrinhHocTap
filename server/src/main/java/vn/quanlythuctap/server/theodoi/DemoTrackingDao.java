@@ -47,6 +47,7 @@ final class DemoTrackingDao implements TrackingStore {
     private final Map<Long, List<RubricCriterion>> criteriaByRound = new HashMap<>();
     private final ArrayList<EvaluationRecord> evaluations = new ArrayList<>();
     private final Map<Long, ResultRecord> resultsByDossier = new HashMap<>();
+    private final Map<Long, LocalDateTime> facultyReviewAt = new HashMap<>();
     private final ArrayList<HistoryItem> histories = new ArrayList<>();
 
     private long nextScheduleId = 200;
@@ -579,6 +580,7 @@ final class DemoTrackingDao implements TrackingStore {
         markSheetConfirmed(scoreSheet.id());
 
         String oldStatus = existing == null ? "" : existing.status();
+        facultyReviewAt.remove(dossierId);
         long resId = existing == null ? nextResultId++ : existing.id();
         ResultRecord saved = new ResultRecord(resId, dossierId, finalScore, conclusion,
                 actorAccountId, LocalDateTime.now(), null, null, null, null, "CHO_PHE_DUYET_KHOA");
@@ -591,12 +593,13 @@ final class DemoTrackingDao implements TrackingStore {
     @Override
     public synchronized void facultyReviewResult(long actorAccountId, long dossierId, String comment)
             throws SQLException, BusinessException {
-        requireRole(actorAccountId, "PHO_KHOA", "TRUONG_KHOA", "GIAO_VU", "QUAN_TRI");
+        requireRole(actorAccountId, "PHO_KHOA");
         DossierRecord d = findDossier(dossierId);
         ResultRecord existing = resultsByDossier.get(dossierId);
         if (existing == null || !"CHO_PHE_DUYET_KHOA".equals(existing.status())) {
             throw new BusinessException("Chỉ rà soát chuyên môn khi kết quả đang chờ Khoa phê duyệt.");
         }
+        facultyReviewAt.put(dossierId, LocalDateTime.now());
         recordHistory(dossierId, d.roundId(), actorAccountId, "KET_QUA", "RA_SOAT_CHUYEN_MON",
                 existing.status(), existing.status(), comment);
     }
@@ -605,11 +608,16 @@ final class DemoTrackingDao implements TrackingStore {
     public synchronized InternshipResult facultyApproveResult(long actorAccountId, long dossierId,
                                                               boolean approve, String reason)
             throws SQLException, BusinessException {
-        requireRole(actorAccountId, "TRUONG_KHOA", "QUAN_TRI");
+        requireRole(actorAccountId, "TRUONG_KHOA");
         DossierRecord d = findDossier(dossierId);
         ResultRecord existing = resultsByDossier.get(dossierId);
         if (existing == null || existing.unitConfirmedById() == null || !"CHO_PHE_DUYET_KHOA".equals(existing.status())) {
             throw new BusinessException("Chỉ được phê duyệt sau khi đơn vị thực tập đã xác nhận hoàn thành.");
+        }
+        LocalDateTime reviewedAt = facultyReviewAt.get(dossierId);
+        if (reviewedAt == null || existing.unitConfirmedAt() == null
+                || reviewedAt.isBefore(existing.unitConfirmedAt())) {
+            throw new BusinessException("Phó khoa phải rà soát chuyên môn sau khi đơn vị xác nhận trước khi Trưởng khoa phê duyệt.");
         }
         String nextStatus = approve ? "CHO_GHI_NHAN" : "TRA_LAI";
         ResultRecord saved = new ResultRecord(existing.id(), dossierId, existing.finalScore(), existing.conclusion(),

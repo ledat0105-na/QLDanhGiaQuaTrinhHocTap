@@ -161,6 +161,47 @@ CREATE TABLE IF NOT EXISTS `nguoi_phu_trach_ho_so` (
   CHECK (ngay_ket_thuc IS NULL OR ngay_ket_thuc >= ngay_bat_dau)
 ) ENGINE=InnoDB;
 
+-- Xác minh hồ sơ độc lập của Phòng Đào tạo và CTSV; lưu cả các lần sinh viên bổ sung.
+CREATE TABLE IF NOT EXISTS `xet_duyet_ho_so_thuc_tap` (
+  `id_xac_minh` BIGINT NOT NULL AUTO_INCREMENT,
+  `id_ho_so` BIGINT NOT NULL,
+  `ma_don_vi_xac_minh` ENUM('SINH_VIEN', 'DAO_TAO', 'CTSV') NOT NULL,
+  `ket_qua` ENUM('NOP_LAI', 'DAT', 'CAN_BO_SUNG') NOT NULL,
+  `nhan_xet` TEXT NOT NULL,
+  `minh_chung` TEXT NOT NULL,
+  `id_nguoi_xac_nhan` BIGINT NOT NULL,
+  `thoi_gian` DATETIME NOT NULL,
+  PRIMARY KEY (`id_xac_minh`),
+  KEY `idx_xet_duyet_ho_so_lan_nop` (`id_ho_so`, `ma_don_vi_xac_minh`, `id_xac_minh`),
+  FOREIGN KEY (`id_ho_so`) REFERENCES `ho_so_thuc_tap` (`id_ho_so`) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  FOREIGN KEY (`id_nguoi_xac_nhan`) REFERENCES `tai_khoan` (`id_tai_khoan`) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB;
+
+-- Lưu phản hồi theo từng lần đơn vị thực tập tiếp nhận hoặc từ chối hồ sơ.
+CREATE TABLE IF NOT EXISTS `phan_hoi_don_vi_thuc_tap` (
+  `id_phan_hoi` BIGINT NOT NULL AUTO_INCREMENT,
+  `id_ho_so` BIGINT NOT NULL,
+  `id_don_vi_tt` BIGINT NOT NULL,
+  `id_nguoi_phan_hoi` BIGINT NOT NULL,
+  `ket_qua` ENUM('CHAP_NHAN', 'TU_CHOI') NOT NULL,
+  `id_nguoi_quan_ly` BIGINT NULL,
+  `id_nguoi_huong_dan` BIGINT NULL,
+  `ngay_bat_dau` DATE NULL,
+  `ngay_ket_thuc` DATE NULL,
+  `dia_diem` VARCHAR(500) NOT NULL,
+  `quy_dinh` TEXT NOT NULL,
+  `ly_do` TEXT NOT NULL,
+  `thoi_gian_phan_hoi` DATETIME NOT NULL,
+  PRIMARY KEY (`id_phan_hoi`),
+  KEY `idx_phan_hoi_don_vi_ho_so` (`id_ho_so`, `thoi_gian_phan_hoi`),
+  FOREIGN KEY (`id_ho_so`) REFERENCES `ho_so_thuc_tap` (`id_ho_so`) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  FOREIGN KEY (`id_don_vi_tt`) REFERENCES `don_vi_thuc_tap` (`id_don_vi_tt`) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  FOREIGN KEY (`id_nguoi_phan_hoi`) REFERENCES `tai_khoan` (`id_tai_khoan`) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  FOREIGN KEY (`id_nguoi_quan_ly`) REFERENCES `tai_khoan` (`id_tai_khoan`) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  FOREIGN KEY (`id_nguoi_huong_dan`) REFERENCES `tai_khoan` (`id_tai_khoan`) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CHECK (`ngay_ket_thuc` IS NULL OR `ngay_bat_dau` IS NULL OR `ngay_ket_thuc` >= `ngay_bat_dau`)
+) ENGINE=InnoDB;
+
 -- Văn bản và phiên bản
 CREATE TABLE IF NOT EXISTS `van_ban_va_phien_ban` (
   `id_phien_ban` BIGINT NOT NULL AUTO_INCREMENT,
@@ -349,6 +390,14 @@ CREATE TABLE IF NOT EXISTS `lich_su_xu_ly` (
   FOREIGN KEY (`id_nguoi_xu_ly`) REFERENCES `tai_khoan` (`id_tai_khoan`) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB;
 
+-- Kho phiên bản văn bản dùng chung cho giao diện web và dịch vụ văn bản.
+CREATE TABLE IF NOT EXISTS `vb_document_state` (
+  `id_ho_so` BIGINT NOT NULL,
+  `payload` JSON NOT NULL,
+  PRIMARY KEY (`id_ho_so`),
+  FOREIGN KEY (`id_ho_so`) REFERENCES `ho_so_thuc_tap` (`id_ho_so`) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB;
+
 -- ============================================================
 -- DỮ LIỆU MẪU
 -- ============================================================
@@ -390,7 +439,25 @@ VALUES
 ('demo_pdt', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'NHAN_VIEN_DAO_TAO', 'Nhân viên phòng đào tạo mẫu', 'demo-pdt@example.invalid', 'HOAT_DONG'),
 ('demo_ctsv', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'NHAN_VIEN_CTSV', 'Nhân viên công tác sinh viên mẫu', 'demo-ctsv@example.invalid', 'HOAT_DONG'),
 ('demo_truongkhoa', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'TRUONG_KHOA', 'Trưởng khoa mẫu', 'demo-truongkhoa@example.invalid', 'HOAT_DONG'),
-('demo_admin', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'QUAN_TRI', 'Quản trị viên mẫu', 'demo-admin@example.invalid', 'HOAT_DONG');
+('demo_admin', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'QUAN_TRI', 'Quản trị viên mẫu', 'demo-admin@example.invalid', 'HOAT_DONG'),
+('demo_phokhoa', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'PHO_KHOA', 'Phó khoa mẫu', 'demo-phokhoa@example.invalid', 'HOAT_DONG'),
+('demo_giaovu', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'GIAO_VU', 'Giáo vụ mẫu', 'demo-giaovu@example.invalid', 'HOAT_DONG'),
+('demo_hanhchinh', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'HANH_CHINH', 'Nhân viên hành chính mẫu', 'demo-hanhchinh@example.invalid', 'HOAT_DONG'),
+('demo_phophongpdt', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'PHO_PHONG_DAO_TAO', 'Phó phòng Đào tạo mẫu', 'demo-phophongpdt@example.invalid', 'HOAT_DONG'),
+('demo_phophongctsv', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'PHO_PHONG_CTSV', 'Phó phòng CTSV mẫu', 'demo-phophongctsv@example.invalid', 'HOAT_DONG');
+
+INSERT INTO tai_khoan(ten_dang_nhap, mat_khau_bam, ma_vai_tro, ho_ten, email, trang_thai)
+SELECT CONCAT('demo_donvi', LPAD(n,2,'0')), '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG',
+       'DON_VI_THUC_TAP', CONCAT('Đại diện đơn vị ',n), CONCAT('donvi',n,'@example.invalid'), 'HOAT_DONG' FROM so_mau
+UNION ALL
+SELECT CONCAT('demo_tiepnhan', LPAD(n,2,'0')), '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG',
+       'NGUOI_TIEP_NHAN', CONCAT('Người tiếp nhận ',n), CONCAT('tiepnhan',n,'@example.invalid'), 'HOAT_DONG' FROM so_mau
+UNION ALL
+SELECT CONCAT('demo_quanlytt', LPAD(n,2,'0')), '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG',
+       'NGUOI_QUAN_LY_THUC_TAP', CONCAT('Quản lý thực tập ',n), CONCAT('quanlytt',n,'@example.invalid'), 'HOAT_DONG' FROM so_mau
+UNION ALL
+SELECT CONCAT('demo_huongdan', LPAD(n,2,'0')), '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG',
+       'NGUOI_HUONG_DAN', CONCAT('Người hướng dẫn ',n), CONCAT('huongdan',n,'@example.invalid'), 'HOAT_DONG' FROM so_mau;
 
 INSERT INTO vai_tro_theo_pham_vi(id_tai_khoan, id_don_vi, id_don_vi_tt, ma_vai_tro, hieu_luc_tu, hieu_luc_den)
 SELECT t.id_tai_khoan, 1, NULL, 'SINH_VIEN', '2025-01-01', NULL
@@ -411,6 +478,19 @@ SELECT t.id_tai_khoan,
        '2025-01-01', NULL
 FROM tai_khoan t
 WHERE t.ten_dang_nhap IN ('demo_gv','demo_pdt','demo_ctsv','demo_truongkhoa','demo_admin');
+
+INSERT INTO vai_tro_theo_pham_vi(id_tai_khoan, id_don_vi, id_don_vi_tt, ma_vai_tro, hieu_luc_tu, hieu_luc_den)
+SELECT t.id_tai_khoan,
+       CASE t.ten_dang_nhap WHEN 'demo_phokhoa' THEN 1 WHEN 'demo_giaovu' THEN 2
+         WHEN 'demo_hanhchinh' THEN 4 WHEN 'demo_phophongpdt' THEN 2 ELSE 3 END,
+       NULL,t.ma_vai_tro,'2025-01-01',NULL
+FROM tai_khoan t
+WHERE t.ten_dang_nhap IN ('demo_phokhoa','demo_giaovu','demo_hanhchinh','demo_phophongpdt','demo_phophongctsv');
+
+INSERT INTO vai_tro_theo_pham_vi(id_tai_khoan, id_don_vi, id_don_vi_tt, ma_vai_tro, hieu_luc_tu, hieu_luc_den)
+SELECT t.id_tai_khoan,NULL,CAST(RIGHT(t.ten_dang_nhap,2) AS UNSIGNED),t.ma_vai_tro,'2025-01-01',NULL
+FROM tai_khoan t
+WHERE t.ten_dang_nhap REGEXP '^demo_(donvi|tiepnhan|quanlytt|huongdan)[0-9]{2}$';
 
 UPDATE tai_khoan t SET t.ma_vai_tro = COALESCE((
     SELECT v.ma_vai_tro FROM vai_tro_theo_pham_vi v
@@ -481,6 +561,48 @@ SELECT n,
        CURRENT_DATE, NULL, 'HIEU_LUC'
 FROM so_mau;
 
+-- Hai bộ phận kiểm tra độc lập cho năm hồ sơ; hồ sơ 2 đang chờ sinh viên bổ sung.
+INSERT INTO xet_duyet_ho_so_thuc_tap
+    (id_ho_so,ma_don_vi_xac_minh,ket_qua,nhan_xet,minh_chung,id_nguoi_xac_nhan,thoi_gian)
+SELECT h.id_ho_so, dv_xac_minh.ma_don_vi,
+       CASE WHEN h.id_ho_so=2 AND dv_xac_minh.ma_don_vi='DAO_TAO' THEN 'CAN_BO_SUNG' ELSE 'DAT' END,
+       CASE WHEN h.id_ho_so=2 AND dv_xac_minh.ma_don_vi='DAO_TAO' THEN 'Cần bổ sung thông tin vị trí thực tập.' ELSE 'Hồ sơ đạt yêu cầu.' END,
+       CONCAT('Đã đối chiếu hồ sơ mẫu ',h.id_ho_so),
+       (SELECT id_tai_khoan FROM tai_khoan WHERE ten_dang_nhap=IF(dv_xac_minh.ma_don_vi='DAO_TAO','demo_pdt','demo_ctsv')),
+       CURRENT_TIMESTAMP
+FROM ho_so_thuc_tap h
+CROSS JOIN (SELECT 'DAO_TAO' AS ma_don_vi UNION ALL SELECT 'CTSV') dv_xac_minh
+WHERE h.id_ho_so BETWEEN 2 AND 6;
+
+-- Mười phản hồi lịch sử: năm đơn vị từng từ chối rồi tiếp nhận sau khi Khoa điều phối lại.
+INSERT INTO phan_hoi_don_vi_thuc_tap
+    (id_ho_so,id_don_vi_tt,id_nguoi_phan_hoi,ket_qua,id_nguoi_quan_ly,id_nguoi_huong_dan,
+     ngay_bat_dau,ngay_ket_thuc,dia_diem,quy_dinh,ly_do,thoi_gian_phan_hoi)
+SELECT h.id_ho_so,h.id_don_vi_tt,unit_account.id_tai_khoan,outcome.ket_qua,
+       IF(outcome.ket_qua='CHAP_NHAN',manager_account.id_tai_khoan,NULL),
+       IF(outcome.ket_qua='CHAP_NHAN',instructor_account.id_tai_khoan,NULL),
+       IF(outcome.ket_qua='CHAP_NHAN',h.ngay_bat_dau_thuc_te,NULL),
+       IF(outcome.ket_qua='CHAP_NHAN',h.ngay_ket_thuc_thuc_te,NULL),
+       IF(outcome.ket_qua='CHAP_NHAN',CONCAT('Cơ sở thực tập ',h.id_don_vi_tt),''),
+       IF(outcome.ket_qua='CHAP_NHAN','Tuân thủ nội quy, giờ làm việc và quy định an toàn.',''),
+       IF(outcome.ket_qua='TU_CHOI','Đơn vị cần Khoa điều phối lại vị trí trước khi tiếp nhận.',''),
+       TIMESTAMPADD(HOUR,IF(outcome.ket_qua='CHAP_NHAN',1,0),CURRENT_TIMESTAMP)
+FROM ho_so_thuc_tap h
+JOIN tai_khoan unit_account ON unit_account.ten_dang_nhap=CONCAT('demo_donvi',LPAD(h.id_ho_so,2,'0'))
+JOIN tai_khoan manager_account ON manager_account.ten_dang_nhap=CONCAT('demo_quanlytt',LPAD(h.id_ho_so,2,'0'))
+JOIN tai_khoan instructor_account ON instructor_account.ten_dang_nhap=CONCAT('demo_huongdan',LPAD(h.id_ho_so,2,'0'))
+CROSS JOIN (SELECT 'TU_CHOI' AS ket_qua UNION ALL SELECT 'CHAP_NHAN') outcome
+WHERE h.id_ho_so BETWEEN 5 AND 9;
+
+INSERT INTO nguoi_phu_trach_ho_so(id_ho_so,id_tai_khoan,vai_tro_thuc_tap,ngay_bat_dau,ngay_ket_thuc,trang_thai)
+SELECT h.id_ho_so,t.id_tai_khoan,'NGUOI_QUAN_LY_THUC_TAP',h.ngay_bat_dau_thuc_te,h.ngay_ket_thuc_thuc_te,'HIEU_LUC'
+FROM ho_so_thuc_tap h JOIN tai_khoan t ON t.ten_dang_nhap=CONCAT('demo_quanlytt',LPAD(h.id_ho_so,2,'0'))
+WHERE h.id_ho_so BETWEEN 5 AND 9
+UNION ALL
+SELECT h.id_ho_so,t.id_tai_khoan,'NGUOI_HUONG_DAN',h.ngay_bat_dau_thuc_te,h.ngay_ket_thuc_thuc_te,'HIEU_LUC'
+FROM ho_so_thuc_tap h JOIN tai_khoan t ON t.ten_dang_nhap=CONCAT('demo_huongdan',LPAD(h.id_ho_so,2,'0'))
+WHERE h.id_ho_so BETWEEN 5 AND 9;
+
 INSERT INTO van_ban_va_phien_ban(id_dot, id_ho_so, ma_van_ban, so_phien_ban, loai_van_ban, duong_dan_tep,
     ma_bam_tep, trang_thai, id_nguoi_dong_dau, ngay_dong_dau, ngay_gui, ngay_nhan_lai, noi_nhan)
 SELECT n, n, CONCAT('VB-MAU-', LPAD(n, 3, '0')), 1, 'DE_CUONG', CONCAT('/tai-lieu/mau-', n, '.pdf'),
@@ -545,6 +667,34 @@ FROM so_mau;
 
 DROP TEMPORARY TABLE so_mau;
 COMMIT;
+
+-- Ảnh trang chủ do quản trị viên quản lý (tối đa 5 ảnh được kiểm tra ở API).
+CREATE TABLE IF NOT EXISTS `anh_trang_chu` (
+  `id_anh` BIGINT NOT NULL AUTO_INCREMENT,
+  `thu_tu` TINYINT NOT NULL,
+  `du_lieu` LONGTEXT NOT NULL,
+  `cap_nhat_luc` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_anh`),
+  UNIQUE KEY `uq_anh_trang_chu_thu_tu` (`thu_tu`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Thông báo/công văn hiển thị cho sinh viên sau khi được đăng.
+CREATE TABLE IF NOT EXISTS `thong_bao_he_thong` (
+  `id_thong_bao` BIGINT NOT NULL AUTO_INCREMENT,
+  `tieu_de` VARCHAR(250) NOT NULL,
+  `phan_loai` VARCHAR(50) NOT NULL,
+  `noi_dung` TEXT NOT NULL,
+  `ten_tep` VARCHAR(255) NULL,
+  `du_lieu_tep` LONGTEXT NULL,
+  `id_nguoi_dang` BIGINT NOT NULL,
+  `ten_nguoi_dang` VARCHAR(150) NOT NULL,
+  `da_dang` TINYINT(1) NOT NULL DEFAULT 1,
+  `tao_luc` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_thong_bao`),
+  KEY `ix_thong_bao_he_thong_dang` (`da_dang`, `tao_luc`),
+  CONSTRAINT `fk_thong_bao_he_thong_tai_khoan` FOREIGN KEY (`id_nguoi_dang`)
+    REFERENCES `tai_khoan` (`id_tai_khoan`) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Bảng kết quả giúp xác nhận dữ liệu mẫu đã được nạp.
 SELECT 'don_vi_nha_truong' AS ten_bang, COUNT(*) AS so_dong FROM don_vi_nha_truong
