@@ -12,6 +12,22 @@ import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.InternshipRemote.*;
 
 public final class MysqlStore implements WorkflowStore {
+    private final WorkflowPipeline pipeline;
+    @Override public void applyChange(Connection c,long id,DossierChange change)throws SQLException,BusinessException {
+        if(c==null)throw new SQLException("Thay đổi hồ sơ phải nằm trong giao dịch bàn giao.");
+        if(change.advisorId()!=null){try(var p=statement(c,"UPDATE ho_so_thuc_tap SET id_gvhd=? WHERE id_ho_so=?",change.advisorId(),id)){p.executeUpdate();}try(var p=statement(c,"UPDATE nguoi_phu_trach_ho_so SET trang_thai='KET_THUC',ngay_ket_thuc=CURRENT_DATE WHERE id_ho_so=? AND vai_tro_thuc_tap='GIANG_VIEN_HUONG_DAN'",id)){p.executeUpdate();}try(var p=statement(c,"INSERT INTO nguoi_phu_trach_ho_so(id_ho_so,id_tai_khoan,vai_tro_thuc_tap,ngay_bat_dau,trang_thai) VALUES(?,?,'GIANG_VIEN_HUONG_DAN',CURRENT_DATE,'HIEU_LUC')",id,change.advisorId())){p.executeUpdate();}}
+        if(change.resetUnit())try(var p=statement(c,"UPDATE nguoi_phu_trach_ho_so SET trang_thai='KET_THUC',ngay_ket_thuc=CURRENT_DATE WHERE id_ho_so=? AND vai_tro_thuc_tap IN ('NGUOI_QUAN_LY_THUC_TAP','NGUOI_HUONG_DAN') AND trang_thai='HIEU_LUC'",id)){p.executeUpdate();}
+        if(change.resetUnit()||change.organisationId()!=null)try(var p=statement(c,"UPDATE ho_so_thuc_tap SET id_don_vi_tt=? WHERE id_ho_so=?",change.organisationId(),id)){p.executeUpdate();}
+        if(change.status()!=null)try(var p=statement(c,"UPDATE ho_so_thuc_tap SET trang_thai=? WHERE id_ho_so=?",change.status(),id)){p.executeUpdate();}
+        if(change.endDate()!=null)try(var p=statement(c,"UPDATE ho_so_thuc_tap SET ngay_ket_thuc_thuc_te=? WHERE id_ho_so=?",change.endDate(),id)){p.executeUpdate();}
+        for(var assignment:List.of(new Object[]{change.managerId(),"NGUOI_QUAN_LY_THUC_TAP"},new Object[]{change.instructorId(),"NGUOI_HUONG_DAN"})){if(assignment[0]==null)continue;
+            try(var p=statement(c,"UPDATE nguoi_phu_trach_ho_so SET trang_thai='KET_THUC',ngay_ket_thuc=CURRENT_DATE WHERE id_ho_so=? AND vai_tro_thuc_tap=? AND trang_thai='HIEU_LUC'",id,assignment[1])){p.executeUpdate();}
+            try(var p=statement(c,"INSERT INTO nguoi_phu_trach_ho_so(id_ho_so,id_tai_khoan,vai_tro_thuc_tap,ngay_bat_dau,trang_thai) VALUES(?,?,?,CURRENT_DATE,'HIEU_LUC')",id,assignment[0],assignment[1])){p.executeUpdate();}
+        }
+    }
+    @Override public WorkflowPipeline pipeline(){return pipeline;}
+    private final DocumentRepository documents;
+    @Override public DocumentRepository documents(){return documents;}
     private final String url;
     private final String user;
     private final String password;
@@ -44,6 +60,8 @@ public final class MysqlStore implements WorkflowStore {
         this.url = url;
         this.user = user;
         this.password = password;
+        pipeline=new WorkflowPipeline(url,user,password);
+        documents=new DocumentRepository(new com.fasterxml.jackson.databind.ObjectMapper(),url,user,password).bind(this);
     }
 
     public void checkConnection() throws SQLException {
@@ -181,14 +199,14 @@ public final class MysqlStore implements WorkflowStore {
             FROM ke_hoach_va_dot_thuc_tap d
             WHERE EXISTS (SELECT 1 FROM vai_tro_theo_pham_vi v
                           WHERE v.id_tai_khoan=? AND v.ma_vai_tro IN
-                            ('NHAN_VIEN_DAO_TAO','PHO_PHONG_DAO_TAO','GIAO_VU','QUAN_TRI')
+                            ('NHAN_VIEN_DAO_TAO','PHO_PHONG_DAO_TAO','NHAN_VIEN_CTSV','PHO_PHONG_CTSV','BAN_GIAM_HIEU','QUAN_TRI')
                             AND v.hieu_luc_tu<=CURRENT_DATE AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den>=CURRENT_DATE))
                OR EXISTS (SELECT 1 FROM vai_tro_theo_pham_vi v
-                          WHERE v.id_tai_khoan=? AND v.ma_vai_tro='TRUONG_KHOA' AND v.id_don_vi=d.id_khoa
+                          WHERE v.id_tai_khoan=? AND v.ma_vai_tro IN ('GIAO_VU','PHO_KHOA','TRUONG_KHOA') AND v.id_don_vi=d.id_khoa
                             AND v.hieu_luc_tu<=CURRENT_DATE AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den>=CURRENT_DATE))
-               OR (d.trang_thai='MO_DANG_KY' AND CURRENT_TIMESTAMP BETWEEN d.mo_dang_ky AND d.dong_dang_ky)
+               OR EXISTS(SELECT 1 FROM sinh_vien sv WHERE sv.id_tai_khoan=? AND sv.id_khoa=d.id_khoa)
             ORDER BY id_dot DESC LIMIT 500
-            """, MysqlStore::planRound, accountId, accountId);
+            """, MysqlStore::planRound, accountId, accountId, accountId);
     }
 
     @Override public List<PublishedGrade> listPublishedGrades(long studentAccountId) throws SQLException {
@@ -216,9 +234,12 @@ public final class MysqlStore implements WorkflowStore {
 
     @Override public PlanRound createPlanRound(long actorAccountId, RoundDraft draft)
             throws SQLException, BusinessException {
+        var admitted=WorkflowFlow.qualified(this,draft.departmentId());
+        if(admitted.isEmpty())throw new BusinessException("Khoa chỉ được mở đợt sau khi nhận danh sách đủ điều kiện sơ bộ từ Nhà trường.");
+        var actor=activeActor(actorAccountId);WorkflowFlow.role(actor,"GIAO_VU","QUAN_TRI");requireFacultyScope(actorAccountId,draft.departmentId());
         final long[] id = new long[1];
         transaction(c -> {
-            requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            requireDepartmentRole(c, actorAccountId,draft.departmentId(), "GIAO_VU","QUAN_TRI");
             try (var p = statement(c, """
                     SELECT 1 FROM don_vi_nha_truong
                     WHERE id_don_vi=? AND loai_don_vi='KHOA' AND trang_thai='HOAT_DONG' FOR UPDATE
@@ -243,7 +264,11 @@ public final class MysqlStore implements WorkflowStore {
                     id[0] = keys.getLong(1);
                 }
             }
+            for(var student:admitted) {
+                try(var p=statement(c,"INSERT INTO xet_dieu_kien(id_dot,id_sinh_vien,ket_luan,ly_do,thoi_gian_xet) VALUES(?,?,'DAT',?,CURRENT_TIMESTAMP)",id[0],student.studentId(),"Nhà trường đã bàn giao danh sách xét sơ bộ đạt.")){p.executeUpdate();}
+            }
         });
+        pipeline.change(WorkflowPipeline.round(id[0]),(c,old)->WorkflowFlow.move(this,old,actorAccountId,"TAO_KE_HOACH","PHO_KHOA",draft.departmentId(),null,draft.proposal(),"round:"+id[0],Map.of("stage","NHAP","admittedIds",admitted.stream().map(x->""+x.studentId()).collect(java.util.stream.Collectors.joining(",")))));
         return findPlanRound(id[0]);
     }
 
@@ -262,6 +287,8 @@ public final class MysqlStore implements WorkflowStore {
                 departmentId = r.getLong(1); current = r.getString(2);
                 opensAt = r.getTimestamp(3).toLocalDateTime(); closesAt = r.getTimestamp(4).toLocalDateTime();
             }
+            requireFacultyScope(actorAccountId,departmentId);
+            WorkflowExtensions.roundGuard(this,c,roundId,status);
             switch (status) {
                 case "CHO_PHE_DUYET" -> {
                     requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
@@ -294,6 +321,7 @@ public final class MysqlStore implements WorkflowStore {
                 }
                 default -> throw new BusinessException("Trạng thái đợt không hợp lệ.");
             }
+            WorkflowExtensions.roundAudit(this,c,roundId,actorAccountId,departmentId,status);
             try (var p = statement(c, "UPDATE ke_hoach_va_dot_thuc_tap SET trang_thai=? WHERE id_dot=?", status, roundId)) {
                 p.executeUpdate();
             }
@@ -616,58 +644,35 @@ public final class MysqlStore implements WorkflowStore {
     }
 
     @Override public Dossier[] dossiers(long accountId) throws SQLException {
-        return query("""
-            SELECT h.id_ho_so,t.ho_ten,d.ten_dot,COALESCE(dv.ten_don_vi,'Chưa có đơn vị'),
-                   h.vi_tri_cong_viec,LEFT(h.mo_ta_cong_viec,4000),h.trang_thai
-            """ + DOSSIER + " WHERE s.id_tai_khoan=? OR " + HEAD_SCOPE + " OR EXISTS (" + """
-                    SELECT 1 FROM nguoi_phu_trach_ho_so p
-                    WHERE p.id_ho_so=h.id_ho_so AND p.id_tai_khoan=?
-                      AND p.trang_thai='HIEU_LUC' AND p.ngay_bat_dau<=CURRENT_DATE
-                      AND (p.ngay_ket_thuc IS NULL OR p.ngay_ket_thuc>=CURRENT_DATE)
-                    ) OR EXISTS (
-                    SELECT 1 FROM vai_tro_theo_pham_vi v
-                    WHERE v.id_tai_khoan=?
-                    AND v.ma_vai_tro IN ('NHAN_VIEN_DAO_TAO','PHO_PHONG_DAO_TAO','GIAO_VU',
-                                         'NHAN_VIEN_CTSV','PHO_PHONG_CTSV','HANH_CHINH','QUAN_TRI')
-                    """ + ACTIVE + ") ORDER BY h.id_ho_so DESC LIMIT 500",
-            r -> new Dossier(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
-                    r.getString(5), r.getString(6), r.getString(7)),
-            accountId, accountId, accountId, accountId).toArray(Dossier[]::new);
+        return listWorkflowDossiers(accountId).stream().map(d->new Dossier(d.id(),d.studentName(),d.roundName(),d.organisationName(),d.position(),d.description(),d.status())).toArray(Dossier[]::new);
     }
 
     @Override public List<DossierItem> listWorkflowDossiers(long accountId) throws SQLException {
-        return query("""
+        var rows=query("""
             SELECT h.id_ho_so,d.id_dot,s.id_sinh_vien,s.id_tai_khoan,t.ho_ten,s.ma_sinh_vien,d.ten_dot,
-                   h.id_don_vi_tt,COALESCE(dv.ten_don_vi,'Chưa có đơn vị'),h.vi_tri_cong_viec,
-                   h.mo_ta_cong_viec,
-                   CASE WHEN h.trang_thai='CHO_DUYET' AND EXISTS (
-                     SELECT 1 FROM xet_duyet_ho_so_thuc_tap vf
-                     WHERE vf.id_ho_so=h.id_ho_so AND vf.ma_don_vi_xac_minh IN ('DAO_TAO','CTSV')
-                       AND vf.ket_qua='CAN_BO_SUNG'
-                       AND vf.id_xac_minh>(SELECT COALESCE(MAX(sm.id_xac_minh),0) FROM xet_duyet_ho_so_thuc_tap sm
-                                           WHERE sm.id_ho_so=h.id_ho_so AND sm.ma_don_vi_xac_minh='SINH_VIEN')
-                       AND vf.id_xac_minh=(SELECT MAX(vl.id_xac_minh) FROM xet_duyet_ho_so_thuc_tap vl
-                                           WHERE vl.id_ho_so=h.id_ho_so AND vl.ma_don_vi_xac_minh=vf.ma_don_vi_xac_minh
-                                             AND vl.id_xac_minh>(SELECT COALESCE(MAX(sm2.id_xac_minh),0) FROM xet_duyet_ho_so_thuc_tap sm2
-                                                                 WHERE sm2.id_ho_so=h.id_ho_so AND sm2.ma_don_vi_xac_minh='SINH_VIEN'))
-                   ) THEN 'CHO_BO_SUNG' ELSE h.trang_thai END AS trang_thai,
+                   h.id_don_vi_tt,COALESCE(dv.ten_don_vi,'Chưa có đơn vị'),h.vi_tri_cong_viec,h.mo_ta_cong_viec,h.trang_thai,
                    h.id_gvhd,COALESCE(gv.ho_ten,''),h.ngay_nop
-            """ + DOSSIER + " LEFT JOIN tai_khoan gv ON gv.id_tai_khoan=h.id_gvhd " +
-                " WHERE s.id_tai_khoan=? OR " + HEAD_SCOPE + " OR " + DEPUTY_SCOPE + " OR EXISTS (" + """
-                    SELECT 1 FROM nguoi_phu_trach_ho_so p WHERE p.id_ho_so=h.id_ho_so
-                    AND p.id_tai_khoan=? AND p.trang_thai='HIEU_LUC'
-                    AND p.ngay_bat_dau<=CURRENT_DATE AND (p.ngay_ket_thuc IS NULL OR p.ngay_ket_thuc>=CURRENT_DATE)
-                ) OR EXISTS (SELECT 1 FROM vai_tro_theo_pham_vi v WHERE v.id_tai_khoan=?
-                    AND v.id_don_vi_tt=h.id_don_vi_tt
-                    AND v.ma_vai_tro IN ('DON_VI_THUC_TAP','NGUOI_TIEP_NHAN','NGUOI_QUAN_LY_THUC_TAP','NGUOI_HUONG_DAN')
-                """ + ACTIVE + " OR EXISTS (SELECT 1 FROM vai_tro_theo_pham_vi v WHERE v.id_tai_khoan=? " +
-                "AND v.ma_vai_tro IN ('NHAN_VIEN_DAO_TAO','PHO_PHONG_DAO_TAO','GIAO_VU'," +
-                "'NHAN_VIEN_CTSV','PHO_PHONG_CTSV','HANH_CHINH','QUAN_TRI')" + ACTIVE +
-                " ORDER BY h.id_ho_so DESC LIMIT 1000",
-            r -> new DossierItem(r.getLong(1), r.getLong(2), r.getLong(3), r.getLong(4), r.getString(5),
-                    r.getString(6), r.getString(7), nullableLong(r, 8), r.getString(9), r.getString(10),
-                    r.getString(11), r.getString(12), nullableLong(r, 13), r.getString(14),
-                    r.getTimestamp(15).toLocalDateTime()), accountId, accountId, accountId, accountId, accountId, accountId);
+            """ + DOSSIER + " LEFT JOIN tai_khoan gv ON gv.id_tai_khoan=h.id_gvhd WHERE s.id_tai_khoan=? OR EXISTS (" + """
+                SELECT 1 FROM vai_tro_theo_pham_vi v WHERE v.id_tai_khoan=? AND v.id_don_vi=d.id_khoa
+                AND v.ma_vai_tro IN ('GIAO_VU','PHO_KHOA','TRUONG_KHOA')
+            """ + ACTIVE + ") OR EXISTS (" + """
+                SELECT 1 FROM nguoi_phu_trach_ho_so p WHERE p.id_ho_so=h.id_ho_so AND p.id_tai_khoan=?
+                AND p.trang_thai='HIEU_LUC' AND p.ngay_bat_dau<=CURRENT_DATE AND (p.ngay_ket_thuc IS NULL OR p.ngay_ket_thuc>=CURRENT_DATE)
+            ) OR EXISTS (
+                SELECT 1 FROM vai_tro_theo_pham_vi v WHERE v.id_tai_khoan=? AND v.id_don_vi_tt=h.id_don_vi_tt
+                AND v.ma_vai_tro IN ('DON_VI_THUC_TAP','NGUOI_TIEP_NHAN')
+            """ + ACTIVE + ") OR EXISTS (" + """
+                SELECT 1 FROM vai_tro_theo_pham_vi v WHERE v.id_tai_khoan=?
+                AND v.ma_vai_tro IN ('NHAN_VIEN_DAO_TAO','PHO_PHONG_DAO_TAO','NHAN_VIEN_CTSV','PHO_PHONG_CTSV','HANH_CHINH','BAN_GIAM_HIEU','QUAN_TRI')
+            """ + ACTIVE + ") ORDER BY h.id_ho_so DESC",
+            r->new DossierItem(r.getLong(1),r.getLong(2),r.getLong(3),r.getLong(4),r.getString(5),r.getString(6),r.getString(7),nullableLong(r,8),r.getString(9),r.getString(10),r.getString(11),r.getString(12),nullableLong(r,13),r.getString(14),r.getTimestamp(15).toLocalDateTime()),accountId,accountId,accountId,accountId,accountId);
+        var result=new ArrayList<DossierItem>();
+        for(var d:rows) {
+            String phase=pipeline.read(WorkflowPipeline.dossier(d.id())).get("stage");
+            String status=java.util.Set.of("CHO_BO_SUNG","KHONG_DU_DIEU_KIEN","CHO_XU_LY_NGOAI_LE").contains(phase)?phase:d.status();
+            result.add(new DossierItem(d.id(),d.roundId(),d.studentId(),d.studentAccountId(),d.studentName(),d.studentCode(),d.roundName(),d.organisationId(),d.organisationName(),d.position(),d.description(),status,d.advisorAccountId(),d.advisorName(),d.submittedAt()));
+        }
+        return List.copyOf(result);
     }
 
     @Override public Optional<PublicDossierStatus> findPublicDossierByStudentCode(String studentCode) throws SQLException {
@@ -726,6 +731,8 @@ public final class MysqlStore implements WorkflowStore {
                     INSERT INTO nguoi_phu_trach_ho_so(id_ho_so,id_tai_khoan,vai_tro_thuc_tap,ngay_bat_dau,trang_thai)
                     VALUES (?,?,'GIANG_VIEN_HUONG_DAN',CURRENT_DATE,'HIEU_LUC')
                     """, dossierId, advisorAccountId)) { p.executeUpdate(); }
+            long faculty=scalarLong(c,"SELECT d.id_khoa "+DOSSIER+" WHERE h.id_ho_so=?",dossierId);
+            pipeline.save(c,WorkflowPipeline.dossier(dossierId),WorkflowFlow.reassign(this,pipeline.read(c,WorkflowPipeline.dossier(dossierId)),actorAccountId,faculty,advisorAccountId));
             history(c, dossierId, roundId, actorAccountId, "PHAN_CONG_GVHD", "", "DA_PHAN_CONG", "");
         });
     }
@@ -758,7 +765,7 @@ public final class MysqlStore implements WorkflowStore {
 
     @Override public void receiveDossier(long actorAccountId, long dossierId) throws SQLException, BusinessException {
         transaction(c -> {
-            requireRole(c, actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            requireRole(c, actorAccountId, "GIAO_VU");
             long roundId;
             try (var p = statement(c, "SELECT d.id_dot,h.trang_thai,d.id_khoa " + DOSSIER
                     + " WHERE h.id_ho_so=? FOR UPDATE", dossierId); var r = p.executeQuery()) {
@@ -771,6 +778,13 @@ public final class MysqlStore implements WorkflowStore {
                 p.executeUpdate();
             }
             history(c, dossierId, roundId, actorAccountId, "TIEP_NHAN_HO_SO", "CHO_TIEP_NHAN", "DA_TIEP_NHAN", "");
+            long faculty=scalarLong(c,"SELECT d.id_khoa "+DOSSIER+" WHERE h.id_ho_so=?",dossierId);requireFacultyScope(actorAccountId,faculty);
+            var state=pipeline.read(c,WorkflowPipeline.dossier(dossierId));WorkflowPipeline.stage(state,"DA_PHAT_HANH");
+            long unit=scalarLong(c,"SELECT id_don_vi_tt FROM ho_so_thuc_tap WHERE id_ho_so=?",dossierId);
+            var people=new ArrayList<WorkflowPipeline.Recipient>();
+            for(var a:listManagedAccounts())if(a.role().equals("DON_VI_THUC_TAP")&&a.status().equals("HOAT_DONG")&&java.util.Objects.equals(a.internshipUnitId(),unit))people.add(new WorkflowPipeline.Recipient(a.id(),a.fullName(),a.role(),a.facultyId(),a.internshipUnitId()));
+            if(people.isEmpty())throw new BusinessException("Chưa có tài khoản đại diện đơn vị nhận hồ sơ.");
+            pipeline.save(c,WorkflowPipeline.dossier(dossierId),state.transfer(activeActor(actorAccountId),"CHUYEN_DON_VI",people,"Giáo vụ bàn giao giấy giới thiệu đã phát hành.","",Map.of("stage","CHO_DON_VI_TIEP_NHAN")));
         });
     }
 
@@ -843,11 +857,17 @@ public final class MysqlStore implements WorkflowStore {
                         dossierId, decision.instructorAccountId(), decision.startDate())) { p.executeUpdate(); }
                 history(c, dossierId, roundId, actorAccountId, "DON_VI_CHAP_NHAN", "DA_TIEP_NHAN", "DANG_THUC_TAP",
                         "Địa điểm: " + decision.location() + "; Quy định: " + decision.rules());
+                var manager=activeActor(decision.managerAccountId());var instructor=activeActor(decision.instructorAccountId());
+                var people=List.of(new WorkflowPipeline.Recipient(manager.id(),manager.fullName(),manager.role(),manager.facultyId(),manager.internshipUnitId()),new WorkflowPipeline.Recipient(instructor.id(),instructor.fullName(),instructor.role(),instructor.facultyId(),instructor.internshipUnitId()));
+                var state=pipeline.read(c,WorkflowPipeline.dossier(dossierId));
+                pipeline.save(c,WorkflowPipeline.dossier(dossierId),state.transfer(activeActor(actorAccountId),"DON_VI_CHAP_NHAN",people,decision.reason(),decision.location(),Map.of("stage","DANG_THUC_TAP","hostManager",""+manager.id(),"hostInstructor",""+instructor.id(),"hostStart",decision.startDate().toString(),"hostEnd",decision.endDate().toString())));
             } else {
                 try (var p = statement(c, "UPDATE ho_so_thuc_tap SET id_don_vi_tt=NULL,trang_thai='CHO_GOI_DON_VI' WHERE id_ho_so=?", dossierId)) {
                     p.executeUpdate();
                 }
                 history(c, dossierId, roundId, actorAccountId, "DON_VI_TU_CHOI", "DA_TIEP_NHAN", "CHO_GOI_DON_VI", decision.reason());
+                long faculty=scalarLong(c,"SELECT d.id_khoa "+DOSSIER+" WHERE h.id_ho_so=?",dossierId);
+                pipeline.save(c,WorkflowPipeline.dossier(dossierId),WorkflowFlow.move(this,pipeline.read(c,WorkflowPipeline.dossier(dossierId)),actorAccountId,"DON_VI_TU_CHOI","TRUONG_KHOA",faculty,null,decision.reason(),"",Map.of("stage","GIAO_VU_VONG_1","DAO_TAO","","CTSV","","unitChecklist","false","specialistReviewed","false")));
             }
         });
     }
@@ -899,7 +919,7 @@ public final class MysqlStore implements WorkflowStore {
         transaction(c -> {
             String role = "CTSV".equals(domain) ? "NHAN_VIEN_CTSV" : "NHAN_VIEN_DAO_TAO";
             String deputyRole = "CTSV".equals(domain) ? "PHO_PHONG_CTSV" : "PHO_PHONG_DAO_TAO";
-            if ("DAO_TAO".equals(domain)) requireRole(c, actorAccountId, role, deputyRole, "GIAO_VU");
+            if ("DAO_TAO".equals(domain)) requireRole(c, actorAccountId, role, deputyRole);
             else if ("CTSV".equals(domain)) requireRole(c, actorAccountId, role, deputyRole);
             else throw new BusinessException("Đơn vị xác minh không hợp lệ.");
             try (var p = statement(c, "SELECT trang_thai FROM ho_so_thuc_tap WHERE id_ho_so=? FOR UPDATE", dossierId);
@@ -907,16 +927,21 @@ public final class MysqlStore implements WorkflowStore {
                 if (!r.next()) throw new BusinessException("Không tìm thấy hồ sơ.");
                 if (!"CHO_DUYET".equals(r.getString(1))) throw new BusinessException("Chỉ xác minh hồ sơ đang trong vòng tiếp nhận và kiểm tra.");
             }
+            long faculty=scalarLong(c,"SELECT d.id_khoa "+DOSSIER+" WHERE h.id_ho_so=?",dossierId);
+            long owner=scalarLong(c,"SELECT s.id_tai_khoan "+DOSSIER+" WHERE h.id_ho_so=?",dossierId);
+            WorkflowEvidence.require(this,c,WorkflowPipeline.dossier(dossierId),verification.evidence());
+            var next=WorkflowFlow.verified(this,pipeline.read(c,WorkflowPipeline.dossier(dossierId)),actorAccountId,faculty,owner,domain,verification);
             try (var p = statement(c, """
                     INSERT INTO xet_duyet_ho_so_thuc_tap
                       (id_ho_so,ma_don_vi_xac_minh,ket_qua,nhan_xet,minh_chung,id_nguoi_xac_nhan,thoi_gian)
                     VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)
-                    """, dossierId, domain, verification.passed() ? "DAT" : "CAN_BO_SUNG",
+                    """, dossierId, domain, next.get(domain),
                     verification.reason(), verification.evidence(), actorAccountId)) { p.executeUpdate(); }
             long roundId = scalarLong(c, "SELECT x.id_dot FROM ho_so_thuc_tap h JOIN xet_dieu_kien x ON x.id_xet=h.id_xet WHERE h.id_ho_so=?", dossierId);
             history(c, dossierId, roundId, actorAccountId, "XAC_MINH_" + domain,
                     verification.passed() ? "CHO_DUYET" : "CAN_BO_SUNG", verification.passed() ? "DAT" : "CAN_BO_SUNG",
                     verification.reason() + (verification.evidence().isBlank() ? "" : " | Minh chứng: " + verification.evidence()));
+            pipeline.save(c,WorkflowPipeline.dossier(dossierId),next);
         });
     }
 
@@ -934,9 +959,8 @@ public final class MysqlStore implements WorkflowStore {
                 roundId = r.getLong(1);
                 if (!"CHO_DUYET".equals(r.getString(2))) throw new BusinessException("Hồ sơ không ở bước chờ bổ sung.");
             }
-            long submission = latestSubmissionMarker(c, dossierId);
-            if (!hasCurrentSupplementRequest(c, dossierId, submission))
-                throw new BusinessException("Chưa có yêu cầu bổ sung còn hiệu lực từ Phòng Đào tạo hoặc CTSV.");
+            var process=pipeline.read(c,WorkflowPipeline.dossier(dossierId));WorkflowPipeline.stage(process,"CHO_BO_SUNG");
+            if(!process.get("deadline").isBlank()&&java.time.LocalDate.parse(process.get("deadline")).isBefore(java.time.LocalDate.now()))throw new BusinessException("Đã hết hạn bổ sung; cần Giáo vụ gia hạn.");
             try (var p = statement(c, "UPDATE ho_so_thuc_tap SET vi_tri_cong_viec=?,mo_ta_cong_viec=? WHERE id_ho_so=?",
                     position, description, dossierId)) { p.executeUpdate(); }
             try (var p = statement(c, """
@@ -945,6 +969,8 @@ public final class MysqlStore implements WorkflowStore {
                     VALUES (?,'SINH_VIEN','NOP_LAI','',?,?,CURRENT_TIMESTAMP)
                     """, dossierId, evidence, actorAccountId)) { p.executeUpdate(); }
             history(c, dossierId, roundId, actorAccountId, "BO_SUNG_HO_SO", "CAN_BO_SUNG", "CHO_DUYET", evidence);
+            long faculty=scalarLong(c,"SELECT d.id_khoa "+DOSSIER+" WHERE h.id_ho_so=?",dossierId);
+            pipeline.save(c,WorkflowPipeline.dossier(dossierId),WorkflowFlow.move(this,process,actorAccountId,"BO_SUNG_HO_SO","GIAO_VU",faculty,null,"Sinh viên nộp lại hồ sơ.",evidence,Map.of("stage","GIAO_VU_VONG_1","DAO_TAO","","CTSV","","unitChecklist","false","specialistReviewed","false")));
         });
     }
 
@@ -996,7 +1022,7 @@ public final class MysqlStore implements WorkflowStore {
     private static void requireDossierManager(Connection c, long accountId, long dossierId)
             throws SQLException, BusinessException {
         try {
-            requireRole(c, accountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            requireRole(c, accountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
             return;
         } catch (BusinessException ignored) {
             // A faculty head may manage dossiers only inside their active department scope.
@@ -1006,7 +1032,7 @@ public final class MysqlStore implements WorkflowStore {
                 JOIN ke_hoach_va_dot_thuc_tap d ON d.id_dot=x.id_dot WHERE h.id_ho_so=? FOR UPDATE
                 """, dossierId); var r = p.executeQuery()) {
             if (!r.next()) throw new BusinessException("Không tìm thấy hồ sơ.");
-            requireDepartmentRole(c, accountId, r.getLong(1), "TRUONG_KHOA");
+            requireDepartmentRole(c, accountId, r.getLong(1), "TRUONG_KHOA", "GIAO_VU");
         }
     }
 
@@ -1048,6 +1074,8 @@ public final class MysqlStore implements WorkflowStore {
                 if (!r.next()) throw new BusinessException("Đợt đóng hoặc sinh viên chưa đủ điều kiện.");
                 reviewId = r.getLong(1);
             }
+            long student=scalarLong(c,"SELECT id_sinh_vien FROM sinh_vien WHERE id_tai_khoan=?",accountId);
+            WorkflowFlow.requireQualified(this,student);
             if (organisationId > 0) {
                 try (var p = statement(c, """
                     SELECT 1 FROM don_vi_thuc_tap WHERE id_don_vi_tt=? AND trang_thai='HOAT_DONG' FOR UPDATE
@@ -1081,6 +1109,8 @@ public final class MysqlStore implements WorkflowStore {
                       (id_ho_so,ma_don_vi_xac_minh,ket_qua,nhan_xet,minh_chung,id_nguoi_xac_nhan,thoi_gian)
                     VALUES (?,'SINH_VIEN','NOP_LAI','','Nộp hồ sơ lần đầu',?,CURRENT_TIMESTAMP)
                     """, id, accountId)) { p.executeUpdate(); }
+            long faculty=scalarLong(c,"SELECT id_khoa FROM ke_hoach_va_dot_thuc_tap WHERE id_dot=?",roundId);
+            pipeline.save(c,WorkflowPipeline.dossier(id),WorkflowFlow.submitted(this,accountId,faculty,description));
         });
     }
 
@@ -1109,6 +1139,7 @@ public final class MysqlStore implements WorkflowStore {
                 if (!r.next()) throw new BusinessException("Phó khoa chỉ được rà soát hồ sơ trong Khoa được phân công.");
             }
             history(c, dossierId, roundId, accountId, "RA_SOAT_DUYET_HO_SO", "CHO_DUYET", "CHO_DUYET", comment);
+            pipeline.save(c,WorkflowPipeline.dossier(dossierId),WorkflowFlow.specialist(this,pipeline.read(c,WorkflowPipeline.dossier(dossierId)),accountId,departmentId,comment));
         });
     }
 
@@ -1136,6 +1167,8 @@ public final class MysqlStore implements WorkflowStore {
                 p.executeUpdate();
             }
             history(c, dossierId, roundId, accountId, approve ? "PHE_DUYET" : "TU_CHOI", "CHO_DUYET", status, reason);
+            long owner=scalarLong(c,"SELECT s.id_tai_khoan "+DOSSIER+" WHERE h.id_ho_so=?",dossierId);
+            pipeline.save(c,WorkflowPipeline.dossier(dossierId),WorkflowFlow.decided(this,pipeline.read(c,WorkflowPipeline.dossier(dossierId)),accountId,departmentId,owner,approve,reason));
         });
     }
 

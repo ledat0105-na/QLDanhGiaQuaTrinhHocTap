@@ -16,16 +16,15 @@ public final class DocumentSocketSmoke {
     @FunctionalInterface interface Attempt { void run() throws Exception; }
     public static void main(String[] args) throws Exception {
         DemoStore store = new DemoStore();
-        store.submit(1, 1, 0, "Lập trình Java", "Hồ sơ kiểm thử VB");
-        store.assignOrganisation(12, 1, 1); store.assignAdvisor(12, 1, 11); store.decide(14, 1, true, "");
+        DemoWorkflowScenario.approve(store,1,11);
         ObjectMapper json = new ObjectMapper();
-        DocumentRepository repository = new DocumentRepository(json, null, null, null);
+        DocumentRepository repository = store.documents();
         try (DocumentSocketServer server = new DocumentSocketServer("127.0.0.1", 0, new InternshipController(store), new DocumentService(store, repository))) {
             DocumentSocketClient client = new DocumentSocketClient("127.0.0.1", server.port());
-            Session student = login(client, "demo01"), outsider = login(client, "demo03"), teacher = login(client, "demo_gv"), office = login(client, "demo_ctsv"), admin = login(client, "demo_admin");
+            Session student = login(client, "demo01"), outsider = login(client, "demo03"), teacher = login(client, "demo_gv"), office = login(client, "demo_ctsv"), admin = login(client, "demo_admin"), clerk=login(client,"demo_giaovu"), head=login(client,"demo_truongkhoa"), adminOffice=login(client,"demo_hanhchinh");
             fail(() -> client.login("demo01", "wrong".toCharArray()), "Sai mật khẩu vẫn đăng nhập được");
             fail(() -> client.versions("invalid-session", 1), "Token giả được chấp nhận");
-            check(client.templates(student.token()).size() == 2, "Thiếu mẫu văn bản");
+            check(client.templates(student.token()).size() == 3, "Thiếu mẫu văn bản");
             check(client.dossiers(student.token()).length == 1, "Thiếu hồ sơ của sinh viên");
             check(client.dossiers(outsider.token()).length == 0, "Lộ hồ sơ của người khác");
             fail(() -> client.versions(outsider.token(), 1), "Đọc trái phép lịch sử");
@@ -58,26 +57,27 @@ public final class DocumentSocketSmoke {
             fail(() -> unassigned.act(teacher, 1, "DE_CUONG", 1, "SIGN", ""), "GV không được phân công vẫn ký được");
             Draft letter = new Draft("GIAY_GIOI_THIEU", "Giấy giới thiệu", "", "Giới thiệu sinh viên thực tập tại công ty.", "", "Công ty ABC");
             fail(() -> client.create(student.token(), 1, letter), "Sinh viên tạo giấy giới thiệu");
-            fail(() -> client.create(office.token(), 1, new Draft(letter.type(), letter.title(), "", letter.content(), "", "")), "Nơi nhận rỗng được chấp nhận");
-            Version paper = client.create(office.token(), 1, letter);
+            fail(() -> client.create(clerk.token(), 1, new Draft(letter.type(), letter.title(), "", letter.content(), "", "")), "Nơi nhận rỗng được chấp nhận");
+            Version paper = client.create(clerk.token(), 1, letter);
             check(paper.revision() == 1, "Số phiên bản giấy giới thiệu bị lẫn đề cương");
-            fail(() -> client.act(office.token(), 1, letter.type(), 1, "STAMP", ""), "Đóng dấu khi chưa ký");
-            fail(() -> client.act(office.token(), 1, letter.type(), 1, "ISSUE", ""), "Phát hành khi chưa đóng dấu");
-            client.act(office.token(), 1, letter.type(), 1, "SUBMIT", "");
+            fail(() -> client.act(adminOffice.token(), 1, letter.type(), 1, "STAMP", ""), "Đóng dấu khi chưa ký");
+            fail(() -> client.act(adminOffice.token(), 1, letter.type(), 1, "ISSUE", ""), "Phát hành khi chưa đóng dấu");
+            client.act(clerk.token(), 1, letter.type(), 1, "SUBMIT", "");
             fail(() -> client.act(teacher.token(), 1, letter.type(), 1, "SIGN", ""), "GV ký giấy thay CTSV");
-            client.act(office.token(), 1, letter.type(), 1, "SIGN", "");
+            client.act(head.token(), 1, letter.type(), 1, "SIGN", "");
             fail(() -> client.act(student.token(), 1, letter.type(), 1, "STAMP", ""), "Sinh viên đóng dấu");
-            client.act(office.token(), 1, letter.type(), 1, "STAMP", "");
-            Version issued = client.act(office.token(), 1, letter.type(), 1, "ISSUE", "");
-            check(issued.issuedAt() != null && issued.stampedBy() == office.accountId(), "Thiếu ngày phát/người đóng dấu");
+            client.act(adminOffice.token(),1,letter.type(),1,"CHECK_ADMIN","THAM_QUYEN,THE_THUC,SO_VAN_BAN,PHU_LUC,DANH_SACH,HIEU_LUC");
+            client.act(adminOffice.token(), 1, letter.type(), 1, "STAMP", "");
+            Version issued = client.act(adminOffice.token(), 1, letter.type(), 1, "ISSUE", "");
+            check(issued.issuedAt() != null && issued.stampedBy() == adminOffice.accountId(), "Thiếu ngày phát/người đóng dấu");
             for (String date : List.of("invalid", LocalDate.now().minusDays(1).toString(), LocalDate.now().plusDays(1).toString()))
-                fail(() -> client.act(office.token(), 1, letter.type(), 1, "RECEIVE", date), "Chấp nhận ngày nhận sai: " + date);
+                fail(() -> client.act(adminOffice.token(), 1, letter.type(), 1, "RECEIVE", date), "Chấp nhận ngày nhận sai: " + date);
             check(client.versions(student.token(), 1).get(2).returnedAt() == null, "Thao tác thất bại vẫn sửa dữ liệu");
             // Dispatch tracking on an older issued revision remains possible after creating its successor.
-            client.create(office.token(), 1, letter);
-            Version received = client.act(office.token(), 1, letter.type(), 1, "RECEIVE", LocalDate.now().toString());
-            check(received.returnedAt() != null && received.recipient().equals("Công ty ABC") && received.history().size() == 6, "Thiếu lịch sử/ngày nhận/nơi nhận");
-            fail(() -> client.act(office.token(), 1, letter.type(), 1, "RECEIVE", LocalDate.now().toString()), "Ghi nhận ngày nhận trùng");
+            client.create(clerk.token(), 1, letter);
+            Version received = client.act(adminOffice.token(), 1, letter.type(), 1, "RECEIVE", LocalDate.now().toString());
+            check(received.returnedAt() != null && received.recipient().equals("Công ty ABC") && received.history().size() == 7, "Thiếu lịch sử/ngày nhận/nơi nhận");
+            fail(() -> client.act(adminOffice.token(), 1, letter.type(), 1, "RECEIVE", LocalDate.now().toString()), "Ghi nhận ngày nhận trùng");
             List<Version> all = client.versions(office.token(), 1);
             List<Version> decoded = json.readValue(json.writeValueAsString(all), new TypeReference<List<Version>>() {});
             check(decoded.equals(all), "JSON lưu MySQL mất nội dung/chữ ký/lịch sử");

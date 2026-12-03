@@ -9,7 +9,9 @@ public final class DocumentTypes {
     public record Template(String type, String name, String title, String objectives,
                            String content, String expectedResults) implements Serializable {}
     public record Draft(String type, String title, String objectives, String content,
-                        String expectedResults, String recipient) implements Serializable {}
+                        String expectedResults, String recipient,Integer copies,String appendices) implements Serializable {
+        public Draft(String type,String title,String objectives,String content,String expectedResults,String recipient){this(type,title,objectives,content,expectedResults,recipient,1,"");}
+    }
     public record Signature(long accountId, String name, String role, String signedAt,
                             String contentHash) implements Serializable {}
     public record Event(long accountId, String name, String action, String at) implements Serializable {}

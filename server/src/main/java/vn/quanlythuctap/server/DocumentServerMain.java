@@ -17,13 +17,7 @@ public final class DocumentServerMain {
         switch (mode) {
             case "demo" -> {
                 DemoStore demo = new DemoStore();
-                // Two approved dossiers let the VB-only client demonstrate all three features.
-                for (long student : new long[]{1, 3}) {
-                    demo.submit(student, 1, 0, "Thực tập phần mềm", "Hồ sơ mẫu cho phân hệ văn bản Socket");
-                    long dossier = demo.listWorkflowDossiers(student).get(0).id();
-                    demo.assignOrganisation(12, dossier, 1); demo.assignAdvisor(12, dossier, 11);
-                    demo.decide(14, dossier, true, "");
-                }
+                for(long student:new long[]{1,3})DemoWorkflowScenario.approve(demo,student,11);
                 store = demo;
             }
             case "mysql" -> {
@@ -33,7 +27,7 @@ public final class DocumentServerMain {
             }
             default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
         }
-        DocumentRepository repository = new DocumentRepository(new ObjectMapper(), url, user, password);
+        DocumentRepository repository = store.documents();
         DocumentSocketServer server = new DocumentSocketServer(host, port, new InternshipController(store), new DocumentService(store, repository));
         Runtime.getRuntime().addShutdownHook(new Thread(() -> { try { server.close(); } catch (java.io.IOException ignored) {} }));
         System.out.println("VB Java Socket sẵn sàng tại " + host + ":" + server.port() + " · mode=" + mode);

@@ -447,17 +447,14 @@ VALUES
 ('demo_phophongctsv', '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG', 'PHO_PHONG_CTSV', 'Phó phòng CTSV mẫu', 'demo-phophongctsv@example.invalid', 'HOAT_DONG');
 
 INSERT INTO tai_khoan(ten_dang_nhap, mat_khau_bam, ma_vai_tro, ho_ten, email, trang_thai)
-SELECT CONCAT('demo_donvi', LPAD(n,2,'0')), '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG',
-       'DON_VI_THUC_TAP', CONCAT('Đại diện đơn vị ',n), CONCAT('donvi',n,'@example.invalid'), 'HOAT_DONG' FROM so_mau
-UNION ALL
-SELECT CONCAT('demo_tiepnhan', LPAD(n,2,'0')), '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG',
-       'NGUOI_TIEP_NHAN', CONCAT('Người tiếp nhận ',n), CONCAT('tiepnhan',n,'@example.invalid'), 'HOAT_DONG' FROM so_mau
-UNION ALL
-SELECT CONCAT('demo_quanlytt', LPAD(n,2,'0')), '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG',
-       'NGUOI_QUAN_LY_THUC_TAP', CONCAT('Quản lý thực tập ',n), CONCAT('quanlytt',n,'@example.invalid'), 'HOAT_DONG' FROM so_mau
-UNION ALL
-SELECT CONCAT('demo_huongdan', LPAD(n,2,'0')), '$2a$12$yNCV3d10zEN1DT8tAcsHx.27DlnxeuGRf6.mSBTDii9LxjOH4JCEG',
-       'NGUOI_HUONG_DAN', CONCAT('Người hướng dẫn ',n), CONCAT('huongdan',n,'@example.invalid'), 'HOAT_DONG' FROM so_mau;
+SELECT CONCAT(r.prefix,LPAD(m.n,2,'0')), (SELECT mat_khau_bam FROM tai_khoan WHERE ten_dang_nhap='demo_pdt'),
+       r.role,CONCAT(r.label,' ',m.n),CONCAT(r.prefix,m.n,'@example.invalid'),'HOAT_DONG'
+FROM so_mau m CROSS JOIN (
+    SELECT 'demo_donvi' prefix,'DON_VI_THUC_TAP' role,'Đại diện đơn vị' label
+    UNION ALL SELECT 'demo_tiepnhan','NGUOI_TIEP_NHAN','Người tiếp nhận'
+    UNION ALL SELECT 'demo_quanlytt','NGUOI_QUAN_LY_THUC_TAP','Quản lý thực tập'
+    UNION ALL SELECT 'demo_huongdan','NGUOI_HUONG_DAN','Người hướng dẫn'
+) r;
 
 INSERT INTO vai_tro_theo_pham_vi(id_tai_khoan, id_don_vi, id_don_vi_tt, ma_vai_tro, hieu_luc_tu, hieu_luc_den)
 SELECT t.id_tai_khoan, 1, NULL, 'SINH_VIEN', '2025-01-01', NULL
@@ -481,7 +478,7 @@ WHERE t.ten_dang_nhap IN ('demo_gv','demo_pdt','demo_ctsv','demo_truongkhoa','de
 
 INSERT INTO vai_tro_theo_pham_vi(id_tai_khoan, id_don_vi, id_don_vi_tt, ma_vai_tro, hieu_luc_tu, hieu_luc_den)
 SELECT t.id_tai_khoan,
-       CASE t.ten_dang_nhap WHEN 'demo_phokhoa' THEN 1 WHEN 'demo_giaovu' THEN 2
+       CASE t.ten_dang_nhap WHEN 'demo_phokhoa' THEN 1 WHEN 'demo_giaovu' THEN 1
          WHEN 'demo_hanhchinh' THEN 4 WHEN 'demo_phophongpdt' THEN 2 ELSE 3 END,
        NULL,t.ma_vai_tro,'2025-01-01',NULL
 FROM tai_khoan t

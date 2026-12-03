@@ -58,6 +58,16 @@ public final class DocumentApiController {
         }
     }
 
+    @GetMapping("/ho-so/{dossierId}/{type}/{revision}/export")
+    public org.springframework.http.ResponseEntity<Version> export(
+            @RequestHeader(value="Authorization",required=false) String authorization,
+            @PathVariable long dossierId,@PathVariable String type,@PathVariable int revision)
+            throws RemoteException,SQLException {
+        var version=versions(authorization,dossierId).stream().filter(v->v.type().equals(type)&&v.revision()==revision)
+                .findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Không tìm thấy phiên bản văn bản."));
+        return org.springframework.http.ResponseEntity.ok().header("Content-Disposition","attachment; filename=document-"+dossierId+"-"+revision+".json").body(version);
+    }
+
     @PostMapping("/ho-so/{dossierId}")
     public Version create(@RequestHeader(value = "Authorization", required = false) String authorization,
                           @PathVariable long dossierId, @RequestBody Draft draft)

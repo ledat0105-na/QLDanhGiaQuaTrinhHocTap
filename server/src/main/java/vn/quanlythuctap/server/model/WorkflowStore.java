@@ -11,6 +11,26 @@ import vn.quanlythuctap.api.ConflictException;
 
 /** Persistence contract for round planning, eligibility review and intake workflow. */
 public interface WorkflowStore extends InternshipStore {
+    record DossierChange(String status,Long organisationId,Long managerId,Long instructorId,LocalDate endDate,boolean resetUnit,Long advisorId) {public DossierChange(String status,Long organisationId,Long managerId,Long instructorId,LocalDate endDate,boolean resetUnit){this(status,organisationId,managerId,instructorId,endDate,resetUnit,null);}}
+    void applyChange(java.sql.Connection connection,long dossierId,DossierChange change)throws SQLException,BusinessException;
+    WorkflowPipeline pipeline();
+    DocumentRepository documents();
+    default ManagedAccount activeActor(long id)throws SQLException,BusinessException {
+        var account=byId(id);
+        var actor=listManagedAccounts().stream().filter(a->a.id()==id&&a.status().equals("HOAT_DONG")).findFirst().orElseThrow(()->new BusinessException("Tài khoản không còn hoạt động."));
+        if(account==null||!account.role().equals(actor.role()))throw new BusinessException("Vai trò hoặc phạm vi của tài khoản không còn hiệu lực.");
+        return actor;
+    }
+    default void requireFacultyScope(long actorId,long faculty)throws SQLException,BusinessException {
+        var actor=activeActor(actorId);
+        if(java.util.Set.of("GIAO_VU","PHO_KHOA","TRUONG_KHOA").contains(actor.role())&&!java.util.Objects.equals(actor.facultyId(),faculty))throw new BusinessException("Ngoài phạm vi Khoa được phân công.");
+    }
+    default long scopedFaculty(long actorId,long requested)throws SQLException,BusinessException {
+        var actor=activeActor(actorId);
+        if(!java.util.Set.of("GIAO_VU","PHO_KHOA","TRUONG_KHOA").contains(actor.role()))return requested;
+        if(actor.facultyId()==null||requested>0&&requested!=actor.facultyId())throw new BusinessException("Ngoài phạm vi Khoa được phân công.");
+        return actor.facultyId();
+    }
     record PlanRound(long id, long departmentId, String name, String semester, String schoolYear,
                      LocalDate startDate, LocalDate endDate, LocalDateTime opensAt, LocalDateTime closesAt,
                      LocalDateTime reportAt, String proposal, String status) {}
@@ -49,7 +69,11 @@ public interface WorkflowStore extends InternshipStore {
     record UnitContactSummary(long accountId, String fullName, String role) {}
     record UnitDecisionDraft(boolean accepted, String reason, Long managerAccountId, Long instructorAccountId,
                              LocalDate startDate, LocalDate endDate, String location, String rules) {}
-    record VerificationDraft(boolean passed, String reason, String evidence) {}
+    record VerificationDraft(boolean passed, String reason, String evidence,String result,LocalDate deadline,LocalDate taskDeadline) {
+        public VerificationDraft(boolean passed,String reason,String evidence){this(passed,reason,evidence,passed?"DAT":"CAN_BO_SUNG",null,null);}
+        public VerificationDraft(boolean passed,String reason,String evidence,String result,LocalDate deadline){this(passed,reason,evidence,result,deadline,null);}
+        public String outcome(){return result==null||result.isBlank()?(passed?"DAT":"CAN_BO_SUNG"):result;}
+    }
     record DossierVerification(long id, String domain, String result, String reason, String evidence,
                                String verifierName, LocalDateTime verifiedAt) {}
 

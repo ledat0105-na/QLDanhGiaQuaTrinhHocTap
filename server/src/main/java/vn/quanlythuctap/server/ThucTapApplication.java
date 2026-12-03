@@ -19,9 +19,9 @@ public class ThucTapApplication {
     }
 
     @Bean
-    WorkflowStore store(Environment env) throws Exception {
+    WorkflowStore store(Environment env,AcademicCatalogStore catalog) throws Exception {
         return switch (env.getRequiredProperty("internship.mode")) {
-            case "demo" -> new DemoStore();
+            case "demo" -> new DemoStore(catalog);
             case "mysql" -> new MysqlStore(env.getRequiredProperty("internship.jdbc-url"),
                     env.getRequiredProperty("internship.jdbc-user"), env.getRequiredProperty("internship.jdbc-password"));
             default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
@@ -97,13 +97,7 @@ public class ThucTapApplication {
     }
 
     @Bean
-    DocumentRepository documentRepository(Environment env, ObjectMapper json) {
-        boolean mysql = env.getRequiredProperty("internship.mode").equals("mysql");
-        return new DocumentRepository(json,
-                mysql ? env.getRequiredProperty("internship.jdbc-url") : null,
-                mysql ? env.getRequiredProperty("internship.jdbc-user") : null,
-                mysql ? env.getRequiredProperty("internship.jdbc-password") : null);
-    }
+    DocumentRepository documentRepository(WorkflowStore store) { return store.documents(); }
 
     @Bean
     DocumentService documentService(WorkflowStore store, DocumentRepository repository) {

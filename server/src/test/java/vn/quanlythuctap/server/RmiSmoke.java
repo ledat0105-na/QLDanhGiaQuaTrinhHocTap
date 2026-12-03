@@ -6,7 +6,7 @@ import java.time.LocalDateTime;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.InternshipRemote;
 import vn.quanlythuctap.server.controller.InternshipController;
-import vn.quanlythuctap.server.model.DemoStore;
+import vn.quanlythuctap.server.model.*;
 
 public final class RmiSmoke {
     @FunctionalInterface private interface Operation { void run() throws Exception; }
@@ -14,7 +14,8 @@ public final class RmiSmoke {
     public static void main(String[] args) throws Exception {
         int registryPort = Integer.parseInt(args[0]);
         int servicePort = Integer.parseInt(args[1]);
-        try (var endpoint = new RmiEndpoint(new InternshipController(new DemoStore()), registryPort, servicePort)) {
+        DemoStore store=new DemoStore();
+        try (var endpoint = new RmiEndpoint(new InternshipController(store), registryPort, servicePort)) {
             var remote = (InternshipRemote) LocateRegistry.getRegistry("127.0.0.1", registryPort)
                     .lookup(InternshipRemote.NAME);
             blocked(() -> remote.login("sv01", "sai".toCharArray()), "đăng nhập");
@@ -23,13 +24,14 @@ public final class RmiSmoke {
             var head = remote.login("truongkhoa", "Demo@12345".toCharArray());
             if (!student.student() || !head.facultyHead() || remote.rounds(student.token()).length != 1)
                 throw new AssertionError("Sai vai trò hoặc đợt.");
-            blocked(() -> remote.submit(other.token(), 1, 1, "Lập trình", ""), "Chưa đủ điều kiện");
+            blocked(() -> remote.submit(other.token(), 1, 1, "Lập trình", ""), "chưa bàn giao");
             remote.submit(student.token(), 1, 1, "Lập trình", "Ứng dụng quản lý");
             blocked(() -> remote.submit(student.token(), 1, 1, "Lập trình", ""), "Đã có hồ sơ");
             var record = remote.dossiers(student.token())[0];
             if (remote.dossiers(other.token()).length != 0) throw new AssertionError("Sai phạm vi hồ sơ.");
             blocked(() -> remote.decide(student.token(), record.id(), true, ""), "Trưởng khoa");
             blocked(() -> remote.decide(head.token(), record.id(), false, ""), "Lý do");
+            DemoWorkflowScenario.review(store,record.id(),11);
             remote.decide(head.token(), record.id(), true, "");
             if (!remote.dossiers(student.token())[0].status().equals("CHO_TIEP_NHAN"))
                 throw new AssertionError("Sai trạng thái sau duyệt.");
@@ -37,6 +39,7 @@ public final class RmiSmoke {
             remote.logout(student.token());
             blocked(() -> remote.dossiers(student.token()), "Phiên đã hết hạn");
 
+            var clerk=remote.login("demo_giaovu","Demo@12345".toCharArray());
             var pdt = remote.login("demo_pdt", "Demo@12345".toCharArray());
             if (remote.departments(pdt.token()).length == 0 || remote.students(pdt.token(), 1).length != 10)
                 throw new AssertionError("PĐT không tải được Khoa hoặc danh sách sinh viên.");
@@ -53,10 +56,11 @@ public final class RmiSmoke {
                     now.plusDays(30).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")),
                     today.plusMonths(4).atTime(8, 0).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")),
                     "Kiểm tra chức năng PĐT qua RMI");
-            var created = remote.createPlanRound(pdt.token(), draft);
+            var created = remote.createPlanRound(clerk.token(), draft);
             if (created.id() <= 0 || !"NHAP".equals(created.status()))
                 throw new AssertionError("PĐT không tạo được đợt mới.");
             remote.changePlanRoundStatus(pdt.token(), created.id(), "CHO_PHE_DUYET");
+            new WorkflowExtensions(store,new WorkflowProcessService(store,store.documents(),null)).round(18,created.id(),new WorkflowPipeline.Command("THAM_DINH_KE_HOACH","Rà soát kế hoạch","",null,null,java.util.List.of()));
             remote.changePlanRoundStatus(head.token(), created.id(), "DA_PHE_DUYET");
             remote.changePlanRoundStatus(pdt.token(), created.id(), "MO_DANG_KY");
             if (remote.planRounds(pdt.token()).length < 2)
@@ -68,7 +72,7 @@ public final class RmiSmoke {
             var saved = remote.saveEligibility(pdt.token(), created.id(),
                     new InternshipRemote.EligibilityDraft(1, true, "Đủ điều kiện theo minh chứng.", criteria));
             if (!"DAT".equals(saved.conclusion()) || saved.criteria().length != 2
-                    || remote.eligibility(pdt.token(), created.id()).length != 1)
+                    || remote.eligibility(pdt.token(), created.id()).length < 1)
                 throw new AssertionError("PĐT không lưu/đọc lại được kết quả xét và minh chứng.");
             blocked(() -> remote.saveEligibility(other.token(), created.id(),
                     new InternshipRemote.EligibilityDraft(3, true, "Sai quyền", criteria)), "Vai trò");

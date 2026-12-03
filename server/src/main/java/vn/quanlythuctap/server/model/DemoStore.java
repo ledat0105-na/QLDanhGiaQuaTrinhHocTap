@@ -15,6 +15,20 @@ import java.util.Map;
 import java.util.Optional;
 
 public final class DemoStore implements WorkflowStore {
+    private final WorkflowPipeline pipeline=new WorkflowPipeline(null,null,null);
+    @Override public synchronized void applyChange(java.sql.Connection c,long id,DossierChange change)throws BusinessException {
+        for(int i=0;i<records.size();i++){var e=records.get(i);var d=e.dossier();if(d.id()!=id)continue;
+            if(change.resetUnit()){hostManagerByDossier.remove(id);hostInstructorByDossier.remove(id);if(change.organisationId()==null)organisationByDossier.remove(id);}
+            if(change.organisationId()!=null)organisationByDossier.put(id,change.organisationId());
+            if(change.advisorId()!=null)advisorByDossier.put(id,change.advisorId());
+            if(change.managerId()!=null)hostManagerByDossier.put(id,change.managerId());if(change.instructorId()!=null)hostInstructorByDossier.put(id,change.instructorId());
+            String org=organisationByDossier.containsKey(id)?managedOrganisations.get(organisationByDossier.get(id)).name():"Chưa có đơn vị";
+            records.set(i,new Entry(e.owner(),new Dossier(d.id(),d.student(),d.round(),org,d.position(),d.description(),change.status()==null?d.status():change.status())));return;
+        }throw new BusinessException("Không tìm thấy hồ sơ.");
+    }
+    @Override public WorkflowPipeline pipeline(){return pipeline;}
+    private final DocumentRepository documents=new DocumentRepository(new com.fasterxml.jackson.databind.ObjectMapper(),null,null,null).bind(this);
+    @Override public DocumentRepository documents(){return documents;}
     public record ClassRosterStudent(long studentId, String code, String fullName, String studentClass,
                                      String major, String studyStatus, boolean accountActive) {}
 
@@ -30,6 +44,9 @@ public final class DemoStore implements WorkflowStore {
     private final Map<String, EligibilityResult> eligibility = new HashMap<>();
     private final Map<Long, Long> advisorByDossier = new HashMap<>();
     private final Map<Long, Long> organisationByDossier = new HashMap<>();
+    private final Map<Long,Long> roundByDossier=new HashMap<>();
+    private final Map<Long,PublishedGrade> officialResults=new HashMap<>();
+    private final Map<Long,Long> resultOwners=new HashMap<>();
     private final Map<Long, String> dossierReviewNotes = new HashMap<>();
     private final Map<Long, Long> hostManagerByDossier = new HashMap<>();
     private final Map<Long, Long> hostInstructorByDossier = new HashMap<>();
@@ -39,7 +56,10 @@ public final class DemoStore implements WorkflowStore {
     private long nextOrganisationId = 2;
     private long nextVerificationId = 1;
 
-    public DemoStore() {
+    private final AcademicCatalogStore catalog;
+    public DemoStore() { this(new DemoAcademicCatalogStore()); }
+    public DemoStore(AcademicCatalogStore catalog) {
+        this.catalog=catalog;
         String hash = Passwords.encode("Demo@12345".toCharArray());
         var sampleAccounts = new java.util.HashMap<String, Account>();
         for (int number = 1; number <= 10; number++) {
@@ -90,6 +110,19 @@ public final class DemoStore implements WorkflowStore {
                     "Khoa mẫu","CTK"+String.format("%02d",i),"Công nghệ thông tin",LocalDate.of(2005,1,1).plusDays(i),
                     "DANG_HOC","HOAT_DONG"));
         }
+        String[] names={"demo_giaovu","demo_hanhchinh","demo_phophongpdt","demo_phophongctsv","demo_bgh"};
+        String[] roles={"GIAO_VU","HANH_CHINH","PHO_PHONG_DAO_TAO","PHO_PHONG_CTSV","BAN_GIAM_HIEU"};
+        for(int i=0;i<names.length;i++) {
+            long id=23+i;accounts.put(names[i],new Account(id,names[i],hash,roles[i],false,false));
+            managedAccounts.put(id,new ManagedAccount(id,names[i],names[i],names[i]+"@example.invalid",roles[i],"HOAT_DONG",i==0?1L:null,null));
+        }
+        var deputy=managedAccounts.get(18L);managedAccounts.put(18L,new ManagedAccount(deputy.id(),deputy.username(),deputy.fullName(),deputy.email(),deputy.role(),deputy.status(),1L,null));
+        for(long student=1;student<=10;student++)if(student!=2) {
+            var data=Map.of("stage","DA_BAN_GIAO_KHOA","proposed","true","DAO_TAO","DAT","CTSV","DAT","transferred","true","transferredAt",LocalDateTime.now().toString());
+            var clerk=managedAccounts.get(23L);
+            pipeline.memory(WorkflowPipeline.student(student),WorkflowPipeline.State.empty().transfer(managedAccounts.get(12L),"DU_LIEU_MAU_SO_BO",List.of(new WorkflowPipeline.Recipient(clerk.id(),clerk.fullName(),clerk.role(),1L,null)),"Dữ liệu mẫu: Nhà trường đã xét sơ bộ và bàn giao Khoa.","Minh chứng học vụ và CTSV mẫu.",data));
+        }
+        for(var p:studentProfiles.values())if(p.id()!=2)eligibility.put("1:"+p.id(),new EligibilityResult(p.id(),1,p.accountId(),p.studentCode(),p.fullName(),"DAT","Dữ liệu mẫu đã được bàn giao Khoa",LocalDateTime.now(),List.of()));
         managedOrganisations.put(1L,new ManagedOrganisation(1,"Đơn vị thực tập minh họa","Đường mẫu, TP. Hồ Chí Minh",
                 "Nguyễn Văn A","0900000000","HOAT_DONG"));
         LocalDate now = LocalDate.now();
@@ -195,14 +228,11 @@ public final class DemoStore implements WorkflowStore {
 
     @Override
     public Round[] rounds(long accountId) {
-        Account account = byId(accountId);
-        var active = planRounds.stream().filter(round -> round.status().equals("MO_DANG_KY")
-                        && !LocalDateTime.now().isBefore(round.opensAt()) && !LocalDateTime.now().isAfter(round.closesAt()))
-                .max(java.util.Comparator.comparingLong(PlanRound::id)).orElse(null);
-        if (active == null || account == null || !account.student()) return new Round[0];
-        var checked = eligibility.get(active.id() + ":" + accountId);
-        String result = checked == null ? (accountId == 2 ? "KHONG_DAT" : "DAT") : checked.conclusion();
-        return new Round[]{new Round(active.id(), active.name(), result)};
+        var profile=studentProfiles.values().stream().filter(p->p.accountId()==accountId).findFirst().orElse(null);
+        if(profile==null)return new Round[0];
+        var pre=pipeline.memory(WorkflowPipeline.student(profile.id()));
+        return planRounds.stream().filter(r->r.departmentId()==profile.facultyId()&&r.status().equals("MO_DANG_KY")&&!LocalDateTime.now().isBefore(r.opensAt())&&!LocalDateTime.now().isAfter(r.closesAt()))
+                .map(r->{var checked=eligibility.get(r.id()+":"+profile.id());return new Round(r.id(),r.name(),pre.yes("transferred")&&pre.get("DAO_TAO").equals("DAT")&&pre.get("CTSV").equals("DAT")&&checked!=null&&checked.conclusion().equals("DAT")?"DAT":"KHONG_DAT");}).toArray(Round[]::new);
     }
 
     @Override
@@ -241,18 +271,12 @@ public final class DemoStore implements WorkflowStore {
 
     @Override
     public synchronized Dossier[] dossiers(long accountId) {
-        Account account = byId(accountId);
-        boolean canViewAll = account.facultyHead() || account.role().equals("NHAN_VIEN_DAO_TAO")
-                || account.role().equals("PHO_PHONG_DAO_TAO") || account.role().equals("GIAO_VU")
-                || account.role().equals("QUAN_TRI") || account.role().equals("GIANG_VIEN_HUONG_DAN")
-                || account.role().equals("NHAN_VIEN_CTSV") || account.role().equals("PHO_PHONG_CTSV");
-        return records.stream().filter(e -> e.owner == accountId || canViewAll)
-                .map(Entry::dossier).toArray(Dossier[]::new);
+        return listWorkflowDossiers(accountId).stream().map(d->new Dossier(d.id(),d.studentName(),d.roundName(),d.organisationName(),d.position(),d.description(),d.status())).toArray(Dossier[]::new);
     }
 
     @Override
     public synchronized void submit(long accountId, long roundId, long organisationId,
-                                    String position, String description) throws BusinessException {
+                                    String position, String description) throws BusinessException,java.sql.SQLException {
         Account account = byId(accountId);
         PlanRound active = planRounds.stream().filter(round -> round.id() == roundId
                         && round.status().equals("MO_DANG_KY")
@@ -260,13 +284,16 @@ public final class DemoStore implements WorkflowStore {
                 .findFirst().orElse(null);
         if (account == null || !account.student() || active == null)
             throw new BusinessException("Tài khoản hoặc đợt đăng ký không hợp lệ.");
-        var checked = eligibility.get(roundId + ":" + accountId);
-        if (checked != null && !checked.conclusion().equals("DAT") || checked == null && accountId == 2)
+        var profile=studentProfiles.values().stream().filter(s->s.accountId()==accountId).findFirst().orElseThrow(()->new BusinessException("Không tìm thấy hồ sơ sinh viên."));
+        if(profile.facultyId()!=active.departmentId())throw new BusinessException("Sinh viên không thuộc Khoa của đợt.");
+        WorkflowFlow.requireQualified(this,profile.id());
+        var checked = eligibility.get(roundId + ":" + profile.id());
+        if (checked != null && !checked.conclusion().equals("DAT") || checked == null)
             throw new BusinessException("Chưa đủ điều kiện đăng ký đợt này.");
         ManagedOrganisation selected=managedOrganisations.get(organisationId);
         if (organisationId < 0 || (organisationId != 0 && (selected==null||!selected.status().equals("HOAT_DONG"))))
             throw new BusinessException("Đơn vị không hợp lệ hoặc đã ngừng hoạt động.");
-        if (records.stream().anyMatch(e -> e.owner == accountId && e.dossier.round().equals(active.name())))
+        if (records.stream().anyMatch(e -> e.owner == accountId && java.util.Objects.equals(roundByDossier.get(e.dossier.id()),roundId)))
             throw new BusinessException("Đã có hồ sơ trong đợt.");
         String organisation = organisationId == 0 ? "Chưa có đơn vị" : selected.name();
         String status = organisationId == 0 ? "CHO_GOI_DON_VI" : "CHO_DUYET";
@@ -274,12 +301,14 @@ public final class DemoStore implements WorkflowStore {
         records.add(new Entry(accountId, new Dossier(dossierId, byId(accountId).name(), active.name(),
                 organisation, position, description, status)));
         if (organisationId > 0) organisationByDossier.put(dossierId, organisationId);
+        roundByDossier.put(dossierId,roundId);
+        pipeline.memory(WorkflowPipeline.dossier(dossierId),WorkflowFlow.submitted(this,accountId,active.departmentId(),description));
         addVerification(dossierId, "SINH_VIEN", "NOP_LAI", "", "Nộp hồ sơ lần đầu", accountId);
     }
 
     @Override
     public synchronized void reviewDossier(long accountId, long dossierId, String comment)
-            throws BusinessException {
+            throws BusinessException,java.sql.SQLException {
         requireRole(accountId, "PHO_KHOA");
         for (Entry entry : records) {
             if (entry.dossier().id() != dossierId) continue;
@@ -287,7 +316,10 @@ public final class DemoStore implements WorkflowStore {
                 throw new BusinessException("Chỉ rà soát hồ sơ đang chờ Khoa duyệt.");
             if (!hasBothCurrentVerifications(dossierId))
                 throw new BusinessException("Phòng Đào tạo và CTSV phải hoàn tất hai xác minh độc lập trước khi Phó khoa rà soát.");
+            long faculty=facultyOf(dossierId);requireFacultyScope(accountId,faculty);
+            var next=WorkflowFlow.specialist(this,pipeline.memory(WorkflowPipeline.dossier(dossierId)),accountId,faculty,comment);
             dossierReviewNotes.put(dossierId, comment);
+            pipeline.memory(WorkflowPipeline.dossier(dossierId),next);
             return;
         }
         throw new BusinessException("Không tìm thấy hồ sơ.");
@@ -295,7 +327,7 @@ public final class DemoStore implements WorkflowStore {
 
     @Override
     public synchronized void decide(long accountId, long id, boolean approve, String reason)
-            throws BusinessException {
+            throws BusinessException,java.sql.SQLException {
         Account account = byId(accountId);
         if (account == null || !account.facultyHead()) throw new BusinessException("Bạn không có quyền duyệt hồ sơ.");
         for (int i = 0; i < records.size(); i++) {
@@ -307,9 +339,12 @@ public final class DemoStore implements WorkflowStore {
                 throw new BusinessException("Phó khoa phải ghi ý kiến rà soát chuyên môn trước khi Trưởng khoa ra quyết định.");
             if (!hasBothCurrentVerifications(id))
                 throw new BusinessException("Phòng Đào tạo và CTSV phải xác minh đạt hồ sơ trước khi Trưởng khoa ra quyết định.");
+            long faculty=facultyOf(id);requireFacultyScope(accountId,faculty);
+            var next=WorkflowFlow.decided(this,pipeline.memory(WorkflowPipeline.dossier(id)),accountId,faculty,entry.owner(),approve,reason);
             records.set(i, new Entry(entry.owner, new Dossier(id, old.student(), old.round(), old.organisation(),
                     old.position(), old.description(), approve ? "CHO_TIEP_NHAN" : "TU_CHOI")));
             dossierReviewNotes.remove(id);
+            pipeline.memory(WorkflowPipeline.dossier(id),next);
             return;
         }
         throw new BusinessException("Không tìm thấy hồ sơ.");
@@ -317,25 +352,38 @@ public final class DemoStore implements WorkflowStore {
 
     @Override
     public synchronized List<PlanRound> listPlanRounds(long accountId) {
+        var actor=managedAccounts.get(accountId);if(actor==null)return List.of();
+        if(java.util.Set.of("GIAO_VU","PHO_KHOA","TRUONG_KHOA","SINH_VIEN").contains(actor.role()))return planRounds.stream().filter(r->java.util.Objects.equals(actor.facultyId(),r.departmentId())).toList();
         return List.copyOf(planRounds);
     }
 
     @Override
     public synchronized List<PublishedGrade> listPublishedGrades(long studentAccountId) {
-        if (studentAccountId != 1) return List.of();
-        return List.of(new PublishedGrade(1, "Học kỳ 1", "2026-2027", "Học phần mẫu",
+        var rows=new ArrayList<PublishedGrade>();
+        if(studentAccountId==1)rows.add(new PublishedGrade(1, "Học kỳ 1", "2026-2027", "Học phần mẫu",
                 java.math.BigDecimal.ZERO, "CHUA_DAT", "Điểm mẫu đã công bố.",
                 LocalDateTime.of(2026, 1, 10, 9, 0)));
+        officialResults.forEach((id,grade)->{if(java.util.Objects.equals(resultOwners.get(id),studentAccountId))rows.add(grade);});return List.copyOf(rows);
+    }
+    public synchronized void recordOfficialResult(long dossier,long student,long roundId,BigDecimal score,String conclusion,String note)throws BusinessException {
+        var round=planRounds.stream().filter(r->r.id()==roundId).findFirst().orElseThrow();
+        officialResults.put(dossier,new PublishedGrade(dossier+1000,round.semester(),round.schoolYear(),round.name(),score,conclusion,note,LocalDateTime.now()));resultOwners.put(dossier,student);
+        for(int i=0;i<records.size();i++){var e=records.get(i);var d=e.dossier();if(d.id()==dossier){records.set(i,new Entry(e.owner(),new Dossier(d.id(),d.student(),d.round(),d.organisation(),d.position(),d.description(),"HOAN_THANH")));return;}}
+        throw new BusinessException("Không tìm thấy hồ sơ để ghi nhận kết quả.");
     }
 
     @Override
     public synchronized PlanRound createPlanRound(long actorAccountId, RoundDraft draft)
-            throws BusinessException {
-        requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            throws BusinessException,java.sql.SQLException {
+        requireRole(actorAccountId, "GIAO_VU", "QUAN_TRI");requireFacultyScope(actorAccountId,draft.departmentId());
+        var admitted=WorkflowFlow.qualified(this,draft.departmentId());
+        if(admitted.isEmpty())throw new BusinessException("Khoa chỉ được mở đợt sau khi nhận danh sách đủ điều kiện sơ bộ từ Nhà trường.");
         var round = new PlanRound(nextRoundId++, draft.departmentId(), draft.name(), draft.semester(),
                 draft.schoolYear(), draft.startDate(), draft.endDate(), draft.opensAt(), draft.closesAt(),
                 draft.reportAt(), draft.proposal(), "NHAP");
         planRounds.add(round);
+        pipeline.memory(WorkflowPipeline.round(round.id()),WorkflowFlow.move(this,WorkflowPipeline.State.empty(),actorAccountId,"TAO_KE_HOACH","PHO_KHOA",draft.departmentId(),null,draft.proposal(),"round:"+round.id(),Map.of("stage","NHAP","admittedIds",admitted.stream().map(x->""+x.studentId()).collect(java.util.stream.Collectors.joining(",")))));
+        for(var student:admitted)eligibility.put(round.id()+":"+student.studentId(),new EligibilityResult(student.studentId(),round.id(),student.studentId(),student.studentCode(),student.fullName(),"DAT","Nhà trường đã bàn giao danh sách xét sơ bộ đạt.",LocalDateTime.now(),List.of()));
         return round;
     }
 
@@ -345,6 +393,8 @@ public final class DemoStore implements WorkflowStore {
         for (int i = 0; i < planRounds.size(); i++) {
             PlanRound old = planRounds.get(i);
             if (old.id() != roundId) continue;
+            try { requireFacultyScope(actorAccountId,old.departmentId()); } catch(java.sql.SQLException e) { throw new IllegalStateException(e); }
+            try { WorkflowExtensions.roundGuard(this,null,roundId,status); }catch(java.sql.SQLException e){throw new IllegalStateException(e);}
             switch (status) {
                 case "CHO_PHE_DUYET" ->
                         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
@@ -360,6 +410,7 @@ public final class DemoStore implements WorkflowStore {
                 throw new BusinessException("Thời gian đăng ký chưa đến hoặc đã kết thúc.");
             var changed = new PlanRound(old.id(), old.departmentId(), old.name(), old.semester(), old.schoolYear(),
                     old.startDate(), old.endDate(), old.opensAt(), old.closesAt(), old.reportAt(), old.proposal(), status);
+            try { WorkflowExtensions.roundAudit(this,null,roundId,actorAccountId,old.departmentId(),status); }catch(java.sql.SQLException e){throw new IllegalStateException(e);}
             planRounds.set(i, changed);
             return changed;
         }
@@ -386,8 +437,8 @@ public final class DemoStore implements WorkflowStore {
     }
 
     @Override
-    public List<DepartmentSummary> listDepartments() {
-        return List.of(new DepartmentSummary(1, "Khoa mẫu"));
+    public List<DepartmentSummary> listDepartments() throws java.sql.SQLException {
+        return catalog.listFaculties().stream().filter(f->f.status().equals("HOAT_DONG")).map(f->new DepartmentSummary(f.id(),f.name())).toList();
     }
 
     @Override
@@ -422,15 +473,15 @@ public final class DemoStore implements WorkflowStore {
     @Override
     public synchronized List<DossierItem> listWorkflowDossiers(long accountId) {
         Account account = byId(accountId);
-        boolean staff = account.facultyHead() || account.role().equals("NHAN_VIEN_DAO_TAO")
-                || account.role().equals("PHO_PHONG_DAO_TAO") || account.role().equals("GIAO_VU")
-                || account.role().equals("PHO_KHOA")
+        boolean staff = account.role().equals("NHAN_VIEN_DAO_TAO")
+                || account.role().equals("PHO_PHONG_DAO_TAO")
                 || account.role().equals("NHAN_VIEN_CTSV") || account.role().equals("PHO_PHONG_CTSV")
                 || account.role().equals("HANH_CHINH")
-                || account.role().equals("QUAN_TRI");
+                || account.role().equals("BAN_GIAM_HIEU") || account.role().equals("QUAN_TRI");
         ManagedAccount managedActor = managedAccounts.get(accountId);
         boolean hostUnitAccount = managedActor != null && managedActor.internshipUnitId() != null;
         return records.stream().filter(entry -> entry.owner() == accountId || staff
+                        || List.of("GIAO_VU","PHO_KHOA","TRUONG_KHOA").contains(account.role())&&java.util.Objects.equals(managedActor.facultyId(),facultyOf(entry.dossier().id()))
                         || hostUnitAccount && java.util.Objects.equals(organisationByDossier.get(entry.dossier().id()), managedActor.internshipUnitId())
                         || hostManagerByDossier.getOrDefault(entry.dossier().id(), -1L) == accountId
                         || hostInstructorByDossier.getOrDefault(entry.dossier().id(), -1L) == accountId
@@ -441,10 +492,10 @@ public final class DemoStore implements WorkflowStore {
                     Account advisor = advisorId < 0 ? null : byId(advisorId);
                     long orgId = organisationByDossier.getOrDefault(id, -1L);
                     Long nullableOrg = orgId < 0 ? null : orgId;
-                    long roundId = planRounds.stream().filter(round -> round.name().equals(entry.dossier().round()))
-                            .mapToLong(PlanRound::id).findFirst().orElse(1L);
-                    return new DossierItem(id, roundId, entry.owner(), entry.owner(), entry.dossier().student(),
-                            "SV" + String.format("%04d", entry.owner()), entry.dossier().round(), nullableOrg,
+                    long roundId = roundByDossier.getOrDefault(id,1L);
+                    var student=studentProfiles.values().stream().filter(p->p.accountId()==entry.owner()).findFirst().orElseThrow();
+                    return new DossierItem(id, roundId, student.id(), entry.owner(), entry.dossier().student(),
+                            student.studentCode(), entry.dossier().round(), nullableOrg,
                             entry.dossier().organisation(), entry.dossier().position(), entry.dossier().description(),
                             displayDossierStatus(id, entry.dossier().status()), advisorId < 0 ? null : advisorId,
                             advisor == null ? "" : advisor.name(), LocalDateTime.now());
@@ -489,19 +540,23 @@ public final class DemoStore implements WorkflowStore {
 
     @Override
     public synchronized void assignAdvisor(long actorAccountId, long dossierId, long advisorAccountId)
-            throws BusinessException {
+            throws BusinessException,java.sql.SQLException {
+        requireFacultyScope(actorAccountId,facultyOf(dossierId));
         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
         Account advisor = byId(advisorAccountId);
         if (advisor == null || !advisor.role().equals("GIANG_VIEN_HUONG_DAN"))
             throw new BusinessException("Tài khoản được chọn không có vai trò GVHD.");
         if (records.stream().noneMatch(e -> e.dossier().id() == dossierId))
             throw new BusinessException("Không tìm thấy hồ sơ.");
+        var next=WorkflowFlow.reassign(this,pipeline.memory(WorkflowPipeline.dossier(dossierId)),actorAccountId,facultyOf(dossierId),advisorAccountId);
         advisorByDossier.put(dossierId, advisorAccountId);
+        pipeline.memory(WorkflowPipeline.dossier(dossierId),next);
     }
 
     @Override
     public synchronized void assignOrganisation(long actorAccountId, long dossierId, long organisationId)
-            throws BusinessException {
+            throws BusinessException,java.sql.SQLException {
+        requireFacultyScope(actorAccountId,facultyOf(dossierId));
         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
         ManagedOrganisation selected=managedOrganisations.get(organisationId);
         if (selected==null||!selected.status().equals("HOAT_DONG")) throw new BusinessException("Đơn vị thực tập không hợp lệ hoặc đã ngừng hoạt động.");
@@ -519,16 +574,22 @@ public final class DemoStore implements WorkflowStore {
         throw new BusinessException("Không tìm thấy hồ sơ.");
     }
 
-    @Override public synchronized void receiveDossier(long actorAccountId, long dossierId) throws BusinessException {
-        requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+    @Override public synchronized void receiveDossier(long actorAccountId, long dossierId) throws BusinessException,java.sql.SQLException {
+        requireRole(actorAccountId, "GIAO_VU");requireFacultyScope(actorAccountId,facultyOf(dossierId));
+        var process=pipeline.memory(WorkflowPipeline.dossier(dossierId));WorkflowPipeline.stage(process,"DA_PHAT_HANH");
         for (int i = 0; i < records.size(); i++) {
             Entry entry = records.get(i);
             if (entry.dossier().id() != dossierId) continue;
             Dossier old = entry.dossier();
             if (!old.status().equals("CHO_TIEP_NHAN"))
                 throw new BusinessException("Chỉ hồ sơ đã được Trưởng khoa duyệt mới được xác nhận tiếp nhận.");
+            var unit=organisationByDossier.get(dossierId);
+            var recipients=listManagedAccounts().stream().filter(a->a.role().equals("DON_VI_THUC_TAP")&&a.status().equals("HOAT_DONG")&&java.util.Objects.equals(a.internshipUnitId(),unit)).map(a->new WorkflowPipeline.Recipient(a.id(),a.fullName(),a.role(),a.facultyId(),a.internshipUnitId())).toList();
+            if(recipients.isEmpty())throw new BusinessException("Chưa có tài khoản đại diện đơn vị nhận hồ sơ.");
             records.set(i, new Entry(entry.owner(), new Dossier(old.id(), old.student(), old.round(),
                     old.organisation(), old.position(), old.description(), "DA_TIEP_NHAN")));
+
+            pipeline.memory(WorkflowPipeline.dossier(dossierId),process.transfer(activeActor(actorAccountId),"CHUYEN_DON_VI",recipients,"Giáo vụ bàn giao giấy giới thiệu đã phát hành.","",Map.of("stage","CHO_DON_VI_TIEP_NHAN")));
             return;
         }
         throw new BusinessException("Không tìm thấy hồ sơ.");
@@ -555,7 +616,7 @@ public final class DemoStore implements WorkflowStore {
     }
 
     @Override public synchronized void decideByHostUnit(long actorAccountId, long dossierId, UnitDecisionDraft decision)
-            throws BusinessException {
+            throws BusinessException,java.sql.SQLException {
         ManagedAccount actor = managedAccounts.get(actorAccountId);
         if (actor == null || actor.internshipUnitId() == null
                 || !List.of("DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP").contains(actor.role()))
@@ -581,10 +642,15 @@ public final class DemoStore implements WorkflowStore {
                         old.position(), old.description(), "DANG_THUC_TAP")));
                 hostManagerByDossier.put(dossierId, manager.id());
                 hostInstructorByDossier.put(dossierId, instructor.id());
+                var recipients=List.of(new WorkflowPipeline.Recipient(manager.id(),manager.fullName(),manager.role(),manager.facultyId(),manager.internshipUnitId()),new WorkflowPipeline.Recipient(instructor.id(),instructor.fullName(),instructor.role(),instructor.facultyId(),instructor.internshipUnitId()));
+                var state=pipeline.memory(WorkflowPipeline.dossier(dossierId));
+                pipeline.memory(WorkflowPipeline.dossier(dossierId),state.transfer(activeActor(actorAccountId),"DON_VI_CHAP_NHAN",recipients,decision.reason(),decision.location(),Map.of("stage","DANG_THUC_TAP","hostManager",""+manager.id(),"hostInstructor",""+instructor.id(),"hostStart",decision.startDate().toString(),"hostEnd",decision.endDate().toString())));
             } else {
                 records.set(i, new Entry(entry.owner(), new Dossier(old.id(), old.student(), old.round(), "Chưa có đơn vị",
                         old.position(), old.description(), "CHO_GOI_DON_VI")));
                 organisationByDossier.remove(dossierId);
+                dossierReviewNotes.remove(dossierId);
+                pipeline.memory(WorkflowPipeline.dossier(dossierId),WorkflowFlow.move(this,pipeline.memory(WorkflowPipeline.dossier(dossierId)),actorAccountId,"DON_VI_TU_CHOI","TRUONG_KHOA",facultyOf(dossierId),null,decision.reason(),"",Map.of("stage","GIAO_VU_VONG_1","DAO_TAO","","CTSV","","unitChecklist","false","specialistReviewed","false")));
             }
             return;
         }
@@ -599,29 +665,37 @@ public final class DemoStore implements WorkflowStore {
     }
 
     @Override public synchronized void verifyDossier(long actorAccountId, long dossierId, String domain,
-                                                      VerificationDraft verification) throws BusinessException {
-        if ("DAO_TAO".equals(domain)) requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU");
+                                                      VerificationDraft verification) throws BusinessException,java.sql.SQLException {
+        if ("DAO_TAO".equals(domain)) requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
         else if ("CTSV".equals(domain)) requireRole(actorAccountId, "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV");
         else throw new BusinessException("Đơn vị xác minh không hợp lệ.");
         Entry entry = records.stream().filter(e -> e.dossier().id() == dossierId).findFirst()
                 .orElseThrow(() -> new BusinessException("Không tìm thấy hồ sơ."));
         if (!"CHO_DUYET".equals(entry.dossier().status()))
             throw new BusinessException("Chỉ xác minh hồ sơ đang trong vòng tiếp nhận và kiểm tra.");
-        addVerification(dossierId, domain, verification.passed() ? "DAT" : "CAN_BO_SUNG",
+        WorkflowEvidence.require(this,null,WorkflowPipeline.dossier(dossierId),verification.evidence());
+        var next=WorkflowFlow.verified(this,pipeline.memory(WorkflowPipeline.dossier(dossierId)),actorAccountId,facultyOf(dossierId),entry.owner(),domain,verification);
+        addVerification(dossierId, domain, next.get(domain),
                 verification.reason(), verification.evidence(), actorAccountId);
+        pipeline.memory(WorkflowPipeline.dossier(dossierId),next);
     }
 
     @Override public synchronized void supplementDossier(long actorAccountId, long dossierId, String position,
-                                                          String description, String evidence) throws BusinessException {
+                                                          String description, String evidence) throws BusinessException,java.sql.SQLException {
         Entry entry = records.stream().filter(e -> e.dossier().id() == dossierId && e.owner() == actorAccountId)
                 .findFirst().orElseThrow(() -> new BusinessException("Hồ sơ không thuộc sinh viên đang đăng nhập."));
-        if (!"CHO_DUYET".equals(entry.dossier().status()) || !hasCurrentSupplementRequest(dossierId))
+        var process=pipeline.memory(WorkflowPipeline.dossier(dossierId));
+        WorkflowPipeline.stage(process,"CHO_BO_SUNG");
+        if(!process.get("deadline").isBlank()&&LocalDate.parse(process.get("deadline")).isBefore(LocalDate.now()))throw new BusinessException("Đã hết hạn bổ sung; cần Giáo vụ gia hạn bằng yêu cầu bổ sung mới.");
+        if (!"CHO_DUYET".equals(entry.dossier().status()))
             throw new BusinessException("Chưa có yêu cầu bổ sung còn hiệu lực từ Phòng Đào tạo hoặc CTSV.");
         Dossier old = entry.dossier();
         int index = records.indexOf(entry);
         records.set(index, new Entry(entry.owner(), new Dossier(old.id(), old.student(), old.round(), old.organisation(),
                 position, description, old.status())));
         addVerification(dossierId, "SINH_VIEN", "NOP_LAI", "", evidence, actorAccountId);
+        dossierReviewNotes.remove(dossierId);
+        pipeline.memory(WorkflowPipeline.dossier(dossierId),WorkflowFlow.move(this,process,actorAccountId,"BO_SUNG_HO_SO","GIAO_VU",facultyOf(dossierId),null,"Sinh viên nộp lại hồ sơ.",evidence,Map.of("stage","GIAO_VU_VONG_1","DAO_TAO","","CTSV","","unitChecklist","false","specialistReviewed","false")));
     }
 
     private void addVerification(long dossierId, String domain, String result, String reason, String evidence, long actorAccountId) {
@@ -656,7 +730,12 @@ public final class DemoStore implements WorkflowStore {
     }
 
     private String displayDossierStatus(long dossierId, String storedStatus) {
+        String phase=pipeline.memory(WorkflowPipeline.dossier(dossierId)).get("stage");
+        if(java.util.Set.of("CHO_BO_SUNG","KHONG_DU_DIEU_KIEN","CHO_XU_LY_NGOAI_LE").contains(phase))return phase;
         return "CHO_DUYET".equals(storedStatus) && hasCurrentSupplementRequest(dossierId) ? "CHO_BO_SUNG" : storedStatus;
+    }
+    private long facultyOf(long dossier) {
+        long round=roundByDossier.getOrDefault(dossier,1L);return planRounds.stream().filter(r->r.id()==round).mapToLong(PlanRound::departmentId).findFirst().orElse(1);
     }
 
     private void requireRole(long accountId, String... roles) throws BusinessException {

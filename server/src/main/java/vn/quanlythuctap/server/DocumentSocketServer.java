@@ -75,7 +75,7 @@ public final class DocumentSocketServer implements AutoCloseable {
             case "CREATE" -> {
                 count(f, 7); yield service.create(actor, Long.parseLong(f[0]), new Draft(f[1], f[2], f[3], f[4], f[5], f[6]));
             }
-            case "SUBMIT", "SIGN", "STAMP", "ISSUE", "RECEIVE" -> {
+            case "SUBMIT", "SIGN", "CHECK_ADMIN", "RETURN", "STAMP", "ISSUE", "RECEIVE" -> {
                 count(f, 4); yield service.act(actor, Long.parseLong(f[0]), f[1], Integer.parseInt(f[2]), action, f[3]);
             }
             default -> throw new BusinessException("Lệnh Socket không được hỗ trợ.");

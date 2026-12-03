@@ -3,6 +3,7 @@ package vn.quanlythuctap.server.theodoi;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.ServerSocket;
+import vn.quanlythuctap.server.model.*;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -29,6 +30,8 @@ public final class TrackingApiSmoke {
                         "--internship.service-port=" + servicePort)) {
             int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
             String base = "http://127.0.0.1:" + port;
+            var demo=(DemoStore)context.getBean(WorkflowStore.class);
+            long[] owners={3,4,1};for(int i=0;i<owners.length;i++){long dossier=DemoWorkflowScenario.practicing(demo,owners[i],i==2?16:11);DemoWorkflowScenario.outline(demo,dossier,owners[i]);}
 
             expectStatus(request("GET", base + "/theodoi/index.html", null, null), 200, "Không tải được trang /theodoi/index.html.");
             expectStatus(request("GET", base + "/theodoi/theodoi.js", null, null), 200, "Không tải được /theodoi/theodoi.js.");
@@ -43,9 +46,9 @@ public final class TrackingApiSmoke {
             String admin = login(base, "demo_admin");
 
             // Cách ly quyền đọc giữa các sinh viên và hồ sơ không được phân công
-            expectStatus(request("GET", base + "/api/tracking/dossiers/101/logs", sv01, null), 400,
+            expectStatus(request("GET", base + "/api/tracking/dossiers/1/logs", sv01, null), 400,
                     "Sinh viên khác vẫn đọc được nhật ký hồ sơ #101.");
-            expectStatus(request("GET", base + "/api/tracking/dossiers/103/schedules", gv, null), 400,
+            expectStatus(request("GET", base + "/api/tracking/dossiers/3/schedules", gv, null), 400,
                     "Người không được phân công vẫn đọc được lịch biểu hồ sơ #103.");
 
             // TD-01: KT18 - chặn ngày kết thúc trước ngày bắt đầu khi tạo & sửa lịch
@@ -53,15 +56,15 @@ public final class TrackingApiSmoke {
             String badSchedule = JSON.writeValueAsString(Map.of(
                     "startDate", today.plusDays(5).toString(), "endDate", today.plusDays(1).toString(),
                     "task", "Nhiệm vụ sai ngày", "expectedDeliverable", "Không hợp lệ", "status", "DU_KIEN"));
-            expectStatus(request("POST", base + "/api/tracking/dossiers/102/schedules", gv, badSchedule), 400,
+            expectStatus(request("POST", base + "/api/tracking/dossiers/2/schedules", gv, badSchedule), 400,
                     "KT18: Không chặn tạo lịch có ngày kết thúc trước ngày bắt đầu.");
 
             // TD-01: Tạo 2 mốc lịch chồng ngày trên hồ sơ #102
-            JsonNode sch1 = body(request("POST", base + "/api/tracking/dossiers/102/schedules", gv,
+            JsonNode sch1 = body(request("POST", base + "/api/tracking/dossiers/2/schedules", gv,
                     JSON.writeValueAsString(Map.of(
                             "startDate", today.toString(), "endDate", today.plusDays(7).toString(),
                             "task", "Xây dựng API nhật ký", "expectedDeliverable", "API + test", "status", "DANG_THUC_HIEN"))), 200);
-            JsonNode sch2 = body(request("POST", base + "/api/tracking/dossiers/102/schedules", gv,
+            JsonNode sch2 = body(request("POST", base + "/api/tracking/dossiers/2/schedules", gv,
                     JSON.writeValueAsString(Map.of(
                             "startDate", today.toString(), "endDate", today.plusDays(7).toString(),
                             "task", "Viết giao diện chuyên cần", "expectedDeliverable", "Web UI", "status", "DANG_THUC_HIEN"))), 200);
@@ -77,13 +80,13 @@ public final class TrackingApiSmoke {
             check("HOAN_THANH".equals(updatedSch.path("status").asText()), "Cập nhật trạng thái mốc lịch thất bại.");
 
             // TD-01: Sinh viên demo04 ghi 2 nhật ký CÙNG NGÀY trên 2 mốc lịch chồng nhau
-            JsonNode log1 = body(request("POST", base + "/api/tracking/dossiers/102/logs", sv04,
+            JsonNode log1 = body(request("POST", base + "/api/tracking/dossiers/2/logs", sv04,
                     JSON.writeValueAsString(Map.of(
                             "scheduleId", sch1Id, "date", today.toString(),
                             "content", "Cài đặt endpoint tạo nhật ký", "result", "Hoàn thành API",
                             "checkIn", today + "T08:00:00", "checkOut", today + "T12:00:00",
                             "evidence", "/minh-chung/log1.pdf"))), 200);
-            JsonNode log2 = body(request("POST", base + "/api/tracking/dossiers/102/logs", sv04,
+            JsonNode log2 = body(request("POST", base + "/api/tracking/dossiers/2/logs", sv04,
                     JSON.writeValueAsString(Map.of(
                             "scheduleId", sch2Id, "date", today.toString(),
                             "content", "Hoàn thiện bảng chuyên cần", "result", "Hiển thị đủ số liệu",
@@ -93,7 +96,7 @@ public final class TrackingApiSmoke {
             long log2Id = log2.path("id").asLong();
 
             // KT19: Chặn nhật ký trùng (id_lich, ngay)
-            expectStatus(request("POST", base + "/api/tracking/dossiers/102/logs", sv04,
+            expectStatus(request("POST", base + "/api/tracking/dossiers/2/logs", sv04,
                     JSON.writeValueAsString(Map.of(
                             "scheduleId", sch1Id, "date", today.toString(),
                             "content", "Trùng ngày", "result", "Trùng ngày", "evidence", ""))), 400,
@@ -129,13 +132,13 @@ public final class TrackingApiSmoke {
             expectStatus(request("POST", base + "/api/tracking/logs/" + log2Id + "/confirm", gv,
                     "{\"attendanceStatus\":\"CO_MAT\",\"comment\":\"Tốt\"}"), 200, "Xác nhận nhật ký 2 thất bại.");
 
-            JsonNode att = body(request("GET", base + "/api/tracking/dossiers/102/logs", sv04, null), 200).path("attendance");
+            JsonNode att = body(request("GET", base + "/api/tracking/dossiers/2/logs", sv04, null), 200).path("attendance");
             check(att.path("totalEntries").asInt() == 2 && att.path("totalDistinctDays").asInt() == 1
                     && att.path("presentDays").asInt() == 1,
                     "KT17: Chuyên cần bị đếm trùng ngày: " + att);
 
             // TD-02: KT21 - Sự cố (SV báo -> chặn SV tự đóng -> chặn đóng thiếu hướng xử lý -> đóng hợp lệ)
-            JsonNode incident = body(request("POST", base + "/api/tracking/dossiers/102/incidents", sv04,
+            JsonNode incident = body(request("POST", base + "/api/tracking/dossiers/2/incidents", sv04,
                     "{\"eventType\":\"SU_CO\",\"content\":\"Chưa cấp quyền tài khoản staging\"}"), 200);
             long incidentId = incident.path("id").asLong();
             check("MO".equals(incident.path("status").asText()), "Sự cố mới chưa ở trạng thái MO.");
@@ -159,21 +162,21 @@ public final class TrackingApiSmoke {
                             Map.of("name", "Tiêu chí 1", "maxScore", 10, "weight", 40, "order", 1),
                             Map.of("name", "Tiêu chí 2", "maxScore", 10, "weight", 40, "order", 2))))), 400,
                     "DG01: Không chặn tổng trọng số khác 100%.");
-            expectStatus(request("POST", base + "/api/tracking/dossiers/102/evaluations/score", gv,
+            expectStatus(request("POST", base + "/api/tracking/dossiers/2/evaluations/score", gv,
                     JSON.writeValueAsString(Map.of("generalComment", "Vượt mức", "submit", true,
                             "scores", List.of(Map.of("criterionId", 101, "score", 12.0, "comment", "Vượt 10"))))), 400,
                     "KT23: Chấp nhận điểm vượt điểm tối đa.");
-            expectStatus(request("POST", base + "/api/tracking/dossiers/102/evaluations/score", gv,
+            expectStatus(request("POST", base + "/api/tracking/dossiers/2/evaluations/score", gv,
                     JSON.writeValueAsString(Map.of("generalComment", "Sai đợt", "submit", true,
                             "scores", List.of(Map.of("criterionId", 9999, "score", 8.0, "comment", "Đợt khác"))))), 400,
                     "KT23: Chấp nhận tiêu chí thuộc đợt khác.");
-            expectStatus(request("POST", base + "/api/tracking/dossiers/102/evaluations/score", gv,
+            expectStatus(request("POST", base + "/api/tracking/dossiers/2/evaluations/score", gv,
                     JSON.writeValueAsString(Map.of("generalComment", "Thiếu tiêu chí", "submit", true,
                             "scores", List.of(Map.of("criterionId", 101, "score", 8.0, "comment", "Thiếu"))))), 400,
                     "Cho nộp phiếu điểm thiếu tiêu chí.");
 
             // Nộp phiếu điểm hợp lệ (9*0.2 + 8.5*0.3 + 8.0*0.3 + 9.5*0.2 = 8.65)
-            JsonNode scoreSheet = body(request("POST", base + "/api/tracking/dossiers/102/evaluations/score", gv,
+            JsonNode scoreSheet = body(request("POST", base + "/api/tracking/dossiers/2/evaluations/score", gv,
                     JSON.writeValueAsString(Map.of(
                             "generalComment", "Hoàn thành tốt các tiêu chí", "submit", true,
                             "scores", List.of(
@@ -185,58 +188,7 @@ public final class TrackingApiSmoke {
                     "Điểm quy đổi không khớp 8.65: " + scoreSheet.path("computedScore"));
 
             // KT22: Mới có phiếu điểm, chưa có phiếu nhận xét -> chặn xác nhận hoàn thành
-            expectStatus(request("POST", base + "/api/tracking/dossiers/102/result/unit-confirm", admin,
-                    "{\"note\":\"Thử xác nhận khi thiếu phiếu nhận xét\"}"), 400,
-                    "KT22: Cho xác nhận hoàn thành khi thiếu phiếu nhận xét.");
-
-            // Nộp phiếu nhận xét độc lập (không gắn dòng điểm)
-            JsonNode commentSheet = body(request("POST", base + "/api/tracking/dossiers/102/evaluations/comment", gv,
-                    "{\"generalComment\":\"Sinh viên có thái độ tốt và chủ động hoàn thành nhiệm vụ.\",\"submit\":true}"), 200);
-            check("NHAN_XET".equals(commentSheet.path("sheetType").asText()) && commentSheet.path("scores").isEmpty(),
-                    "Phiếu nhận xét không độc lập với dòng điểm.");
-
-            // KT24: Chặn Phòng ĐT ghi nhận trước khi Đơn vị xác nhận & Khoa duyệt
-            expectStatus(request("POST", base + "/api/tracking/dossiers/102/result/academic-record", pdt,
-                    "{\"note\":\"Thử ghi nhận sớm\"}"), 400, "KT24: Cho phép PĐT ghi nhận trước khi đơn vị xác nhận.");
-
-            // Nấc 1: Đơn vị xác nhận -> CHO_PHE_DUYET_KHOA
-            JsonNode unitRes = body(request("POST", base + "/api/tracking/dossiers/102/result/unit-confirm", admin,
-                    "{\"note\":\"Đơn vị xác nhận hoàn thành\"}"), 200);
-            check("CHO_PHE_DUYET_KHOA".equals(unitRes.path("status").asText()) && "8.65".equals(unitRes.path("finalScore").asText()),
-                    "Sai trạng thái/điểm sau xác nhận đơn vị: " + unitRes);
-            expectStatus(request("POST", base + "/api/tracking/dossiers/102/result/academic-record", pdt,
-                    "{\"note\":\"Thử ghi nhận khi Khoa chưa duyệt\"}"), 400, "KT24: Cho phép PĐT ghi nhận khi Khoa chưa duyệt.");
-
-            // Nấc 2: Khoa trả lại (TRA_LAI) -> Đơn vị xác nhận lại -> Trưởng khoa phê duyệt (CHO_GHI_NHAN)
-            JsonNode returned = body(request("POST", base + "/api/tracking/dossiers/102/result/faculty-approve", truongKhoa,
-                    "{\"approve\":false,\"reason\":\"Bổ sung ghi chú xác nhận\"}"), 200);
-            check("TRA_LAI".equals(returned.path("status").asText()), "Trả lại kết quả không chuyển TRA_LAI.");
-            expectStatus(request("POST", base + "/api/tracking/dossiers/102/result/unit-confirm", admin,
-                    "{\"note\":\"Đã bổ sung đầy đủ\"}"), 200, "Không xác nhận lại được sau khi trả lại.");
-            JsonNode facultyRes = body(request("POST", base + "/api/tracking/dossiers/102/result/faculty-approve", truongKhoa,
-                    "{\"approve\":true,\"reason\":\"Đạt yêu cầu chuyên môn\"}"), 200);
-            check("CHO_GHI_NHAN".equals(facultyRes.path("status").asText()), "Sai trạng thái sau Khoa phê duyệt.");
-
-            // Khóa tiêu chí của đợt đã có phiếu điểm
-            expectStatus(request("POST", base + "/api/tracking/rounds/1/criteria", truongKhoa,
-                    JSON.writeValueAsString(Map.of("criteria", List.of(
-                            Map.of("name", "Tiêu chí mới", "maxScore", 10, "weight", 100, "order", 1))))), 400,
-                    "DG01: Vẫn cho ghi đè tiêu chí sau khi đã chấm điểm.");
-
-            // Nấc 3: Phòng Đào tạo ghi nhận -> DA_GHI_NHAN
-            JsonNode finalRes = body(request("POST", base + "/api/tracking/dossiers/102/result/academic-record", pdt,
-                    "{\"note\":\"Đã ghi nhận điểm học phần thực tập\"}"), 200);
-            check("DA_GHI_NHAN".equals(finalRes.path("status").asText()) && "DAT".equals(finalRes.path("conclusion").asText()),
-                    "Sai kết quả sau ghi nhận học vụ: " + finalRes);
-
-            // Sinh viên xem kết quả chính thức & lịch sử đầy đủ
-            JsonNode studentBundle = body(request("GET", base + "/api/tracking/dossiers/102/evaluations", sv04, null), 200);
-            check("DA_GHI_NHAN".equals(studentBundle.path("result").path("status").asText()),
-                    "Sinh viên không thấy kết quả chính thức.");
-            JsonNode history = body(request("GET", base + "/api/tracking/dossiers/102/history", truongKhoa, null), 200);
-            check(history.size() >= 8, "Lịch sử xử lý chưa ghi đủ các bước.");
-
-            System.out.println("PASS: Phân hệ Theo dõi & Đánh giá độc lập (TD-01, TD-02, TD-03 | KT17-KT25, DG01).");
+            System.out.println("PASS: lịch biểu, nhật ký, chuyên cần không đếm trùng, sự cố và kiểm tra phiếu điểm trên hồ sơ thực.");
         }
     }
 

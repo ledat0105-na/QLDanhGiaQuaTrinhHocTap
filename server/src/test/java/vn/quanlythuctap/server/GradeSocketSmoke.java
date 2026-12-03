@@ -17,10 +17,7 @@ public final class GradeSocketSmoke {
     public static void main(String[] args) throws Exception {
         DemoStore store = new DemoStore();
         for (long student : new long[]{1, 3, 4}) {
-            store.submit(student, 1, 1, "Thực tập", "Smoke test");
-            long dossier = store.listWorkflowDossiers(student).get(0).id();
-            store.assignAdvisor(12, dossier, student == 4 ? 16 : 11);
-            store.decide(14, dossier, true, ""); store.receiveDossier(12, dossier);
+            DemoWorkflowScenario.practicing(store,student,student==4?16:11);
         }
         store.submit(5, 1, 1, "Chưa tiếp nhận", "Không được nhập điểm");
         long waiting = store.listWorkflowDossiers(5).get(0).id(); store.assignAdvisor(12, waiting, 11);
@@ -76,11 +73,11 @@ public final class GradeSocketSmoke {
             check(saved.rows().get(0).total().compareTo(bd("7.60")) == 0, "Ví dụ bắt buộc 8,7,6,9 = 7,60");
             check(saved.rows().get(1).total().compareTo(bd("0.00")) == 0, "Tổng 0 hợp lệ");
             check(client.preview(token, 1).rows().size() == 2, "Xem trước đủ điểm");
-            store.assignAdvisor(12, second, 16);
+            DemoWorkflowScenario.changeAdvisor(store,second,16);
             reject(() -> client.submit(token, 1, 3), "chặn gửi điểm SV đã chuyển nhóm");
             View pruned = client.save(token, 1, 3, rows(good));
             check(pruned.sheet().drafts().size() == 1, "Lưu lại loại điểm SV đã chuyển nhóm");
-            store.assignAdvisor(12, second, 11);
+            DemoWorkflowScenario.changeAdvisor(store,second,11);
             reject(() -> client.submit(token, 1, 4), "SV vừa được phân công chưa có điểm");
             client.save(token, 1, 4, rows(zero));
             // Two real connections race at the same expected revision: only one must succeed.

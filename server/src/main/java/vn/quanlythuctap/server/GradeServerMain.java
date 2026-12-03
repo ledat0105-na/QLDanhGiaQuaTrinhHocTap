@@ -16,12 +16,7 @@ public final class GradeServerMain {
         switch (mode) {
             case "demo" -> {
                 DemoStore demo = new DemoStore();
-                for (long student : new long[]{1, 3}) {
-                    demo.submit(student, 1, 1, "Thực tập phần mềm", "Dữ liệu mẫu nhập điểm");
-                    long dossier = demo.listWorkflowDossiers(student).get(0).id();
-                    demo.assignAdvisor(12, dossier, 11); demo.decide(14, dossier, true, "");
-                    demo.receiveDossier(12, dossier);
-                }
+                for(long student:new long[]{1,3})DemoWorkflowScenario.practicing(demo,student,11);
                 store = demo;
             }
             case "mysql" -> {

@@ -3,6 +3,7 @@ package vn.quanlythuctap.server;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.ServerSocket;
+import vn.quanlythuctap.server.model.*;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -32,7 +33,8 @@ public final class WorkflowApiSmoke {
             String base = "http://127.0.0.1:" + port;
             check(request("GET", base + "/", null, null).statusCode() == 200, "Giao diện web không mở.");
 
-            String pdt = login(base, "demo_pdt");
+            String pdt = login(base, "demo_pdt"),clerk=login(base,"demo_giaovu");
+            DemoStore demo=(DemoStore)context.getBean(WorkflowStore.class);
             String head = login(base, "demo_truongkhoa");
             String student = login(base, "demo01");
             String ineligibleStudent = login(base, "demo02");
@@ -61,11 +63,12 @@ public final class WorkflowApiSmoke {
                     "schoolYear", "2026-2027", "startDate", today.toString(), "endDate", today.plusMonths(4).toString(),
                     "opensAt", now.minusMinutes(5).format(DATE_TIME), "closesAt", now.plusDays(10).format(DATE_TIME),
                     "reportAt", now.plusMonths(4).format(DATE_TIME), "proposal", "Luồng kiểm thử"));
-            JsonNode round = body(request("POST", base + "/api/rounds", pdt, roundBody), 200);
+            JsonNode round = body(request("POST", base + "/api/rounds", clerk, roundBody), 200);
             long roundId = round.path("id").asLong();
             check(roundId > 0 && round.path("status").asText().equals("NHAP"), "Đợt không ở trạng thái NHAP.");
             expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", pdt,
                     "{\"status\":\"CHO_PHE_DUYET\"}"), 200, "Gửi duyệt đợt thất bại.");
+            new WorkflowExtensions(demo,new WorkflowProcessService(demo,demo.documents(),null)).round(18,roundId,new WorkflowPipeline.Command("THAM_DINH_KE_HOACH","Rà soát kế hoạch","",null,null,java.util.List.of()));
             expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", head,
                     "{\"status\":\"DA_PHE_DUYET\"}"), 200, "Trưởng khoa không duyệt được đợt.");
             expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", pdt,
@@ -102,6 +105,7 @@ public final class WorkflowApiSmoke {
                     "{\"advisorAccountId\":11}"), 200, "Phân công GVHD thất bại.");
             expectStatus(request("POST", base + "/api/dossiers/" + dossierId + "/organisation", pdt,
                     "{\"organisationId\":1}"), 200, "Bổ sung đơn vị thất bại.");
+            DemoWorkflowScenario.review(demo,dossierId,11);
             expectStatus(request("POST", base + "/api/dossiers/" + dossierId + "/decision", head,
                     "{\"approve\":true,\"reason\":\"\"}"), 200, "Trưởng khoa duyệt hồ sơ thất bại.");
             JsonNode assigned = body(request("GET", base + "/api/dossiers", teacher, null), 200);
@@ -109,36 +113,37 @@ public final class WorkflowApiSmoke {
                     "GVHD không thấy hồ sơ được phân công.");
             expectStatus(request("POST", base + "/api/dossiers/" + dossierId + "/intake", head, null), 403,
                     "API cho phép Trưởng khoa xác nhận tiếp nhận thay Phòng Đào tạo.");
-            expectStatus(request("POST", base + "/api/dossiers/" + dossierId + "/intake", pdt, null), 200,
+            DemoWorkflowScenario.issue(demo,dossierId);
+            expectStatus(request("POST", base + "/api/dossiers/" + dossierId + "/intake", clerk, null), 200,
                     "Phòng Đào tạo không xác nhận được tiếp nhận hồ sơ.");
             check(findByStatus(body(request("GET", base + "/api/dossiers", teacher, null), 200), "DA_TIEP_NHAN").path("id").asLong() == dossierId,
                     "Trạng thái đã tiếp nhận chưa hiển thị cho GVHD được phân công.");
 
             var cancelRoundBody = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(roundBody);
             cancelRoundBody.put("name", "Cancel smoke " + System.nanoTime());
-            JsonNode cancelledRound = body(request("POST", base + "/api/rounds", pdt,
+            JsonNode cancelledRound = body(request("POST", base + "/api/rounds", clerk,
                     cancelRoundBody.toString()), 200);
             JsonNode cancelled = body(request("PUT", base + "/api/rounds/" + cancelledRound.path("id").asLong()
-                    + "/status", pdt, "{\"status\":\"HUY\"}"), 200);
+                    + "/status", clerk, "{\"status\":\"HUY\"}"), 200);
             check(cancelled.path("status").asText().equals("HUY"), "Không hủy được đợt nháp.");
 
             var rejectRoundBody = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(roundBody);
             rejectRoundBody.put("name", "Reject smoke " + System.nanoTime());
-            JsonNode rejectedRound = body(request("POST", base + "/api/rounds", pdt,
+            JsonNode rejectedRound = body(request("POST", base + "/api/rounds", clerk,
                     rejectRoundBody.toString()), 200);
             long rejectedRoundId = rejectedRound.path("id").asLong();
-            expectStatus(request("PUT", base + "/api/rounds/" + rejectedRoundId + "/status", pdt,
+            expectStatus(request("PUT", base + "/api/rounds/" + rejectedRoundId + "/status", clerk,
                     "{\"status\":\"CHO_PHE_DUYET\"}"), 200, "Gửi duyệt đợt kiểm thử thất bại.");
             expectStatus(request("PUT", base + "/api/rounds/" + rejectedRoundId + "/status", head,
                     "{\"status\":\"TU_CHOI\"}"), 200, "Từ chối đợt kiểm thử thất bại.");
             expectStatus(request("PUT", base + "/api/rounds/" + rejectedRoundId + "/status", pdt,
                     "{\"status\":\"HUY\"}"), 400, "Đợt đã bị từ chối không được hủy tiếp.");
 
-            expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", pdt,
+            expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", clerk,
                     "{\"status\":\"DONG_DANG_KY\"}"), 200, "Đóng đăng ký thất bại.");
-            expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", pdt,
+            expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", clerk,
                     "{\"status\":\"HUY\"}"), 400, "Không được hủy đợt đã đóng đăng ký.");
-            expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", pdt,
+            expectStatus(request("PUT", base + "/api/rounds/" + roundId + "/status", clerk,
                     "{\"status\":\"KET_THUC\"}"), 200, "Kết thúc đợt thất bại.");
 
             expectStatus(request("POST", base + "/api/auth/logout", student, null), 200, "Đăng xuất thất bại.");
@@ -156,7 +161,7 @@ public final class WorkflowApiSmoke {
                 JSON.writeValueAsString(Map.of("username", username, "password", "Demo@12345"))), 200);
         String token = response.path("token").asText();
         check(!token.isBlank() && response.path("menu").isArray(), "Đăng nhập không trả phiên hoặc menu role.");
-        String expectedRole = Map.of("demo_pdt", "NHAN_VIEN_DAO_TAO", "demo_truongkhoa", "TRUONG_KHOA",
+        String expectedRole = Map.of("demo_giaovu","GIAO_VU","demo_pdt", "NHAN_VIEN_DAO_TAO", "demo_truongkhoa", "TRUONG_KHOA",
                 "demo01", "SINH_VIEN", "demo02", "SINH_VIEN", "demo_gv", "GIANG_VIEN_HUONG_DAN",
                 "demo_admin", "QUAN_TRI").get(username);
         check(expectedRole != null && response.path("role").asText().equals(expectedRole),

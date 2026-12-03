@@ -32,13 +32,13 @@ Mặc định server dùng cấu hình `demo` lưu dữ liệu trong bộ nhớ.
 | `demo_truongkhoa` | Trưởng khoa, xem và duyệt hoặc từ chối hồ sơ đang chờ duyệt |
 | `demo_admin` | Quản trị viên, xem hồ sơ |
 
-Đăng nhập `demo_pdt` để tạo đợt, gửi Trưởng khoa duyệt, mở đăng ký và xét điều kiện; dùng `demo_truongkhoa` để duyệt đợt và xử lý hồ sơ. Trong Swing, các chức năng của Phòng Đào tạo nằm ở tab **Đợt thực tập** và **Xét điều kiện**. Sinh viên `demo01` có thể nộp hồ sơ. Các vai trò nhân sự có menu theo quyền. Tên cũ `sv01`, `sv02` và `truongkhoa` vẫn dùng được trong chế độ demo.
+Đăng nhập `demo_pdt` và `demo_ctsv` để xét sơ bộ, bàn giao danh sách đủ điều kiện; đăng nhập `demo_giaovu` để tạo đợt, gửi Trưởng khoa duyệt và mở đăng ký; dùng `demo_truongkhoa` để duyệt đợt và xử lý hồ sơ. Trong Swing, các chức năng của Phòng Đào tạo nằm ở tab **Đợt thực tập** và **Xét điều kiện**. Sinh viên `demo01` có thể nộp hồ sơ. Các vai trò nhân sự có menu theo quyền. Tên cũ `sv01`, `sv02` và `truongkhoa` vẫn dùng được trong chế độ demo.
 
 ## REST API và quyền truy cập
 
 Đăng nhập qua `POST /api/auth/login` với JSON `{ "username": "demo01", "password": "Demo@12345" }`. Phản hồi trả về token phiên, role và menu phù hợp. Gửi token ở header `Authorization: Bearer <token>`. `GET /api/auth/me` xác thực phiên hiện tại; `POST /api/auth/logout` kết thúc phiên. Phiên hết hạn sau 2 giờ hoặc khi đăng xuất.
 
-Các route chính: `GET/POST /api/rounds`, `PUT /api/rounds/{id}/status`, `GET/POST /api/rounds/{id}/eligibility`, `GET /api/students?departmentId={id}`, `POST /api/dossiers`, `GET /api/dossiers`, `POST /api/dossiers/{id}/advisor`, `POST /api/dossiers/{id}/organisation`, `POST /api/dossiers/{id}/decision`, `POST /api/dossiers/{id}/intake` và `GET /api/monitoring/intake`. Route tạo đợt/xét điều kiện chỉ dành cho Phòng Đào tạo và quản trị; duyệt đợt/hồ sơ chỉ dành cho Trưởng khoa có phạm vi; xác nhận tiếp nhận dành cho Phòng Đào tạo; sinh viên chỉ được nộp hồ sơ của mình. API trả HTTP 401 nếu chưa đăng nhập, 403 nếu sai role, 400 nếu dữ liệu hoặc chuyển trạng thái không hợp lệ.
+Các route chính: `GET/POST /api/rounds`, `PUT /api/rounds/{id}/status`, `GET/POST /api/rounds/{id}/eligibility`, `GET /api/students?departmentId={id}`, `POST /api/dossiers`, `GET /api/dossiers`, `POST /api/dossiers/{id}/advisor`, `POST /api/dossiers/{id}/organisation`, `POST /api/dossiers/{id}/decision`, `POST /api/dossiers/{id}/intake` và `GET /api/monitoring/intake`. Tạo đợt dành cho Giáo vụ Khoa và quản trị sau khi có danh sách sơ bộ bàn giao; xét điều kiện học vụ dành cho Phòng Đào tạo và quản trị; duyệt đợt/hồ sơ chỉ dành cho Trưởng khoa có phạm vi; chuyển hồ sơ sang đơn vị dành cho Giáo vụ sau khi giấy giới thiệu đã phát hành; sinh viên chỉ được nộp hồ sơ của mình. API trả HTTP 401 nếu chưa đăng nhập, 403 nếu sai role, 400 nếu dữ liệu hoặc chuyển trạng thái không hợp lệ.
 
 Sinh viên dùng `GET /api/me/ket-qua` để xem điểm và nhận xét của chính mình. API chỉ trả các kết quả có trạng thái `DA_GHI_NHAN`; `[]` nghĩa là chưa có kết quả được công bố, còn điểm `0.00` là một kết quả hợp lệ.
 
@@ -143,3 +143,28 @@ Kiểm thử:
 ```
 
 `nhapDiemSmoke` kiểm tra qua kết nối TCP thật: quyền/phạm vi, cấu hình, ô trống và 0, điểm ngoài thang, lưu lô nguyên tử, thiếu điểm, trọng số, kết quả 7,60, tranh chấp phiên bản, khóa sau gửi, lịch sử và không công bố sớm. `nhapDiemUiSmoke` mở Swing với server TCP và dữ liệu demo riêng, kiểm tra toàn bộ thao tác UI đến gửi duyệt rồi tự đóng. Bài UI cần desktop có thể mở cửa sổ. Các bài này dùng demo, chưa thay thế kiểm thử tích hợp MySQL thật và luồng F7 đầy đủ với các phân hệ tiếp nhận phía sau.
+
+## Bổ sung luồng theo slide trên nhánh hailn
+
+Sau các script cơ sở dữ liệu hiện có, chạy thêm `database/luong_ban_giao.sql`. Script bổ sung trạng thái và nhật ký bàn giao, không đặt lại hồ sơ đang có. Tài khoản mẫu Giáo vụ được gắn về Khoa 1, cùng phạm vi sinh viên và lãnh đạo Khoa mẫu.
+
+Luồng chính trên web:
+
+1. PĐT và CTSV dùng **Xét sơ bộ và bàn giao**: đề xuất, đối chiếu hai mảng độc lập, giải quyết ngoại lệ rồi PĐT bàn giao danh sách đạt cho Khoa. Giáo vụ chỉ lập đợt có danh sách đã bàn giao.
+2. Sinh viên đăng ký. Giáo vụ kiểm tra vòng 1 rồi chuyển PĐT/CTSV xác minh. Bốn kết luận là đạt, cần bổ sung kèm hạn, không đủ điều kiện, chờ xử lý ngoại lệ. Phó phòng chỉ quyết định kiểm tra lại hoặc không đạt, không bỏ qua điều kiện.
+3. Sau hai xác minh đạt, Giáo vụ kiểm tra vòng 2 với checklist đơn vị, vị trí, mô tả, thời gian, người hướng dẫn và điều kiện; Phó khoa thẩm định rồi Trưởng khoa quyết định.
+4. Giáo vụ soạn giấy giới thiệu; Trưởng khoa ký; Hành chính đóng dấu và phát hành; Giáo vụ chuyển đơn vị tiếp nhận, đơn vị phân công người quản lý và hướng dẫn.
+5. Đề cương đủ ba chữ ký; lập lịch, ghi và xác nhận nhật ký, hoàn thành công việc và hai phiếu riêng. Đơn vị xác nhận hoàn thành; sinh viên nộp báo cáo; Giáo vụ đối soát bộ hồ sơ cuối kỳ trước Phó khoa thẩm định, Trưởng khoa duyệt, PĐT ghi nhận và sinh viên tra cứu kết quả. Xác nhận lại của đơn vị làm mất hiệu lực checklist và thẩm định cũ.
+6. **Xử lý và bàn giao hồ sơ** hiển thị lịch sử, người gửi và từng người nhận cụ thể. **Điều hành Ban Giám hiệu** tổng hợp theo Khoa, đợt, đơn vị, trạng thái, tồn đọng, quá hạn và cảnh báo; có xuất CSV.
+
+Tài khoản bổ sung: `demo_giaovu`, `demo_phokhoa`, `demo_phophongpdt`, `demo_phophongctsv`, `demo_hanhchinh`, `demo_bgh`; cùng mật khẩu mẫu `Demo@12345`. Trong MySQL dùng `demo_donvi01`, `demo_quanlytt01`, `demo_huongdan01`; demo bộ nhớ bỏ hậu tố 01.
+
+Kiểm thử xuyên suốt: `gradlew.bat :server:workflowSlideSmoke`. Kiểm thử MySQL: đặt DB_URL tới **cơ sở dữ liệu thử nghiệm riêng**, DB_USER, DB_PASSWORD rồi chạy `gradlew.bat :server:workflowSlideSmoke -PsmokeMode=mysql`; kiểm thử có tạo hồ sơ và kết quả. Không dùng dữ liệu thật để chạy smoke test.
+
+Theo slide, hệ thống không tự đặt điểm đạt hay số ngày xử lý. Khi vận hành, nhập `INTERNSHIP_PASS_THRESHOLD` (0–10) theo quy chế đã duyệt trước khi xác nhận kết quả thực tập; từng hạn xử lý được ghi tại bước bàn giao tương ứng.
+
+Kiểm tra giao diện Swing của **Quy trình & bàn giao** theo 15 vai trò và ba hàng đợi: `gradlew.bat :client:workflowUiSmoke`. Bài dùng HTTP fixture trong bộ nhớ, không kết nối database.
+
+Mật khẩu MySQL chỉ truyền qua biến môi trường DB_PASSWORD; không ghi mật khẩu vào source hoặc application.properties. Giao diện web và cửa sổ Swing **Quy trình & bàn giao** hỗ trợ các bước mới theo vai trò; RMI vẫn dùng cho các màn hình nghiệp vụ cũ và đăng nhập, còn checklist/luồng mở qua REST.
+
+Để sao lưu metadata MySQL cùng các tệp minh chứng, dừng server và xem [hướng dẫn backup/khôi phục](docs/NGHIEM_THU_VA_SAO_LUU.md); script là `scripts/backup-workflow.ps1`.

@@ -1,7 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 const state = { auth: null, activeMenu: "dashboard", toastTimer: null, recordClose: null };
 
-const titles = {
+const titles = { preliminary:"Xét sơ bộ và bàn giao", "workflow-process":"Xử lý và bàn giao hồ sơ", executive:"Điều hành Ban Giám hiệu",
   dashboard: "Tổng quan",
   results: "Điểm và nhận xét", registration: "Đăng ký thực tập", "my-dossiers": "Hồ sơ của tôi", assigned: "Hồ sơ được phân công",
   review: "Duyệt hồ sơ", "missing-unit": "Hồ sơ thiếu đơn vị", rounds: "Kế hoạch và đợt",
@@ -130,12 +130,12 @@ function showApp(auth) {
     button.addEventListener("click", () => openMenu(item.id));
     menu.append(button);
   }
-  openMenu("dashboard");
+  openMenu(auth.role === "BAN_GIAM_HIEU" ? "executive" : "dashboard");
 }
 
 function roleLabel(role) {
   return ({SINH_VIEN:"Sinh viên",GIANG_VIEN_HUONG_DAN:"Giảng viên hướng dẫn",NGUOI_HUONG_DAN:"Giảng viên hướng dẫn",
-    NHAN_VIEN_DAO_TAO:"Phòng Đào tạo",GIAO_VU:"Phòng Đào tạo",PHO_PHONG_DAO_TAO:"Phòng Đào tạo",
+    NHAN_VIEN_DAO_TAO:"Phòng Đào tạo",GIAO_VU:"Giáo vụ Khoa",PHO_KHOA:"Phó khoa",PHO_PHONG_DAO_TAO:"Phó phòng Đào tạo",
     NHAN_VIEN_CTSV:"Phòng CTSV",PHO_PHONG_CTSV:"Phòng CTSV",TRUONG_KHOA:"Trưởng khoa",QUAN_TRI:"Quản trị viên",
     DON_VI_THUC_TAP:"Đơn vị thực tập",NGUOI_TIEP_NHAN:"Người tiếp nhận",NGUOI_QUAN_LY_THUC_TAP:"Quản lý thực tập",
     NGUOI_HUONG_DAN:"Người hướng dẫn tại đơn vị",CTSV:"Phòng Công tác sinh viên",
@@ -158,10 +158,15 @@ async function openMenu(id) {
   content.innerHTML = '<div class="empty">Đang tải…</div>';
   try {
     if (id === "dashboard") await renderDashboard(content);
+    else if (id === "preliminary") await renderPreliminaryProcess(content);
+    else if (id === "workflow-process") await renderWorkflowProcess(content);
+    else if (id === "executive") await renderExecutiveReport(content);
+    else if (id === "tracking") { window.location.href="/theodoi/index.html"; return; }
     else if (id === "notices") await renderNotices(content);
     else if (id === "documents") await renderDocuments(content);
     else if (id === "home-content") await renderHomeContent(content);
     else if (id === "rounds") await renderRounds(content);
+    else if (id === "school-plans") await renderSchoolPlans(content);
     else if (id === "eligibility") await renderEligibility(content);
     else if (id === "results") await renderResults(content);
     else if (id === "registration") await renderRegistration(content);
@@ -544,7 +549,7 @@ async function renderResults(root) {
 }
 
 async function renderRounds(root) {
-  const canCreate = ["NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO","GIAO_VU","QUAN_TRI"].includes(state.auth.role);
+  const canCreate = ["GIAO_VU","QUAN_TRI"].includes(state.auth.role);
   const [rounds, departments] = await Promise.all([api("/api/rounds"), canCreate ? api("/api/departments") : Promise.resolve([])]);
   root.innerHTML = intro("Kế hoạch và đợt thực tập", "Tạo đợt ở trạng thái nháp, gửi Trưởng khoa duyệt rồi mới mở đăng ký.")
     + (canCreate ? `<form id="round-form" class="card"><h3>Tạo kế hoạch / đợt</h3><div class="form-grid">
@@ -687,17 +692,19 @@ async function renderEligibility(root) {
 }
 
 async function renderRegistration(root) {
-  const [rounds, organisations] = await Promise.all([api("/api/rounds"),api("/api/organisations")]);
+  const [rounds, organisations,advisors] = await Promise.all([api("/api/rounds"),api("/api/organisations"),api("/api/advisors")]);
   root.innerHTML = intro("Nộp hồ sơ thực tập", "Nếu chưa có đơn vị, gửi hồ sơ sang hàng đợi Trưởng khoa xử lý.")
     + `<form id="registration-form" class="card"><h3>Thông tin đăng ký</h3><div class="form-grid">
       <label>Đợt<select name="roundId" required ${rounds.length ? "" : "disabled"}>${rounds.length ? rounds.map(r=>`<option value="${r.id}">${escapeHtml(r.name)}</option>`).join("") : '<option value="">Không có đợt đang mở đủ điều kiện</option>'}</select></label>
       <label>Đơn vị thực tập<select name="organisationId"><option value="0">Chưa có đơn vị — cần Trưởng khoa hỗ trợ</option>${organisations.map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join("")}</select></label>
-      <label>Vị trí dự kiến<input name="position" required maxlength="200"></label>
+      <label>Đề nghị giảng viên hướng dẫn<select name="advisorAccountId"><option value="">Nhờ Khoa phân công</option>${advisors.map(a=>`<option value="${a.accountId}">${escapeHtml(a.fullName)}</option>`).join("")}</select></label><label>Vị trí dự kiến<input name="position" required maxlength="200"></label>
       <label class="wide">Mô tả công việc<textarea name="description" maxlength="4000"></textarea></label>
-      </div><div class="form-actions"><button ${rounds.length?"":"disabled"}>Nộp hồ sơ</button></div>${rounds.length ? "" : '<p class="hint">Chỉ đợt đang mở và đã có kết luận đạt mới hiện ở đây.</p>'}</form>`;
+      </div><div class="form-actions"><button ${rounds.length?"":"disabled"}>Nộp hồ sơ</button><button type="button" class="secondary" id="save-registration-draft">Lưu nháp</button></div>${rounds.length ? "" : '<p class="hint">Chỉ đợt đang mở và đã có kết luận đạt mới hiện ở đây.</p>'}</form>`;
+  const savedDraft=await api("/api/quy-trinh/nhap");for(const field of $("#registration-form").elements)if(savedDraft.values["draft."+field.name]!=null)field.value=savedDraft.values["draft."+field.name];
+  $("#save-registration-draft").onclick=async()=>{try{await api("/api/quy-trinh/nhap",{method:"POST",body:{action:"LUU_NHAP",note:"Sinh viên lưu nháp",data:Object.fromEntries(new FormData($("#registration-form")))}});notify("Đã lưu nháp, chưa nộp hồ sơ.");}catch(e){notify(e.message,true);}};
   $("#registration-form").addEventListener("submit", async event=>{
     event.preventDefault(); const form=Object.fromEntries(new FormData(event.currentTarget));
-    try { await api("/api/dossiers", {method:"POST",body:{roundId:Number(form.roundId),organisationId:Number(form.organisationId),position:form.position,description:form.description}}); notify("Đã nộp hồ sơ."); await openMenu("my-dossiers"); }
+    try { await api("/api/dossiers", {method:"POST",body:{roundId:Number(form.roundId),organisationId:Number(form.organisationId),position:form.position,description:form.description,advisorAccountId:form.advisorAccountId?Number(form.advisorAccountId):null}}); notify("Đã nộp hồ sơ."); await openMenu("my-dossiers"); }
     catch(error){notify(error.message,true);}
   });
 }
@@ -758,11 +765,12 @@ async function requestVerificationDialog(history) {
     host.innerHTML = `<div class="dialog-backdrop"><section class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="verify-title">
       <header class="dialog-header"><div><span class="eyebrow">KIỂM TRA HỒ SƠ</span><h2 id="verify-title">Xác minh hồ sơ thực tập</h2></div><button type="button" class="icon-button" data-verify-cancel aria-label="Đóng">×</button></header>
       <div class="dialog-body">${entries ? `<details class="verification-history"><summary>Lịch sử xác minh (${history.length})</summary><ul>${entries}</ul></details>` : ""}
-        <form id="verify-form" class="form-grid"><label>Kết luận<select name="result"><option value="DAT">Đạt, chuyển bước tiếp theo</option><option value="CAN_BO_SUNG">Yêu cầu sinh viên bổ sung</option></select></label>
+        <form id="verify-form" class="form-grid"><label>Kết luận<select name="result"><option value="DAT">Đạt, chuyển bước tiếp theo</option><option value="CAN_BO_SUNG">Yêu cầu sinh viên bổ sung</option><option value="KHONG_DAT">Không đủ điều kiện</option><option value="CHO_NGOAI_LE">Chờ xử lý ngoại lệ</option></select></label><label>Hạn bổ sung (nếu yêu cầu bổ sung)<input type="date" name="deadline"></label><label>Hạn xử lý cho người nhận (theo quy chế, nếu áp dụng)<input type="date" name="taskDeadline"></label>
         <label class="span-all">Nhận xét / nội dung cần bổ sung<textarea name="reason" rows="3" maxlength="4000" placeholder="Bắt buộc nếu yêu cầu bổ sung"></textarea></label>
         <label class="span-all">Giấy tờ hoặc nội dung đã đối chiếu<textarea name="evidence" rows="3" maxlength="4000" required placeholder="Ghi rõ nguồn thông tin / minh chứng kiểm tra"></textarea></label></form>
       </div><footer class="dialog-actions"><button type="button" class="secondary" data-verify-cancel>Hủy</button><button type="button" data-verify-submit>Ghi nhận xác minh</button></footer>
     </section></div>`;
+    bindEvidenceFields(host).catch(e=>notify(e.message,true));
     const backdrop=host.querySelector(".dialog-backdrop"), form=host.querySelector("#verify-form"); let finished=false;
     const finish=value=>{if(finished)return;finished=true;document.removeEventListener("keydown",onKey);host.innerHTML="";resolve(value);};
     const onKey=e=>{if(e.key==="Escape")finish(null);}; document.addEventListener("keydown",onKey);
@@ -770,7 +778,8 @@ async function requestVerificationDialog(history) {
     host.querySelector("[data-verify-submit]").addEventListener("click",()=>{
       if(!form.reportValidity())return;const fields=Object.fromEntries(new FormData(form));
       if(fields.result==="CAN_BO_SUNG"&&!fields.reason.trim()){notify("Nhập nội dung sinh viên cần bổ sung.",true);form.elements.reason.focus();return;}
-      finish({passed:fields.result==="DAT",reason:fields.reason.trim(),evidence:fields.evidence.trim()});
+      if(fields.result==="CAN_BO_SUNG"&&!fields.deadline){notify("Chọn hạn bổ sung.",true);return;}
+      finish({passed:fields.result==="DAT",result:fields.result,deadline:fields.deadline||null,taskDeadline:fields.taskDeadline||null,reason:fields.reason.trim(),evidence:fields.evidence.trim()});
     });
     backdrop.addEventListener("click",e=>{if(e.target===backdrop)finish(null);});form.elements.result.focus();
   });
@@ -807,7 +816,7 @@ async function requestDocumentDraftDialog(template) {
         <label class="span-all">Mục tiêu<textarea name="objectives" rows="2" maxlength="10000" ${letter?"":"required"}>${escapeHtml(template.objectives)}</textarea></label>
         <label class="span-all">Nội dung<textarea name="content" rows="5" maxlength="20000" required>${escapeHtml(template.content)}</textarea></label>
         <label class="span-all">Kết quả dự kiến<textarea name="expectedResults" rows="2" maxlength="10000" ${letter?"":"required"}>${escapeHtml(template.expectedResults)}</textarea></label>
-        <label class="span-all">Nơi nhận<input name="recipient" maxlength="200" ${letter?"required":""}></label>
+        <label>Số bản<input name="copies" type="number" min="1" max="100" value="1"></label><label>Phụ lục<input name="appendices" maxlength="2000"></label><label class="span-all">Nơi nhận<input name="recipient" maxlength="200" ${letter?"required":""}></label>
       </form><footer class="dialog-actions"><button type="button" class="secondary" data-doc-cancel>Hủy</button><button type="button" data-doc-save>Tạo phiên bản nháp</button></footer>
     </section></div>`;
     const backdrop=host.querySelector(".dialog-backdrop"),form=host.querySelector("#doc-draft-form");let finished=false;
@@ -828,7 +837,7 @@ async function renderDocuments(root) {
   const role=state.auth.role, templateType=role==="SINH_VIEN"?"DE_CUONG":role==="GIAO_VU"?"GIAY_GIOI_THIEU":"";
   root.innerHTML=intro("Văn bản và ký duyệt","Tạo đề cương, trình ký theo đúng vai trò, đóng dấu, phát hành và tra cứu lịch sử từng phiên bản.")+
     `<section class="card"><div class="form-grid"><label class="span-all">Hồ sơ thực tập<select id="documents-dossier">${dossiers.map(item=>`<option value="${item.id}">#${item.id} · ${escapeHtml(item.student)} · ${escapeHtml(item.round)} · ${escapeHtml(item.organisation)}</option>`).join("")}</select></label>
-      <div class="form-actions"><button type="button" id="documents-open" ${dossiers.length?"":"disabled"}>Mở văn bản</button>${templateType?`<button type="button" id="documents-create">Tạo ${templateType==="DE_CUONG"?"đề cương":"giấy giới thiệu"}</button>`:""}</div></div></section>
+      <div class="form-actions"><button type="button" id="documents-open" ${dossiers.length?"":"disabled"}>Mở văn bản</button>${templateType?`${role==="GIAO_VU"?'<select id="document-type"><option value="GIAY_GIOI_THIEU">Giấy giới thiệu</option><option value="QUYET_DINH">Quyết định</option></select>':""}<button type="button" id="documents-create">Tạo ${templateType==="DE_CUONG"?"đề cương":"giấy giới thiệu"}</button>`:""}</div></div></section>
       <section id="document-workspace"></section>`;
   const picker=root.querySelector("#documents-dossier"), workspace=root.querySelector("#document-workspace");
   async function loadVersions() {
@@ -838,14 +847,14 @@ async function renderDocuments(root) {
       const versions=await api(`/api/van-ban/ho-so/${dossierId}`);
       const dossier=dossiers.find(item=>String(item.id)===dossierId);
       workspace.innerHTML=versions.length?versions.map(version=>{
-        const canSubmit=version.status==="NHAP"&&((version.type==="DE_CUONG"&&role==="SINH_VIEN")||(version.type==="GIAY_GIOI_THIEU"&&role==="GIAO_VU"));
-        const canSign=version.status==="CHO_KY"&&((version.type==="GIAY_GIOI_THIEU"&&role==="TRUONG_KHOA")||(version.type==="DE_CUONG"&&["SINH_VIEN","NHAN_VIEN_CTSV","PHO_PHONG_CTSV","GIANG_VIEN_HUONG_DAN","NGUOI_HUONG_DAN"].includes(role)));
-        const canStamp=version.type==="GIAY_GIOI_THIEU"&&version.status==="DA_KY"&&role==="HANH_CHINH";
-        const canIssue=version.type==="GIAY_GIOI_THIEU"&&version.status==="DA_DONG_DAU"&&role==="HANH_CHINH";
-        const canReceive=version.type==="GIAY_GIOI_THIEU"&&version.status==="DA_PHAT_HANH"&&!version.returnedAt&&role==="HANH_CHINH";
+        const canSubmit=version.status==="NHAP"&&((version.type==="DE_CUONG"&&role==="SINH_VIEN")||(["GIAY_GIOI_THIEU","QUYET_DINH"].includes(version.type)&&role==="GIAO_VU"));
+        const canSign=version.status==="CHO_KY"&&((["GIAY_GIOI_THIEU","QUYET_DINH"].includes(version.type)&&role==="TRUONG_KHOA")||(version.type==="DE_CUONG"&&["SINH_VIEN","NHAN_VIEN_CTSV","PHO_PHONG_CTSV","GIANG_VIEN_HUONG_DAN","NGUOI_HUONG_DAN"].includes(role)));
+        const canStamp=["GIAY_GIOI_THIEU","QUYET_DINH"].includes(version.type)&&version.status==="DA_KY"&&role==="HANH_CHINH";
+        const canIssue=["GIAY_GIOI_THIEU","QUYET_DINH"].includes(version.type)&&version.status==="DA_DONG_DAU"&&role==="HANH_CHINH";
+        const canReceive=["GIAY_GIOI_THIEU","QUYET_DINH"].includes(version.type)&&version.status==="DA_PHAT_HANH"&&!version.returnedAt&&role==="HANH_CHINH";
         const actions=[canSubmit?`<button data-doc-action="SUBMIT" data-type="${version.type}" data-revision="${version.revision}">Gửi trình ký</button>`:"",
           canSign?`<button data-doc-action="SIGN" data-type="${version.type}" data-revision="${version.revision}">Ký xác nhận</button>`:"",
-          canStamp?`<button data-doc-action="STAMP" data-type="${version.type}" data-revision="${version.revision}">Đóng dấu</button>`:"",
+          canStamp?`<button data-doc-action="CHECK_ADMIN" data-type="${version.type}" data-revision="${version.revision}">Kiểm tra Hành chính</button><button data-doc-action="RETURN" data-type="${version.type}" data-revision="${version.revision}">Trả lại</button><button data-doc-action="STAMP" data-type="${version.type}" data-revision="${version.revision}">Đóng dấu</button>`:"",
           canIssue?`<button data-doc-action="ISSUE" data-type="${version.type}" data-revision="${version.revision}">Phát hành</button>`:"",
           canReceive?`<button data-doc-action="RECEIVE" data-type="${version.type}" data-revision="${version.revision}">Ghi nhận nhận lại</button>`:""].filter(Boolean).join("");
         const signatures=(version.signatures||[]).map(signature=>`<li>${escapeHtml(roleLabel(signature.role))}: ${escapeHtml(signature.name)} · ${escapeHtml(formatDateText(signature.signedAt))}</li>`).join("");
@@ -860,6 +869,8 @@ async function renderDocuments(root) {
       }).join(""):`<section class="card empty">Hồ sơ #${escapeHtml(dossierId)} chưa có phiên bản văn bản. ${dossier?`Trạng thái hồ sơ: ${escapeHtml(statusPill(dossier.status))}`:""}</section>`;
       workspace.querySelectorAll("[data-doc-action]").forEach(button=>button.addEventListener("click",async()=>{
         let detail="";
+        if(button.dataset.docAction==="CHECK_ADMIN"){const ok=await confirmDialog("Kiểm tra Hành chính","Xác nhận đủ: đúng thẩm quyền, thể thức, số văn bản, phụ lục, danh sách và hiệu lực phê duyệt.");if(!ok)return;detail="THAM_QUYEN,THE_THUC,SO_VAN_BAN,PHU_LUC,DANH_SACH,HIEU_LUC";}
+        if(button.dataset.docAction==="RETURN"){detail=await requestText("Trả văn bản","Ghi rõ nội dung sai hoặc thiếu cần Giáo vụ sửa.","Lý do");if(!detail)return;}
         if(button.dataset.docAction==="RECEIVE") {detail=await requestText("Ghi nhận ngày nhận lại","Nhập ngày nhận lại theo dạng yyyy-MM-dd.","Ngày nhận lại");if(!detail)return;}
         try {await api(`/api/van-ban/ho-so/${dossierId}/thao-tac`,{method:"POST",body:{type:button.dataset.type,revision:Number(button.dataset.revision),action:button.dataset.docAction,detail}});notify("Đã cập nhật trạng thái văn bản.");await loadVersions();}
         catch(error){notify(error.message,true);}
@@ -869,7 +880,7 @@ async function renderDocuments(root) {
   root.querySelector("#documents-open")?.addEventListener("click",loadVersions);
   picker.addEventListener("change",loadVersions);
   root.querySelector("#documents-create")?.addEventListener("click",async()=>{
-    const template=templates.find(item=>item.type===templateType);if(!template){notify("Không tìm thấy mẫu văn bản.",true);return;}
+    const template=templates.find(item=>item.type===(root.querySelector("#document-type")?.value||templateType));if(!template){notify("Không tìm thấy mẫu văn bản.",true);return;}
     const draft=await requestDocumentDraftDialog(template);if(!draft)return;
     try{await api(`/api/van-ban/ho-so/${picker.value}`,{method:"POST",body:draft});notify("Đã tạo phiên bản văn bản nháp.");await loadVersions();}
     catch(error){notify(error.message,true);}
@@ -880,15 +891,16 @@ async function renderDocuments(root) {
 
 async function renderDossiers(root, menuId) {
   const canAssign = ["NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO","GIAO_VU","TRUONG_KHOA","QUAN_TRI"].includes(state.auth.role);
-  const canReceive = ["NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO","GIAO_VU","QUAN_TRI"].includes(state.auth.role);
+  const canReceive = state.auth.role === "GIAO_VU";
   const canFacultyReview = state.auth.role === "PHO_KHOA";
   const canUnitDecision = ["DON_VI_THUC_TAP","NGUOI_TIEP_NHAN","NGUOI_QUAN_LY_THUC_TAP"].includes(state.auth.role);
-  const canVerifyDossier = ["NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO","GIAO_VU","NHAN_VIEN_CTSV","PHO_PHONG_CTSV"].includes(state.auth.role);
+  const canVerifyDossier = ["NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO","NHAN_VIEN_CTSV","PHO_PHONG_CTSV"].includes(state.auth.role);
   const canSupplementDossier = state.auth.role === "SINH_VIEN";
   let advisors=[], organisations=[];
   if (canAssign) [advisors,organisations]=await Promise.all([api("/api/advisors"),api("/api/organisations")]);
   const path = menuId === "monitoring" ? "/api/monitoring/intake" : "/api/dossiers";
   const dossiers = await api(path);
+  const processes = new Map((await api("/api/quy-trinh/ho-so")).map(c=>[c.dossier.id,c.process.values.stage]));
   const filterStatus = menuId === "unit-intake" ? "DA_TIEP_NHAN" : menuId === "missing-unit" ? "CHO_GOI_DON_VI" : menuId === "review" ? "CHO_DUYET" : null;
   const visible = filterStatus ? dossiers.filter(item=>item.status===filterStatus) : dossiers;
   const introText = menuId === "missing-unit" ? "Hồ sơ chưa có đơn vị được chuyển vào hàng đợi để Trưởng khoa / Phòng Đào tạo hỗ trợ."
@@ -899,16 +911,17 @@ async function renderDossiers(root, menuId) {
   root.innerHTML = intro(titles[menuId] || "Hồ sơ", introText) + `<div class="card"><div id="dossier-table"></div></div>`;
   const rows = visible.map(item=>{
     const actions=[];
-    if (canAssign) {
+    const phase=processes.get(item.id);
+    if (canAssign && ["GIAO_VU_VONG_1","CHO_XAC_MINH","GIAO_VU_VONG_2"].includes(phase)) {
       actions.push(`<select data-advisor-for="${item.id}"><option value="">Chọn GVHD</option>${advisors.map(a=>`<option value="${a.accountId}" ${a.accountId===item.advisorAccountId?"selected":""}>${escapeHtml(a.fullName)}</option>`).join("")}</select><button data-assign-advisor="${item.id}">Gán GVHD</button>`);
       if (item.status === "CHO_GOI_DON_VI") actions.push(`<select data-org-for="${item.id}"><option value="">Chọn đơn vị</option>${organisations.map(o=>`<option value="${o.id}">${escapeHtml(o.name)}</option>`).join("")}</select><button data-assign-org="${item.id}">Bổ sung đơn vị</button>`);
     }
-    if (canReceive && item.status === "CHO_TIEP_NHAN") actions.push(`<button data-receive="${item.id}">Xác nhận tiếp nhận</button>`);
+    if (canReceive && phase === "DA_PHAT_HANH") actions.push(`<button data-receive="${item.id}">Xác nhận tiếp nhận</button>`);
     if (canUnitDecision && menuId === "unit-intake" && item.status === "DA_TIEP_NHAN") actions.push(`<button data-unit-decision="${item.id}">Phản hồi đơn vị</button>`);
-    if (canVerifyDossier && ["CHO_DUYET","CHO_BO_SUNG"].includes(item.status)) actions.push(`<button data-verify-dossier="${item.id}">Xác minh ${state.auth.role.includes("CTSV") ? "CTSV" : "PĐT"}</button>`);
+    if (canVerifyDossier && phase === "CHO_XAC_MINH") actions.push(`<button data-verify-dossier="${item.id}">Xác minh ${state.auth.role.includes("CTSV") ? "CTSV" : "PĐT"}</button>`);
     if (canSupplementDossier && item.status === "CHO_BO_SUNG") actions.push(`<button data-supplement-dossier="${item.id}">Bổ sung hồ sơ</button>`);
-    if (canFacultyReview && item.status === "CHO_DUYET") actions.push(`<button data-faculty-review="${item.id}">Rà soát chuyên môn</button>`);
-    if (state.auth.role === "TRUONG_KHOA" && item.status === "CHO_DUYET") actions.push(`<button data-decision="${item.id}" data-approve="true">Duyệt</button><button class="danger" data-decision="${item.id}" data-approve="false">Từ chối</button>`);
+    if (canFacultyReview && phase === "CHO_PHO_KHOA") actions.push(`<button data-faculty-review="${item.id}">Rà soát chuyên môn</button>`);
+    if (state.auth.role === "TRUONG_KHOA" && phase === "CHO_TRUONG_KHOA") actions.push(`<button data-decision="${item.id}" data-approve="true">Duyệt</button><button class="danger" data-decision="${item.id}" data-approve="false">Từ chối</button>`);
     return `<tr><td>${item.id}</td><td>${escapeHtml(item.studentCode)} · ${escapeHtml(item.studentName)}</td><td>${escapeHtml(item.roundName)}</td><td>${escapeHtml(item.organisationName)}</td><td>${escapeHtml(item.position)}</td><td>${escapeHtml(item.advisorName || "Chưa phân công")}</td><td>${statusPill(item.status)}</td><td><div class="row-actions">${actions.join("")}</div></td></tr>`;
   });
   $("#dossier-table").innerHTML = table(["Mã","Sinh viên","Đợt","Đơn vị","Vị trí","GVHD","Trạng thái","Thao tác"], rows);
@@ -1133,11 +1146,14 @@ async function showGradeHistory(history) {
 }
 
 async function renderGradeStats(root) {
-  const classes=await api("/api/lop-hoc-phan");
+  const [classes,semesters]=await Promise.all([api("/api/lop-hoc-phan"),api("/api/hoc-ky")]);
   root.innerHTML=intro("Thống kê điểm","Số sinh viên có/chưa có điểm phản ánh đúng danh sách lớp. Tỷ lệ đạt chỉ hiện khi nhập ngưỡng đạt.")
-    +`<div class="card"><div class="form-grid"><label>Lớp học phần<select id="stats-class">${classes.map(c=>`<option value="${c.id}">${escapeHtml(c.code)} · ${escapeHtml(c.course.name)}</option>`).join("")}</select></label><label>Ngưỡng đạt (0–10, tùy chọn)<input id="stats-threshold" type="number" min="0" max="10" step="0.01" placeholder="Ví dụ: 5"></label><div class="form-actions"><button id="stats-load">Xem thống kê</button></div></div></div><div id="stats-result"></div>`;
-  if(!classes.length){root.querySelector("#stats-result").innerHTML='<div class="card empty">Chưa có lớp học phần.</div>';return;}
+    +`<div class="card"><h3>Theo lớp học phần</h3><div class="form-grid"><label>Lớp học phần<select id="stats-class">${classes.map(c=>`<option value="${c.id}">${escapeHtml(c.code)} · ${escapeHtml(c.course.name)}</option>`).join("")}</select></label><label>Ngưỡng đạt (0–10, tùy chọn)<input id="stats-threshold" type="number" min="0" max="10" step="0.01" placeholder="Ví dụ: 5"></label><div class="form-actions"><button id="stats-load">Xem thống kê lớp</button></div></div><div id="stats-result"></div></div>
+    <div class="card"><h3>Tổng hợp theo học kỳ</h3><p class="hint">Gộp các lớp trong học kỳ đã chọn; tỷ lệ đạt dùng ngưỡng theo quy chế.</p><div class="form-grid"><label>Học kỳ<select id="stats-semester">${semesters.map(s=>`<option value="${s.id}">${escapeHtml(s.name)} · ${escapeHtml(s.schoolYear)}</option>`).join("")}</select></label><label>Ngưỡng đạt (0–10, tùy chọn)<input id="semester-threshold" type="number" min="0" max="10" step="0.01" placeholder="Ví dụ: 5"></label><div class="form-actions"><button id="semester-stats-load">Xem tổng hợp học kỳ</button></div></div><div id="semester-stats-result"></div></div>`;
+  if(!classes.length){root.querySelector("#stats-result").innerHTML='<p class="hint">Chưa có lớp học phần để thống kê riêng.</p>';root.querySelector("#stats-load").disabled=true;}
+  if(!semesters.length){root.querySelector("#semester-stats-result").innerHTML='<p class="hint">Chưa có học kỳ để tổng hợp.</p>';root.querySelector("#semester-stats-load").disabled=true;}
   root.querySelector("#stats-load").addEventListener("click",async()=>{const classId=Number(root.querySelector("#stats-class").value),threshold=root.querySelector("#stats-threshold").value;try{const data=await api(`/api/bang-diem/${classId}/thong-ke${threshold===""?"":`?nguongDat=${encodeURIComponent(threshold)}`}`);root.querySelector("#stats-result").innerHTML=`<div class="stats-grid"><div class="stat-card"><span>Tổng sinh viên</span><strong>${data.totalStudents}</strong></div><div class="stat-card"><span>Đã có điểm</span><strong>${data.withGrade}</strong></div><div class="stat-card"><span>Chưa nhập đủ</span><strong>${data.withoutGrade}</strong></div><div class="stat-card"><span>Vắng có lý do</span><strong>${data.excusedAbsent}</strong></div><div class="stat-card"><span>Đạt theo ngưỡng</span><strong>${threshold===""?"—":data.passed}</strong></div><div class="stat-card"><span>Tỷ lệ đạt</span><strong>${data.passRate==null?"—":`${Number(data.passRate).toFixed(2)}%`}</strong></div></div><p class="hint stats-note">${threshold===""?"Chưa áp dụng ngưỡng đạt; nhập ngưỡng theo quy chế đã thống nhất để tính tỷ lệ.":`Tính trên ${data.withGrade} sinh viên có điểm, với ngưỡng ${Number(data.passingThreshold).toFixed(2)} / 10.`}</p>`;}catch(error){notify(error.message,true);}});
+  root.querySelector("#semester-stats-load").addEventListener("click",async()=>{const semesterId=Number(root.querySelector("#stats-semester").value),threshold=root.querySelector("#semester-threshold").value;try{const data=await api(`/api/bang-diem/thong-ke-hoc-ky?semesterId=${semesterId}${threshold===""?"":`&nguongDat=${encodeURIComponent(threshold)}`}`),names=new Map(classes.map(c=>[c.id,`${c.code} · ${c.course.name}`]));const pct=data.passRate==null?"—":`${Number(data.passRate).toFixed(2)}%`;root.querySelector("#semester-stats-result").innerHTML=`<div class="stats-grid"><div class="stat-card"><span>Sinh viên trong danh sách lớp</span><strong>${data.totalStudents}</strong></div><div class="stat-card"><span>Đã có điểm</span><strong>${data.withGrade}</strong></div><div class="stat-card"><span>Chưa nhập đủ</span><strong>${data.withoutGrade}</strong></div><div class="stat-card"><span>Vắng có lý do</span><strong>${data.excusedAbsent}</strong></div><div class="stat-card"><span>Đạt theo ngưỡng</span><strong>${threshold===""?"—":data.passed}</strong></div><div class="stat-card"><span>Tỷ lệ đạt</span><strong>${pct}</strong></div></div>${table(["Lớp học phần","Tổng SV","Có điểm","Chưa đủ","Vắng phép","Đạt","Tỷ lệ"],data.classes.map(s=>`<tr><td>${escapeHtml(names.get(s.classId)||`Lớp #${s.classId}`)}</td><td>${s.totalStudents}</td><td>${s.withGrade}</td><td>${s.withoutGrade}</td><td>${s.excusedAbsent}</td><td>${threshold===""?"—":s.passed}</td><td>${threshold===""||s.passRate==null?"—":`${Number(s.passRate).toFixed(2)}%`}</td></tr>`))}<p class="hint stats-note">${threshold===""?"Chưa áp dụng ngưỡng đạt; tỷ lệ không được tính.":`Tỷ lệ đạt tính trên ${data.withGrade} sinh viên có kết quả với ngưỡng ${Number(data.passingThreshold).toFixed(2)} / 10.`}</p>`;}catch(error){notify(error.message,true);}});
 }
 
 $("#toggle-password").addEventListener("click",()=>{

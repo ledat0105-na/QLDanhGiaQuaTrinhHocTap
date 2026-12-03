@@ -21,6 +21,8 @@ import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.InternshipRemote.Round;
 import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.server.model.WorkflowStore;
+import vn.quanlythuctap.server.model.WorkflowPipeline;
+import vn.quanlythuctap.server.model.WorkflowFlow;
 import vn.quanlythuctap.server.model.WorkflowStore.*;
 import vn.quanlythuctap.server.model.CourseGradeService;
 
@@ -29,14 +31,14 @@ import vn.quanlythuctap.server.model.CourseGradeService;
 public final class WorkflowApiController {
     public record RoundStatusRequest(String status) {}
     public record EligibilityRequest(long studentId, boolean eligible, String reason, List<CriterionDraft> criteria) {}
-    public record DossierRequest(long roundId, Long organisationId, String position, String description) {}
+    public record DossierRequest(long roundId, Long organisationId, String position, String description,Long advisorAccountId) {public DossierRequest(long roundId,Long organisationId,String position,String description){this(roundId,organisationId,position,description,null);}}
     public record AdvisorRequest(long advisorAccountId) {}
     public record OrganisationRequest(long organisationId) {}
     public record DecisionRequest(boolean approve, String reason) {}
     public record DossierReviewRequest(String comment) {}
     public record HostDecisionRequest(boolean accepted, String reason, Long managerAccountId, Long instructorAccountId,
                                       java.time.LocalDate startDate, java.time.LocalDate endDate, String location, String rules) {}
-    public record VerificationRequest(boolean passed, String reason, String evidence) {}
+    public record VerificationRequest(boolean passed, String reason, String evidence,String result,java.time.LocalDate deadline,java.time.LocalDate taskDeadline) {}
     public record SupplementRequest(String position, String description, String evidence) {}
     public record ApiMessage(String message) {}
     public record StudentGradeView(String semester, String schoolYear, String roundName, String classCode,
@@ -78,7 +80,7 @@ public final class WorkflowApiController {
     public PlanRound createRound(@RequestHeader(value = "Authorization", required = false) String authorization,
                                  @RequestBody RoundDraft draft) throws RemoteException, SQLException, BusinessException {
         Session session = current(authorization);
-        requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        requireRole(session, "GIAO_VU", "QUAN_TRI");
         validateRound(draft);
         var clean = new RoundDraft(draft.departmentId(), draft.name().trim(), draft.semester().trim(),
                 draft.schoolYear().trim(), draft.startDate(), draft.endDate(), draft.opensAt(), draft.closesAt(),
@@ -102,9 +104,9 @@ public final class WorkflowApiController {
     @GetMapping("/students")
     public List<StudentSummary> students(@RequestHeader(value = "Authorization", required = false) String authorization,
                                         @RequestParam(defaultValue = "0") long departmentId)
-            throws RemoteException, SQLException {
-        requireRole(current(authorization), "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
-        return store.listStudents(departmentId);
+            throws RemoteException, SQLException,BusinessException {
+        var actor=current(authorization);requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        return store.listStudents(store.scopedFaculty(actor.accountId(),departmentId));
     }
 
     @GetMapping("/departments")
@@ -117,8 +119,10 @@ public final class WorkflowApiController {
     @GetMapping("/rounds/{roundId}/eligibility")
     public List<EligibilityResult> eligibility(@RequestHeader(value = "Authorization", required = false) String authorization,
                                                 @PathVariable long roundId)
-            throws RemoteException, SQLException {
+            throws RemoteException, SQLException, BusinessException {
         requireRole(current(authorization), "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        var session=current(authorization);
+        if(store.listPlanRounds(session.accountId()).stream().noneMatch(r->r.id()==roundId))throw badRequest("Đợt ngoài phạm vi được phân công.");
         return store.listEligibility(roundId);
     }
 
@@ -127,7 +131,7 @@ public final class WorkflowApiController {
                                               @PathVariable long roundId, @RequestBody EligibilityRequest request)
             throws RemoteException, SQLException, BusinessException {
         Session session = current(authorization);
-        requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
         if (request == null || request.studentId() <= 0) throw badRequest("Chọn sinh viên cần xét.");
         if (request.reason() == null || request.reason().isBlank()) throw badRequest("Nhập lý do kết luận.");
         if (request.reason().length() > 10000) throw badRequest("Lý do kết luận tối đa 10.000 ký tự.");
@@ -158,7 +162,7 @@ public final class WorkflowApiController {
     @GetMapping("/advisors")
     public List<UserSummary> advisors(@RequestHeader(value = "Authorization", required = false) String authorization)
             throws RemoteException, SQLException {
-        requireRole(current(authorization), "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
+        requireRole(current(authorization), "SINH_VIEN", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
         return store.listAdvisors();
     }
 
@@ -202,15 +206,17 @@ public final class WorkflowApiController {
     @PostMapping("/dossiers")
     public ApiMessage submit(@RequestHeader(value = "Authorization", required = false) String authorization,
                              @RequestBody DossierRequest request)
-            throws RemoteException, BusinessException {
+            throws RemoteException, BusinessException,SQLException {
         Session session = current(authorization);
         requireRole(session, "SINH_VIEN");
         if (request == null || request.roundId() <= 0 || blank(request.position()))
             throw badRequest("Chọn đợt và nhập vị trí dự kiến.");
         if (request.position().length() > 200 || (request.description() != null && request.description().length() > 4000))
             throw badRequest("Vị trí tối đa 200 và mô tả tối đa 4.000 ký tự.");
+        if(request.advisorAccountId()!=null&&store.listAdvisors().stream().noneMatch(a->a.accountId()==request.advisorAccountId()))throw badRequest("GVHD không hợp lệ.");
         sessions.submit(session.token(), request.roundId(), request.organisationId() == null ? 0 : request.organisationId(),
                 request.position().trim(), request.description() == null ? "" : request.description().trim());
+        if(request.advisorAccountId()!=null){var item=store.listWorkflowDossiers(session.accountId()).stream().filter(d->d.roundId()==request.roundId()).findFirst().orElseThrow();long faculty=store.listStudents(0).stream().filter(x->x.accountId()==session.accountId()).findFirst().orElseThrow().departmentId();store.pipeline().change(WorkflowPipeline.dossier(item.id()),(c,old)->WorkflowFlow.move(store,old,session.accountId(),"DE_NGHI_GVHD","GIAO_VU",faculty,null,"Sinh viên đề nghị GVHD","",java.util.Map.of("proposedAdvisor",""+request.advisorAccountId())));}
         return new ApiMessage("Đã tiếp nhận hồ sơ.");
     }
 
@@ -241,7 +247,7 @@ public final class WorkflowApiController {
                                      @PathVariable long dossierId)
             throws RemoteException, SQLException, BusinessException {
         Session session = current(authorization);
-        requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        requireRole(session, "GIAO_VU");
         store.receiveDossier(accountId(session), dossierId);
         return new ApiMessage("Đã xác nhận tiếp nhận hồ sơ.");
     }
@@ -297,7 +303,7 @@ public final class WorkflowApiController {
         Session session = current(authorization);
         String domain = switch (session.role()) {
             case "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV" -> "CTSV";
-            case "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU" -> "DAO_TAO";
+            case "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO" -> "DAO_TAO";
             default -> throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Vai trò hiện tại không được xác minh hồ sơ.");
         };
         if (request == null || blank(request.evidence())) throw badRequest("Ghi rõ giấy tờ hoặc nội dung đã đối chiếu.");
@@ -305,7 +311,7 @@ public final class WorkflowApiController {
         if (request.reason() != null && request.reason().length() > 4000 || request.evidence().length() > 4000)
             throw badRequest("Nhận xét và minh chứng tối đa 4.000 ký tự.");
         store.verifyDossier(accountId(session), dossierId, domain,
-                new VerificationDraft(request.passed(), request.reason() == null ? "" : request.reason().trim(), request.evidence().trim()));
+                new VerificationDraft(request.passed(), request.reason() == null ? "" : request.reason().trim(), request.evidence().trim(),request.result(),request.deadline(),request.taskDeadline()));
         return new ApiMessage(request.passed() ? "Đã xác nhận hồ sơ đạt yêu cầu." : "Đã yêu cầu sinh viên bổ sung hồ sơ.");
     }
 
