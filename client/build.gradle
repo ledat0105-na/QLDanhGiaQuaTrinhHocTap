@@ -30,3 +30,15 @@ tasks.register('workflowUiSmoke', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.client.WorkflowWindowSmoke'
 }
+
+tasks.register('vanbanUiSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.DocumentClientSmoke'
+}
+
+tasks.register('desktopUiSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.DesktopSuiteSmoke'
+}

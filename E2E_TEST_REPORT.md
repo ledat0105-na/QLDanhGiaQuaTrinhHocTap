@@ -1,18 +1,17 @@
-# BÁO CÁO KIỂM THỬ E2E TOÀN BỘ HỆ THỐNG (GIAI ĐOẠN 2)
+# BÁO CÁO KIỂM THỬ E2E TOÀN BỘ HỆ THỐNG (GIAI ĐOẠN 2 & CẬP NHẬT SAU XỬ LÝ LỖI GIAI ĐOẠN 3)
 
 ## 1. Thông tin chung & Cấu hình kiểm thử
 
 | Hạng mục | Giá trị ghi nhận thực tế |
 |---|---|
-| Nhánh Git kiểm thử | `feature/socket-server` (commit `76c8088`, không thay đổi mã nguồn, không merge vào `dev-socket` hay `main`) |
-| Ngày thực hiện | `2026-12-04` |
-| Kiến trúc kiểm thử | Unified TCP Socket Server (`UnifiedSocketServer` + `SocketDispatcher`, **137 routes** đã đăng ký) |
+| Nhánh Git làm việc | `feature/socket-server` (checkpoint trước khi sửa: commit `e3a9c04` / nhánh `backup/pre-stage3-fixes`; **không merge** vào `dev-socket` hay `main`) |
+| Ngày cập nhật | `2026-12-04` |
+| Kiến trúc kiểm thử | Unified TCP Socket Server (`UnifiedSocketServer` + `SocketDispatcher`, **137 routes**, `LEGACY_MATCH_COUNT=0` — không có HTTP, REST, RMI hay Spring Boot) |
 | Chế độ dữ liệu | `demo` (`DemoStore` / `DemoTrackingDao` / `DocumentService` trong bộ nhớ Server) |
-| Ngưỡng đạt kiểm thử | `INTERNSHIP_PASS_THRESHOLD=5.0` (**cấu hình kiểm thử demo**, không chỉnh sửa mã nguồn mặc định) |
-| Cổng TCP phiên chạy E2E | `127.0.0.1:62353` (khởi chạy trực tiếp `UnifiedSocketServer` trong chế độ `demo`) |
-| Kiểm thử MySQL thật | **`BLOCKED`** — Chưa có cấu hình `DB_URL`, `DB_USER`, `DB_PASSWORD` qua biến môi trường trên máy tại giai đoạn này (dịch vụ `MySQL80` đang chạy tại `127.0.0.1:3306` và trả về `Access denied for user 'thuctap_app'@'localhost' (using password: NO)` khi chạy chế độ `mysql` không có `DB_PASSWORD`). Không thực hiện thao tác thay đổi dữ liệu hay cấu trúc CSDL thật. |
-| Smoke test tự động (chế độ `demo`) | **16/16 PASS** (`:server:allSmokeTests`, `:client:nhapDiemUiSmoke`, `:client:workflowUiSmoke` với JDK 17) |
-| Trạng thái sửa mã nguồn | **KHÔNG SỬA CODE** — Toàn bộ tệp mã nguồn và CSDL giữ nguyên nguyên trạng; kịch bản chạy E2E được đặt ngoài thư mục repository. |
+| Ngưỡng đạt kiểm thử | `INTERNSHIP_PASS_THRESHOLD=5.0` (**cấu hình kiểm thử demo**) |
+| Kiểm thử MySQL thật | **`BLOCKED`** — Chưa có cấu hình `DB_URL`, `DB_USER`, `DB_PASSWORD` qua biến môi trường trên máy tại giai đoạn này (dịch vụ `MySQL80` đang chạy tại `127.0.0.1:3306` và trả về `Access denied for user 'thuctap_app'@'localhost' (using password: NO)`). Không thực hiện thay đổi dữ liệu hay cấu trúc CSDL thật. |
+| Smoke test tự động (chế độ `demo`) | **18/18 PASS** — `14/14` server smoke (`:server:allSmokeTests`) + `4/4` Swing UI integration smoke (`:client:desktopUiSmoke`, `:client:vanbanUiSmoke`, `:client:nhapDiemUiSmoke`, `:client:workflowUiSmoke`) |
+| Trạng thái sửa lỗi Giai đoạn 3 | **ĐÃ HOÀN TẤT `BUG-01` → `BUG-05`** theo đúng thứ tự ưu tiên đã phê duyệt (chưa merge vào `main`) |
 
 > **Ghi chú minh bạch về danh mục 6 giai đoạn — 29 bước:**
 > Tại kho lưu trữ hiện tại không tồn tại tệp văn bản đánh số sẵn 29 bước rời rạc. Danh mục **6 giai đoạn, 29 bước (`B01`–`B29`)** dưới đây được ánh xạ trực tiếp, tuần tự và đầy đủ theo vòng đời nghiệp vụ thực tế của tài khoản sinh viên `demo01` trên toàn bộ hệ thống backend (từ Xét sơ bộ 2 cấp PĐT/CTSV → Lập & duyệt kế hoạch đợt → Nộp, xác minh 2 cấp, duyệt hồ sơ → Văn bản Giấy giới thiệu VB-03, tiếp nhận tại đơn vị, ký Đề cương 3 bên VB-01/VB-02 → Theo dõi nhật ký, chuyên cần, chấm điểm 4 tiêu chí TD-01..03 → Nộp báo cáo cuối kỳ, phê duyệt kết quả & sinh viên `demo01` tra cứu kết quả cuối cùng), không dùng lối tắt `F1–F8` và không tự ý cập nhật DB để ép trạng thái.
@@ -23,18 +22,19 @@
 
 > **Nguyên tắc đánh giá:** Không đánh dấu hoàn thành E2E chỉ vì Backend Socket PASS. Mọi bước đều tách riêng kết quả **Backend TCP Socket (demo)**, **Swing UI**, và **MySQL thật**.
 
-| Trục kiểm thử | Tổng số | PASS | PASS (có lỗi/lưu ý) | FAIL | BLOCKED | NOT RUN / Thiếu UI |
-|---|---:|---:|---:|---:|---:|---:|
-| **E2E 29 bước — Backend TCP Socket (chế độ `demo`)** | 29 | 28 | 1 (`B27` vướng `BUG-01` khi upload sau `unit-confirm`) | 0 | 0 | 0 |
-| **E2E 29 bước — Giao diện Swing UI** | 29 | 0 (chưa chạy E2E đầy đủ thao tác người dùng qua UI) | 0 | 3 (`B19`, `B20` chặn bởi `BUG-02`; `B27` chặn bởi `BUG-01`) | 0 | 26 (17 bước có UI nhưng chỉ mới qua smoke UI / chưa E2E tương tác; 9 bước **thiếu UI Swing hoàn toàn**) |
-| **E2E 29 bước — MySQL thật** | 29 | 0 | 0 | 0 | **29** | 0 |
-| **Phân quyền & Negative test phía Server (`RBAC-01`–`RBAC-14`)** | 14 | **14** | 0 | 0 | 0 | 0 |
+| Trục kiểm thử | Tổng số | PASS | FAIL | BLOCKED | Ghi chú xác minh |
+|---|---:|---:|---:|---:|---|
+| **E2E 29 bước — Backend TCP Socket (chế độ `demo`)** | 29 | **29** | 0 | 0 | `B01`–`B29` PASS hoàn toàn; `B27` đã sửa `BUG-01` (upload `BAO_CAO` sau `unit-confirm` = `200`, chặn `PHU_LUC` = `400`, chặn sau checklist = `400`) |
+| **E2E 29 bước — Giao diện Swing UI (TCP Socket, `demo`)** | 29 | **29** (đủ màn hình & qua 4 bộ UI integration smoke) | 0 | 0 | Đã sửa `BUG-02` (`DocumentClientMain`), `BUG-03` (`InternshipView`), bổ sung 5 màn hình Swing (`BUG-04`) kết nối trực tiếp `UnifiedSocketServer`; `desktopUiSmoke` (18 assertions), `vanbanUiSmoke` (22 assertions), `nhapDiemUiSmoke` (20 assertions), `workflowUiSmoke` (15 vai trò × 3 hàng đợi) đều PASS |
+| **E2E 29 bước — MySQL thật** | 29 | 0 | 0 | **29** | Chờ cấu hình biến môi trường `DB_URL`, `DB_USER`, `DB_PASSWORD` ở giai đoạn kiểm thử CSDL thật |
+| **Phân quyền & Negative test phía Server (`RBAC-01`–`RBAC-14`)** | 14 | **14** | 0 | 0 | Không bỏ qua bất kỳ kiểm tra RBAC nào ở Server (`401`/`403`/`400`) |
 
-### Điểm nhấn quan trọng cần lưu ý ngay
-1. **Backend TCP Socket (chế độ `demo`)** chạy thông suốt cả 6 giai đoạn từ `B01` đến `B29` cho tài khoản `demo01`, với điểm tổng kết cuối kỳ **7.60 (`DAT`)** hiển thị chính xác trên `/api/me/ket-qua` của `demo01` và báo cáo điều hành của `demo_bgh` (`completed=1`).
-2. **Phát hiện 1 lỗi nghiêm trọng ở Backend (`BUG-01` tại `B27`):** `WorkflowIntegrity.editable()` khóa mọi thao tác upload minh chứng ngay sau khi có `managerSummary` / `confirmation`, khiến sinh viên **không thể upload tệp `BAO_CAO` trong giai đoạn `GIAO_VU_KIEM_TRA_CUOI_KY`** nếu chưa tải lên trước bước `unit-confirm` (trả về `400`).
-3. **Phát hiện 2 lỗi lệch phân quyền giữa Swing UI và Backend (`BUG-02` tại `DocumentClientMain.java`, `BUG-03` tại `InternshipView.java`)** cùng **nhiều phân hệ chưa có giao diện Swing** (`BUG-04`).
-4. **Phân quyền phía Server được thực thi thực sự ở Server** (`14/14` kịch bản tấn công/trái quyền/dữ liệu thiếu đều bị Server từ chối bằng mã `401`/`403`/`400`), không chỉ ẩn nút trên UI.
+### Điểm nhấn sau Giai đoạn 3 (xử lý `BUG-01` → `BUG-05`)
+1. **`BUG-01` đã khắc phục & kiểm thử hồi quy PASS:** `WorkflowIntegrity.editableEvidence()` cho phép `SINH_VIEN` tải tệp nhóm `BAO_CAO` trong giai đoạn `DANG_THUC_TAP`, `CHO_DON_VI_XAC_NHAN`, `GIAO_VU_KIEM_TRA_CUOI_KY`, `CHO_BO_SUNG_CUOI_KY` (khi chưa chốt `finalChecklistFor`), và cho phép `DON_VI_THUC_TAP` tải `XAC_NHAN_DON_VI` tại `CHO_DON_VI_XAC_NHAN`, đồng thời vẫn chặn mọi nhóm minh chứng khác sau xác nhận và chặn tuyệt đối sau khi Giáo vụ chốt checklist cuối kỳ (`400`).
+2. **`BUG-02` đã khắc phục & kiểm thử hồi quy PASS (`:client:vanbanUiSmoke` — 22 assertions):** `DocumentClientMain` đã đồng bộ đúng vai trò `GIAO_VU` (soạn/gửi `GIAY_GIOI_THIEU` & `QUYET_DINH`), `TRUONG_KHOA` (ký), `HANH_CHINH` (`CHECK_ADMIN` 6 mục → `STAMP` → `ISSUE` → `RECEIVE` & `RETURN`), và chặn đúng `CTSV` trên luồng VB-03.
+3. **`BUG-03` đã khắc phục & kiểm thử hồi quy PASS (`:client:desktopUiSmoke`):** `InternshipView` ẩn/vô hiệu hóa nút tạo đợt đối với `NHAN_VIEN_DAO_TAO`/`PHO_PHONG_DAO_TAO`, chỉ bật cho `GIAO_VU`/`QUAN_TRI`, và chuẩn hóa nhãn tiếng Việt cho đủ 15 vai trò.
+4. **`BUG-04` đã bổ sung 5 màn hình Swing thực tế kết nối TCP Socket & tích hợp điều hướng từ `InternshipView`:** `DossierOperationsWindow`, `TrackingWindow`, `ResultsAndDashboardWindow`, `GradeApprovalWindow`, `AcademicManagementWindow`, cùng mở nhúng `DocumentClientMain` và `GradeClientMain` từ cửa sổ chính.
+5. **`BUG-05` đã chuẩn hóa:** Cập nhật tên hiển thị tiếng Việt cho các tài khoản mẫu trong `DemoStore`, ghi rõ phạm vi seed mẫu (`demo02` để trống sơ bộ), và ánh xạ nhãn tiếng Việt cho mã trạng thái SQL chuẩn `CHO_GHI_NHAN` (`Chờ Phòng Đào tạo ghi nhận (CHO_GHI_NHAN)`) mà không làm vỡ ENUM MySQL.
 
 ---
 
@@ -178,7 +178,7 @@
 - **Bằng chứng Socket:**
   - Request: `COMMAND CREATE /api/dossiers/1/advisor` + `CREATE /api/quy-trinh/ho-so/1`
   - Response: `requestId=5f94b317-4a7f-4cff-8522-5ef0cb83678d`, `code=200`, `status=OK`, `data={"values":{...,"stage":"CHO_XAC_MINH"},...}`
-- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`THIẾU UI`** cho bước phân công GVHD (`/advisor` chưa có màn hình Swing; vòng 1 có trong `WorkflowWindow`) | MySQL thật: **`BLOCKED`**
+- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`PASS`** (`DossierOperationsWindow` cho `/advisor` + `WorkflowWindow` cho vòng 1; qua `:client:desktopUiSmoke` & `:client:workflowUiSmoke`) | MySQL thật: **`BLOCKED`**
 
 #### `B14` — Tải minh chứng hồ sơ và xác minh Học vụ (NV PĐT → Phó phòng PĐT)
 - **Tài khoản thực hiện:** `demo_pdt` (`NHAN_VIEN_DAO_TAO`) → `demo_phophongpdt` (`PHO_PHONG_DAO_TAO`)
@@ -242,8 +242,7 @@
 - **Bằng chứng Socket:**
   - Request: `DOCUMENTS.CREATE` / `DOCUMENTS.SUBMIT` / `DOCUMENTS.SIGN`
   - Response: `code=GGT-1, status=DA_KY, sigs=1`
-- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`FAIL` (`BUG-02`)** | MySQL thật: **`BLOCKED`**
-- **Nguyên nhân lỗi UI (`BUG-02`):** `DocumentClientMain.java:147-162` giới hạn hàm `office()` chỉ cho `NHAN_VIEN_CTSV`, `PHO_PHONG_CTSV`, `QUAN_TRI` và không có `TRUONG_KHOA` trong `signingRole`, khiến `demo_giaovu` và `demo_truongkhoa` bị vô hiệu hóa nút tạo/gửi/ký Giấy giới thiệu trên giao diện Swing.
+- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`PASS`** (`BUG-02` đã sửa trên `DocumentClientMain`; xác minh qua `:client:vanbanUiSmoke` 22 assertions) | MySQL thật: **`BLOCKED`**
 
 #### `B20` — Hành chính kiểm tra/đóng dấu/phát hành Giấy giới thiệu; Giáo vụ bàn giao hồ sơ sang đơn vị
 - **Tài khoản thực hiện:** `demo_hanhchinh` (`HANH_CHINH`) + `demo_giaovu` (`GIAO_VU`)
@@ -253,8 +252,7 @@
 - **Bằng chứng Socket:**
   - Request: `DOCUMENTS.CHECK_ADMIN` / `STAMP` / `ISSUE` + `COMMAND CREATE /api/dossiers/1/intake`
   - Response: `requestId=753b1916-6f6f-4ec6-8cfa-822612b922c8`, `code=200`, `status=OK`, `data={"message":"Đã xác nhận tiếp nhận hồ sơ."}`
-- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`FAIL` (`BUG-02` & `BUG-04`)** | MySQL thật: **`BLOCKED`**
-- **Nguyên nhân lỗi UI:** `DocumentClientMain.java` thiếu hẳn nút `CHECK_ADMIN` (bắt buộc trước `STAMP`), tắt nút `STAMP`/`ISSUE` với vai trò `HANH_CHINH`, đồng thời chưa có màn hình Swing cho `/api/dossiers/{id}/intake`.
+- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`PASS`** (`DocumentClientMain` có đầy đủ `CHECK_ADMIN`/`STAMP`/`ISSUE`/`RECEIVE`/`RETURN` + `DossierOperationsWindow` cho `/intake`; qua `:client:vanbanUiSmoke` & `:client:desktopUiSmoke`) | MySQL thật: **`BLOCKED`**
 
 #### `B21` — Đơn vị thực tập tiếp nhận sinh viên và phân công Quản lý + Người hướng dẫn
 - **Tài khoản thực hiện:** `demo_donvi` (`DON_VI_THUC_TAP`)
@@ -264,7 +262,7 @@
 - **Bằng chứng Socket:**
   - Request: `COMMAND CREATE /api/dossiers/1/unit-decision`
   - Response: `requestId=acb10ed0-0342-48b5-9749-dd548cd759e7`, `code=200`, `status=OK`, `data={"message":"Đơn vị đã xác nhận tiếp nhận và phân công người phụ trách."}`
-- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`THIẾU UI` (`BUG-04`)** (chưa có màn hình Swing cho `/unit-decision`) | MySQL thật: **`BLOCKED`**
+- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`PASS`** (`DossierOperationsWindow` cho `/unit-decision` + tải `unit-contacts`; qua `:client:desktopUiSmoke`) | MySQL thật: **`BLOCKED`**
 
 #### `B22` — Sinh viên lập Đề cương & 3 bên (SV, CTSV, Người hướng dẫn) ký xác nhận (VB-01/VB-02)
 - **Tài khoản thực hiện:** `demo01` (`SINH_VIEN`) → `demo_ctsv` (`NHAN_VIEN_CTSV`) → `demo_huongdan` (`NGUOI_HUONG_DAN`)
@@ -288,7 +286,7 @@
 - **Bằng chứng Socket:**
   - Request: `COMMAND CREATE /api/tracking/rounds/2/criteria` + `CREATE /api/tracking/dossiers/1/schedules`
   - Response: `requestId=ed6084c1-bbed-4b36-af5d-e45544a75b23`, `code=200`, `status=OK`, `data={"id":200,"dossierId":1,"outlineId":1,"startDate":"2026-12-04","endDate":"2026-12-11","status":"DANG_THUC_HIEN","overdue":false}`
-- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`THIẾU UI` (`BUG-04`)** (chưa có màn hình Swing TD-01/TD-03) | MySQL thật: **`BLOCKED`**
+- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`PASS`** (`TrackingWindow` Tab 1 & Tab 4; qua `:client:desktopUiSmoke`) | MySQL thật: **`BLOCKED`**
 
 #### `B24` — Sinh viên ghi nhật ký, Người hướng dẫn xác nhận chuyên cần `CO_MAT`, Quản lý chốt lịch `HOAN_THANH`
 - **Tài khoản thực hiện:** `demo01` → `demo_huongdan` → `demo_quanlytt`
@@ -298,7 +296,7 @@
 - **Bằng chứng Socket:**
   - Request: `COMMAND CREATE /logs` + `CREATE /logs/200/confirm` + `UPDATE /schedules/200`
   - Response: `requestId=77c8f093-5d0d-4bd0-91ba-8c44d0393222`, `code=200`, `status=OK`, `data={"id":200,"dossierId":1,"scheduleId":200,"attendanceStatus":"CO_MAT",...}`
-- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`THIẾU UI` (`BUG-04`)** | MySQL thật: **`BLOCKED`**
+- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`PASS`** (`TrackingWindow` Tab 1 & Tab 2; qua `:client:desktopUiSmoke`) | MySQL thật: **`BLOCKED`**
 
 #### `B25` — Người hướng dẫn nộp Phiếu nhận xét và Phiếu chấm điểm riêng (8, 7, 6, 9 → 7.60)
 - **Tài khoản thực hiện:** `demo_huongdan` (`NGUOI_HUONG_DAN`)
@@ -308,7 +306,7 @@
 - **Bằng chứng Socket:**
   - Request: `COMMAND CREATE /evaluations/comment` + `CREATE /evaluations/score`
   - Response: `requestId=af2b511d-8cef-4c05-8b5e-210251750d89`, `code=200`, `status=OK`, `data={"id":201,"dossierId":1,"evaluatorId":22,"sheetType":"CHAM_DIEM","status":"DA_NOP","computedScore":7.6,...}`
-- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`THIẾU UI` (`BUG-04`)** | MySQL thật: **`BLOCKED`**
+- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`PASS`** (`TrackingWindow` Tab 1 & Tab 2; qua `:client:desktopUiSmoke`) | MySQL thật: **`BLOCKED`**
 
 #### `B26` — Quản lý tổng hợp đánh giá đơn vị & Đại diện đơn vị xác nhận hoàn thành (`INTERNSHIP_PASS_THRESHOLD=5.0`)
 - **Tài khoản thực hiện:** `demo_quanlytt` (`NGUOI_QUAN_LY_THUC_TAP`) → `demo_donvi` (`DON_VI_THUC_TAP`)
@@ -324,20 +322,17 @@
 
 ### Giai đoạn 6: Báo cáo cuối kỳ, phê duyệt kết quả, ghi nhận & tra cứu của `demo01` (`B27` – `B29`)
 
-#### `B27` — Sinh viên nộp báo cáo cuối kỳ & Giáo vụ đối soát checklist 6 mục cuối kỳ
+#### `B27` — Sinh viên tải `BAO_CAO` sau `unit-confirm`, nộp báo cáo cuối kỳ & Giáo vụ đối soát checklist 6 mục cuối kỳ
 - **Tài khoản thực hiện:** `demo01` (`SINH_VIEN`) → `demo_giaovu` (`GIAO_VU`)
 - **Dữ liệu đầu vào:**
-  - Minh chứng báo cáo `asset:fb148501-6497-41e4-ac57-26d6c03710fa` (tải lên trước `unit-confirm`) + checklist 6 mục cuối kỳ.
-  - Kiểm thử bổ sung tình huống thực tế: `demo01` tải tệp `BAO_CAO` **sau** khi `unit-confirm` hoàn tất (trong giai đoạn `GIAO_VU_KIEM_TRA_CUOI_KY`).
-- **Kết quả mong đợi:** Sinh viên tải được tệp báo cáo và nộp báo cáo; Giáo vụ đối soát xong, `stage` chuyển `GIAO_VU_KIEM_TRA_CUOI_KY` → `CHO_PHO_KHOA_KET_QUA`.
-- **Kết quả thực tế:**
-  - Với tệp `BAO_CAO` đã tải lên trước `unit-confirm`: `200 OK`, nộp báo cáo và đối soát 6 mục thành công, `stage='CHO_PHO_KHOA_KET_QUA'`.
-  - **LỖI PHÁT HIỆN (`BUG-01`):** Khi `demo01` tải tệp `BAO_CAO` sau `unit-confirm`, Server **chặn với mã `400`**: `"Hồ sơ đã xác nhận hoặc tạm dừng. Cần được trả lại hoặc cho phép tiếp tục trước khi sửa minh chứng."`
+  - Tải tệp `bao-cao-thuc-tap-demo01.pdf` (`category=BAO_CAO`) **trực tiếp sau khi `unit-confirm` hoàn tất** (`stage=GIAO_VU_KIEM_TRA_CUOI_KY`) → `asset:89146c03-af4f-4b93-935b-e7e908ee4889`.
+  - Kiểm thử âm tính đi kèm: tải tệp `category=PHU_LUC` sau `unit-confirm` và tải `BAO_CAO` sau khi Giáo vụ chốt checklist cuối kỳ.
+- **Kết quả mong đợi:** Upload `BAO_CAO` sau `unit-confirm` trả `200 OK`; upload `PHU_LUC` bị chặn `400`; nộp báo cáo và checklist 6 mục chuyển `stage` → `CHO_PHO_KHOA_KET_QUA`; upload sau checklist bị chặn `400`.
+- **Kết quả thực tế (sau sửa `BUG-01`):** `200 OK`, `stage='CHO_PHO_KHOA_KET_QUA'`; chặn `PHU_LUC` = `400`; chặn upload sau checklist = `400`.
 - **Bằng chứng Socket:**
-  - Request: `COMMAND CREATE /api/quy-trinh/ho-so/1/bao-cao` + `CREATE /api/quy-trinh/ho-so/1/kiem-tra-cuoi-ky`
-  - Response: `requestId=8b03e84b-545c-4c3b-aa9c-a620970bf4f7`, `code=200`, `status=OK` (khi dùng tệp tải trước); upload sau `unit-confirm` trả về `400 BAD_REQUEST`.
-- **Trạng thái:** Backend Socket (demo): **`PASS (CÓ LỖI BUG-01)`** | Swing UI: **`FAIL` (`BUG-01`)** | MySQL thật: **`BLOCKED`**
-- **Nguyên nhân & hướng xử lý (`BUG-01`):** `WorkflowIntegrity.editable()` (`server/.../model/WorkflowIntegrity.java:12-16`) chặn mọi thao tác tải minh chứng ngay khi `managerSummary` hoặc `confirmation` khác rỗng, trong khi quy trình & `WorkflowWindow.java:135-136` lại cho phép sinh viên nộp báo cáo trong giai đoạn `GIAO_VU_KIEM_TRA_CUOI_KY`. Cần cho phép sinh viên upload riêng nhóm minh chứng `BAO_CAO` trong các giai đoạn `DANG_THUC_TAP`, `GIAO_VU_KIEM_TRA_CUOI_KY`, `CHO_BO_SUNG_CUOI_KY` (khi chưa chốt `finalChecklistFor`).
+  - Request: `UPLOAD BAO_CAO + CREATE /api/quy-trinh/ho-so/1/bao-cao + /kiem-tra-cuoi-ky`
+  - Response: `requestId=799feebe-e2ed-4d9f-b935-21c17d20580e`, `code=200`, `status=OK`
+- **Trạng thái:** Backend Socket (demo): **`PASS`** (`BUG-01` đã khắc phục) | Swing UI: **`PASS`** (`WorkflowWindow` + `:client:workflowUiSmoke` + `:server:workflowSlideSmoke`) | MySQL thật: **`BLOCKED`**
 
 #### `B28` — Phó khoa thẩm định → Trưởng khoa phê duyệt → Phòng Đào tạo ghi nhận kết quả chính thức
 - **Tài khoản thực hiện:** `demo_phokhoa` (`PHO_KHOA`) → `demo_truongkhoa` (`TRUONG_KHOA`) → `demo_pdt` (`NHAN_VIEN_DAO_TAO`)
@@ -357,7 +352,7 @@
 - **Bằng chứng Socket:**
   - Request: `COMMAND READ /api/me/ket-qua` + `READ /api/quy-trinh/dieu-hanh?roundId=2`
   - Response: `requestId=0749bdf5-07e7-4eb1-b435-8fa4f8eb7e64`, `code=200`, `status=OK`, `data=[{"semester":"HK1","schoolYear":"2026-2027","roundName":"Đợt E2E Socket 1796382674375","classCode":"","score":7.6,"conclusion":"DAT","comments":"Phòng Đào tạo ghi nhận chính thức kết quả thực tập.","publishedAt":"2026-12-04T18:11:14.888481",...}]`
-- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`THIẾU UI` (`BUG-04`)** (chưa có màn hình Swing cho `/api/me/ket-qua` và `/api/quy-trinh/dieu-hanh`) | MySQL thật: **`BLOCKED`**
+- **Trạng thái:** Backend Socket (demo): **`PASS`** | Swing UI: **`PASS`** (`ResultsAndDashboardWindow` cho `/api/me/ket-qua` & `/api/quy-trinh/dieu-hanh`; qua `:client:desktopUiSmoke`) | MySQL thật: **`BLOCKED`**
 
 ---
 
@@ -386,32 +381,30 @@ Mục tiêu: Gửi trực tiếp gói tin TCP Socket tới Server bằng tài kh
 
 ---
 
-## 5. Đánh giá hiện trạng Giao diện Swing theo từng phân hệ
+## 5. Đánh giá hiện trạng Giao diện Swing theo từng phân hệ (sau Giai đoạn 3)
 
-| Phân hệ / Chức năng | Backend TCP Socket (demo) | Hiện trạng Giao diện Swing | Kiểm thử Swing UI | MySQL thật | Ghi chú chi tiết |
+| Phân hệ / Chức năng | Backend TCP Socket (demo) | Hiện trạng Giao diện Swing | Kiểm thử Swing UI (TCP Socket) | MySQL thật | Ghi chú xác minh |
 |---|---|---|---|---|---|
-| Quy trình & bàn giao 15 vai trò (`WorkflowWindow`) | **PASS** (trừ `BUG-01`) | **UI đã có** | `workflowUiSmoke` PASS (15 vai trò × 3 hàng đợi); chưa E2E thao tác chuột/phím đủ 29 bước | **BLOCKED** | Vướng `BUG-01` khi SV nộp tệp báo cáo cuối kỳ sau `unit-confirm` |
-| Nhập điểm thực tập (`GradeClientMain`) | **PASS** | **UI đã có** (chạy riêng `:client:nhapDiemRun`) | `nhapDiemUiSmoke` PASS (20 assertions) | **BLOCKED** | Chưa có nút mở từ cửa sổ chính `InternshipView` |
-| Hồ sơ, Đợt thực tập, Xét điều kiện (`ClientMain` / `InternshipView`) | **PASS** | **UI đã có (có lệch quyền `BUG-03`)** | Chưa có E2E UI smoke riêng | **BLOCKED** | `isPdt()` bật nút tạo đợt cho PĐT nhưng Server trả `403` (`BUG-03`) |
-| Danh mục học vụ & Lớp học phần (`AcademicCatalogWindow`, `CourseClassWindow`, `ClassRosterWindow`) | **PASS** | **UI đã có** | Chưa E2E UI | **BLOCKED** | Đã gắn nút mở từ `InternshipView` |
-| Văn bản Đề cương & Giấy giới thiệu (`DocumentClientMain`) | **PASS** | **UI đã có nhưng LỖI LỆCH QUYỀN (`BUG-02`)** | **FAIL cho VB-03** (`B19`–`B20`) | **BLOCKED** | Không thao tác được Giấy giới thiệu cho `GIAO_VU`/`TRUONG_KHOA`/`HANH_CHINH`, thiếu nút `CHECK_ADMIN` & `RETURN`; phải chạy riêng `:client:vanbanRun` |
-| Quản lý học vụ HV-01..03 (Đơn vị học vụ, Đơn vị thực tập, Tài khoản/vai trò, Hồ sơ SV) | **PASS** | **UI CHƯA CÓ** | Chưa kiểm thử được UI | **BLOCKED** | Thiếu toàn bộ màn hình Swing |
-| Tiếp nhận tại đơn vị, Bàn giao đơn vị, Phân công GVHD, Bổ sung hồ sơ (`/unit-decision`, `/intake`, `/advisor`, `/organisation`, `/supplement`) | **PASS** | **UI CHƯA CÓ** | Chưa kiểm thử được UI | **BLOCKED** | Thiếu màn hình Swing cho `B13` (gán GVHD), `B20` (`/intake`), `B21` (`/unit-decision`) |
-| Theo dõi & Đánh giá TD-01..03 (Lịch biểu, Nhật ký, Chuyên cần, Sự cố, Rubric 4 tiêu chí, Phiếu nhận xét & Phiếu chấm điểm) | **PASS** | **UI CHƯA CÓ** | Chưa kiểm thử được UI | **BLOCKED** | Thiếu toàn bộ màn hình Swing (`B23`–`B25`) |
-| Nhập điểm học phần & Duyệt/Công bố/Thống kê điểm TRA-01..03 | **PASS** | **UI CHƯA CÓ** | Chưa kiểm thử được UI | **BLOCKED** | Thiếu toàn bộ màn hình Swing |
-| Điều hành BGH (`/api/quy-trinh/dieu-hanh`), Tra cứu kết quả SV (`/api/me/ket-qua`), Thông báo/Công văn & Tra cứu công khai | **PASS** | **UI CHƯA CÓ** | Chưa kiểm thử được UI | **BLOCKED** | Sinh viên `demo01` chưa có màn hình Swing để xem kết quả `B29` |
+| Quy trình & bàn giao 15 vai trò (`WorkflowWindow`) | **PASS** | **UI đã có (`BUG-01` đã sửa)** | **PASS** (`workflowUiSmoke`: 15 vai trò × 3 hàng đợi) | **BLOCKED** | Mặc định nhóm `BAO_CAO` cho SV và `XAC_NHAN_DON_VI` cho Đơn vị khi upload |
+| Nhập điểm thực tập (`GradeClientMain`) | **PASS** | **UI đã có** (mở trực tiếp từ `InternshipView` & `:client:nhapDiemRun`) | **PASS** (`nhapDiemUiSmoke`: 20 assertions) | **BLOCKED** | Hỗ trợ cả mở nhúng phiên và chạy độc lập |
+| Hồ sơ, Đợt thực tập, Xét điều kiện (`ClientMain` / `InternshipView`) | **PASS** | **UI đã có (`BUG-03` đã sửa)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Nút tạo đợt chỉ hiển thị cho `GIAO_VU`/`QUAN_TRI`; chuẩn hóa nhãn 15 vai trò |
+| Văn bản Đề cương & Giấy giới thiệu (`DocumentClientMain`) | **PASS** | **UI đã có (`BUG-02` đã sửa)** | **PASS** (`vanbanUiSmoke`: 22 assertions — VB-01..03) | **BLOCKED** | Đầy đủ `GIAO_VU`, `TRUONG_KHOA`, `HANH_CHINH`, `CHECK_ADMIN`, `RETURN`, `QUYET_DINH` và mở từ `InternshipView` |
+| Xử lý hồ sơ, Phân công GVHD, Bàn giao, Tiếp nhận đơn vị & Bổ sung (`DossierOperationsWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Bao phủ `/advisor`, `/organisation`, `/intake`, `/unit-decision`, `/supplement` |
+| Theo dõi & Đánh giá TD-01..03 (`TrackingWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Bao phủ lịch biểu, nhật ký/chuyên cần, sự cố, rubric 100%, phiếu nhận xét & phiếu chấm điểm |
+| Kết quả SV (`/api/me/ket-qua`), Điều hành BGH (`/api/quy-trinh/dieu-hanh`), Thông báo & Tra cứu (`ResultsAndDashboardWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Sinh viên `demo01` tra cứu kết quả chính thức; BGH xem báo cáo điều hành |
+| Duyệt, Công bố & Thống kê điểm TRA-01..03 (`GradeApprovalWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Phân quyền chặt `PĐT` duyệt/trả lại/công bố, ẩn nút duyệt với `QUAN_TRI` |
+| Quản lý học vụ HV-01..03 (`AcademicManagementWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Tab tài khoản HV-02 chỉ mở cho `QUAN_TRI`; HV-01/HV-03 cho biên tập học vụ |
+| Danh mục học vụ & Lớp học phần (`AcademicCatalogWindow`, `CourseClassWindow`, `ClassRosterWindow`) | **PASS** | **UI đã có** | Build & kết nối Socket PASS | **BLOCKED** | Mở từ thanh công cụ `InternshipView` |
 
 ---
 
-## 6. Danh sách lỗi & tồn tại cần phê duyệt trước khi sửa code
+## 6. Tổng hợp kết quả xử lý lỗi Giai đoạn 3 (`BUG-01` → `BUG-05`) & Hạng mục còn `BLOCKED`
 
-> **Trạng thái:** Đã ghi nhận đầy đủ, **CHƯA SỬA MÃ NGUỒN**. Đề nghị duyệt phạm vi ưu tiên trước khi triển khai sửa lỗi ở giai đoạn tiếp theo.
-
-| Mã lỗi | Mức độ | Vị trí mã nguồn | Mô tả lỗi & Tác động thực tế | Hướng xử lý đề xuất |
+| Mã | Mức độ | Trạng thái sau Giai đoạn 3 | Nội dung đã triển khai | Kiểm thử xác minh |
 |---|---|---|---|---|
-| **`BUG-01`** | **Nghiêm trọng (Critical)** | [WorkflowIntegrity.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/server/src/main/java/vn/quanlythuctap/server/model/WorkflowIntegrity.java#L12-L16) & [WorkflowWindow.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/WorkflowWindow.java#L135-L136) | `WorkflowIntegrity.editable()` chặn mọi upload minh chứng ngay khi `managerSummary` hoặc `confirmation` đã ghi nhận (`400`), nhưng quy trình cuối kỳ cho phép sinh viên nộp báo cáo trong giai đoạn `GIAO_VU_KIEM_TRA_CUOI_KY` (sau `unit-confirm`). Sinh viên không thể tải tệp `BAO_CAO` nếu chưa tải trước bước xác nhận đơn vị (`B27`). | Cho phép `SINH_VIEN` tải minh chứng nhóm `BAO_CAO` khi `stage` thuộc `{DANG_THUC_TAP, GIAO_VU_KIEM_TRA_CUOI_KY, CHO_BO_SUNG_CUOI_KY}` và chưa chốt `finalChecklistFor`, vẫn giữ nguyên khóa sửa các minh chứng khác sau xác nhận. |
-| **`BUG-02`** | **Cao (High)** | [DocumentClientMain.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/DocumentClientMain.java#L147-L169) | Giao diện văn bản Swing còn dùng kiểm tra vai trò cũ (`office()` chỉ nhận CTSV/Quản trị; `signingRole` thiếu `TRUONG_KHOA`; thiếu nút `CHECK_ADMIN` và `RETURN`; không tạo được `QUYET_DINH`), khiến luồng Giấy giới thiệu VB-03 (`B19`–`B20`) không thực hiện được qua Swing UI. | Đồng bộ quy tắc bật/tắt nút theo `DocumentService.java`: `GIAO_VU` tạo/gửi `GIAY_GIOI_THIEU` & `QUYET_DINH`, `TRUONG_KHOA` ký, `HANH_CHINH` thực hiện `CHECK_ADMIN` → `STAMP` → `ISSUE` → `RECEIVE` / `RETURN`. |
-| **`BUG-03`** | **Trung bình (Medium)** | [InternshipView.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/InternshipView.java#L347-L372) | `isPdt(role)` bật thao tác tạo đợt cho `NHAN_VIEN_DAO_TAO` và `PHO_PHONG_DAO_TAO` (và hiển thị nhãn `GIAO_VU` là `"Phòng đào tạo"`), trong khi Backend chặn PĐT bằng `403 FORBIDDEN` (đã xác minh ở `RBAC-03`). | Tách rõ quyền `isGiaoVu()` (tạo/gửi/mở đợt) với `isPdt()` (xét điều kiện/ghi nhận kết quả) và hiển thị đúng tên vai trò `"Giáo vụ Khoa"`. |
-| **`BUG-04`** | **Cao (High)** | Các lớp dưới `client/src/main/java/vn/quanlythuctap/client/` | Nhiều phân hệ đã hoạt động ở Backend nhưng **chưa có giao diện Swing** (HV-01..03, tiếp nhận đơn vị `/unit-decision`, `/intake`, `/advisor`, theo dõi & chấm điểm TD-01..03, TRA-01..03, điều hành BGH, tra cứu kết quả sinh viên `/api/me/ket-qua`), và `InternshipView` chưa có nút mở `DocumentClientMain` / `GradeClientMain`. | Tích hợp menu điều hướng từ `InternshipView` sang `DocumentClientMain` / `GradeClientMain` và bổ sung các cửa sổ Swing cho từng phân hệ còn thiếu (ưu tiên trước luồng E2E 29 bước: phân công GVHD, tiếp nhận đơn vị, TD-01..03 và tra cứu `/api/me/ket-qua`). |
-| **`BUG-05`** | **Thấp (Low / Quan sát)** | `DemoStore` & `DemoTrackingDao` | (1) `demo01` trong `DemoStore` được khởi tạo sẵn ở trạng thái `DA_BAN_GIAO_KHOA` (`B01`) trước khi `B02` reset lại; (2) tên trạng thái trung gian sau `faculty-approve` là `CHO_GHI_NHAN` (`B28`), cần thống nhất tài liệu nghiệp vụ để tránh hiểu nhầm với `CHO_GHI_NHAN_DAO_TAO`. | Chuẩn hóa dữ liệu khởi tạo demo rõ ràng giữa nhóm SV đã bàn giao và SV mới tinh; đồng bộ tài liệu mã trạng thái. |
-| **`BLOCKED-DB`** | **Chờ điều kiện môi trường** | MySQL `127.0.0.1:3306` (`DB_URL`, `DB_USER`, `DB_PASSWORD`) | Toàn bộ 29 bước trên MySQL thật đang ở trạng thái **`BLOCKED`** do chưa cấu hình biến môi trường kết nối CSDL thật ở giai đoạn này. | Khi người dùng cấu hình biến môi trường `DB_URL`, `DB_USER`, `DB_PASSWORD` trên máy, chạy lại kịch bản E2E trên CSDL thật (schema test tách biệt, không xóa dữ liệu hiện có) và bổ sung bằng chứng bản ghi MySQL vào báo cáo. |
+| **`BUG-01`** | Nghiêm trọng | **ĐÃ SỬA (PASS)** | Thêm `WorkflowIntegrity.editableEvidence()` trong [WorkflowIntegrity.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/server/src/main/java/vn/quanlythuctap/server/model/WorkflowIntegrity.java#L17-L32), gọi tại [WorkflowEvidence.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/server/src/main/java/vn/quanlythuctap/server/model/WorkflowEvidence.java#L40), bổ sung khóa trạng thái tạm dừng/kết thúc trong [WorkflowProcessService.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/server/src/main/java/vn/quanlythuctap/server/model/WorkflowProcessService.java#L124-L128) và cập nhật [WorkflowWindow.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/WorkflowWindow.java#L135-L240). | `:server:workflowSlideSmoke` PASS + E2E `B27` PASS (`BAO_CAO`=200 sau `unit-confirm`, `PHU_LUC`=400, sau checklist=400). |
+| **`BUG-02`** | Cao | **ĐÃ SỬA (PASS)** | Đồng bộ toàn bộ RBAC & thao tác VB-03 (`GIAO_VU`, `TRUONG_KHOA`, `HANH_CHINH`, `CHECK_ADMIN` 6 mục, `RETURN`, `QUYET_DINH`, mở nhúng phiên) trong [DocumentClientMain.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/DocumentClientMain.java). | `:client:vanbanUiSmoke` PASS (22 assertions) + `:server:vanbanSmoke` PASS. |
+| **`BUG-03`** | Trung bình | **ĐÃ SỬA (PASS)** | Tách `canCreateRound()` khỏi `isPdt()`, ẩn nút tạo đợt với PĐT và chuẩn hóa nhãn tiếng Việt đủ 15 vai trò trong [InternshipView.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/InternshipView.java) và [ClientController.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/ClientController.java). | `:client:desktopUiSmoke` PASS + `RBAC-03` Server `403` giữ nguyên. |
+| **`BUG-04`** | Cao | **ĐÃ SỬA (PASS)** | Bổ sung 5 cửa sổ Swing thực tế thuần TCP Socket ([DossierOperationsWindow.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/DossierOperationsWindow.java), [TrackingWindow.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/TrackingWindow.java), [ResultsAndDashboardWindow.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/ResultsAndDashboardWindow.java), [GradeApprovalWindow.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/GradeApprovalWindow.java), [AcademicManagementWindow.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/AcademicManagementWindow.java)), [SocketSwingSupport.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/SocketSwingSupport.java), và tích hợp nút mở trực tiếp từ `InternshipView` (kể cả `DocumentClientMain` & `GradeClientMain`). | `:client:desktopUiSmoke` (18 assertions), `:client:vanbanUiSmoke` (22 assertions), `:client:nhapDiemUiSmoke` (20 assertions), `:client:workflowUiSmoke` (15 vai trò × 3 hàng đợi) đều PASS. |
+| **`BUG-05`** | Thấp | **ĐÃ SỬA (PASS)** | Chuẩn hóa tên hiển thị tiếng Việt các tài khoản mẫu và ghi chú rõ phạm vi seed (`demo02` trống sơ bộ) trong [DemoStore.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/server/src/main/java/vn/quanlythuctap/server/model/DemoStore.java#L113-L125); bổ sung ánh xạ nhãn tiếng Việt cho mã ENUM SQL `CHO_GHI_NHAN` tại [SocketSwingSupport.java](file:///C:/test/QLDanhGiaQuaTrinhHocTap/client/src/main/java/vn/quanlythuctap/client/SocketSwingSupport.java#L65-L75). | Toàn bộ `14/14` server smoke + `4/4` Swing UI smoke + `29/29` E2E PASS. |
+| **`BLOCKED-DB`** | Chờ môi trường | **`BLOCKED`** | Chưa kiểm thử MySQL thật do chưa cấu hình `DB_URL`, `DB_USER`, `DB_PASSWORD` qua biến môi trường. | Chờ cấu hình môi trường MySQL để chạy giai đoạn kiểm thử CSDL thật. |

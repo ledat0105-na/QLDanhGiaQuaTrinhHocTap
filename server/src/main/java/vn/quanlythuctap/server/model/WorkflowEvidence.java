@@ -37,7 +37,7 @@ public final class WorkflowEvidence {
         String finalName=name;
         try {
             var state=store.pipeline().change(key,(c,old)->{
-                if(resource.equals("ho-so"))WorkflowIntegrity.editable(old);
+                if(resource.equals("ho-so"))WorkflowIntegrity.editableEvidence(old,account.role(),category);
                 int version=(int)old.values().keySet().stream().filter(k->k.startsWith("asset:")).count()+1;
                 Asset asset=new Asset(uuid,finalName,hash,bytes.length,category,version,actor,LocalDateTime.now().toString());
                 try{return old.transfer(account,"TAI_MINH_CHUNG",List.of(new WorkflowPipeline.Recipient(actor,account.fullName(),account.role(),account.facultyId(),account.internshipUnitId())),"Tệp "+finalName+" / v"+version,"asset:"+uuid,Map.of("asset:"+uuid,JSON.writeValueAsString(asset)));}

@@ -111,12 +111,15 @@ public final class DemoStore implements WorkflowStore {
                     "DANG_HOC","HOAT_DONG"));
         }
         String[] names={"demo_giaovu","demo_hanhchinh","demo_phophongpdt","demo_phophongctsv","demo_bgh"};
+        String[] displayNames={"Giáo vụ Khoa mẫu","Cán bộ Hành chính mẫu","Phó phòng Đào tạo mẫu","Phó phòng CTSV mẫu","Ban Giám hiệu mẫu"};
         String[] roles={"GIAO_VU","HANH_CHINH","PHO_PHONG_DAO_TAO","PHO_PHONG_CTSV","BAN_GIAM_HIEU"};
         for(int i=0;i<names.length;i++) {
-            long id=23+i;accounts.put(names[i],new Account(id,names[i],hash,roles[i],false,false));
-            managedAccounts.put(id,new ManagedAccount(id,names[i],names[i],names[i]+"@example.invalid",roles[i],"HOAT_DONG",i==0?1L:null,null));
+            long id=23+i;accounts.put(names[i],new Account(id,displayNames[i],hash,roles[i],false,false));
+            managedAccounts.put(id,new ManagedAccount(id,names[i],displayNames[i],names[i]+"@example.edu.vn",roles[i],"HOAT_DONG",i==0?1L:null,null));
         }
         var deputy=managedAccounts.get(18L);managedAccounts.put(18L,new ManagedAccount(deputy.id(),deputy.username(),deputy.fullName(),deputy.email(),deputy.role(),deputy.status(),1L,null));
+        // Seed demo01 and demo03..demo10 as DA_BAN_GIAO_KHOA for immediate round registration & workflow fixtures;
+        // demo02 is intentionally left unscreened (empty state) for fresh preliminary screening from scratch.
         for(long student=1;student<=10;student++)if(student!=2) {
             var data=Map.of("stage","DA_BAN_GIAO_KHOA","proposed","true","DAO_TAO","DAT","CTSV","DAT","transferred","true","transferredAt",LocalDateTime.now().toString());
             var clerk=managedAccounts.get(23L);

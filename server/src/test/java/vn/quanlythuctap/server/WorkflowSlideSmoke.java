@@ -93,7 +93,11 @@ public final class WorkflowSlideSmoke {
             api.post(tracking+"/result/unit-confirm",unit,Map.of("note",unitEvidence));
             api.expect("POST",tracking+"/result/faculty-review",vice,Map.of("comment","Chưa có checklist Giáo vụ"),400);
             var finalChecks=checklist("GIAO_VU_KIEM_TRA_CUOI_KY","BAO_CAO","NHAT_KY","PHIEU_NHAN_XET","PHIEU_DIEM","XAC_NHAN_DON_VI","DE_CUONG");api.expect("POST",path+"/kiem-tra-cuoi-ky",clerk,finalChecks,400);
-            var reportCommand=command("NOP_BAO_CAO_CUOI_KY");reportCommand.put("evidence",reportEvidence);api.post(path+"/bao-cao",student,reportCommand);api.post(path+"/kiem-tra-cuoi-ky",clerk,finalChecks);
+            try { api.upload("/api/minh-chung/ho-so/"+dossier,student,"PHU_LUC"); throw new IllegalStateException("Non-BAO_CAO upload after unit-confirm must be rejected."); } catch (AssertionError expected) { if (!expected.getMessage().contains("(400)")) throw expected; }
+            String postConfirmReport=api.upload("/api/minh-chung/ho-so/"+dossier,student,"BAO_CAO");
+            check(postConfirmReport.startsWith("asset:"),"BUG-01 regression: student must be allowed to upload BAO_CAO after unit-confirm.");
+            var reportCommand=command("NOP_BAO_CAO_CUOI_KY");reportCommand.put("evidence",postConfirmReport);api.post(path+"/bao-cao",student,reportCommand);api.post(path+"/kiem-tra-cuoi-ky",clerk,finalChecks);
+            try { api.upload("/api/minh-chung/ho-so/"+dossier,student,"BAO_CAO"); throw new IllegalStateException("Upload BAO_CAO after final checklist must be rejected."); } catch (AssertionError expected) { if (!expected.getMessage().contains("(400)")) throw expected; }
             api.post(tracking+"/result/unit-confirm",unit,Map.of("note",unitEvidence));
             api.expect("POST",documents,student,Map.of("type","DE_CUONG","title","Bản sửa sau checklist","objectives","Không hợp lệ","content","Chưa được kiểm tra lại","expectedResults","Bản nháp"),400);
             api.expect("POST",tracking+"/result/faculty-review",vice,Map.of("comment","Không được dùng checklist cũ"),400);api.post(path+"/kiem-tra-cuoi-ky",clerk,finalChecks);

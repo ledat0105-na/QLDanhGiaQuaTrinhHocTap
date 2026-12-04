@@ -132,7 +132,7 @@ final class WorkflowWindow extends JFrame {
                     add("DUNG_HO_SO", "Dừng hồ sơ");
                 }
             }
-            if (role.equals("SINH_VIEN") && Set.of("DANG_THUC_TAP", "GIAO_VU_KIEM_TRA_CUOI_KY", "CHO_BO_SUNG_CUOI_KY").contains(stage))
+            if (role.equals("SINH_VIEN") && Set.of("DANG_THUC_TAP", "CHO_DON_VI_XAC_NHAN", "GIAO_VU_KIEM_TRA_CUOI_KY", "CHO_BO_SUNG_CUOI_KY").contains(stage))
                 add("REPORT", "Nộp báo cáo");
             if (role.equals("NGUOI_QUAN_LY_THUC_TAP") && stage.equals("DANG_THUC_TAP")) add("TONG_HOP_DON_VI", "Tổng hợp đánh giá");
             if (role.equals("DON_VI_THUC_TAP") && stage.equals("CHO_DON_VI_XAC_NHAN")) { add("UNIT_CONFIRM", "Xác nhận hoàn thành"); add("TRA_LAI_TONG_HOP", "Trả tổng hợp"); }
@@ -230,9 +230,13 @@ final class WorkflowWindow extends JFrame {
         if (mode.getSelectedIndex() == 2 || id() == 0) return;
         JFileChooser chooser = new JFileChooser();
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        String defaultCategory = "SINH_VIEN".equals(actor.role()) ? "BAO_CAO"
+                : "DON_VI_THUC_TAP".equals(actor.role()) ? "XAC_NHAN_DON_VI"
+                : actor.role().contains("DAO_TAO") ? "HOC_VU"
+                : actor.role().contains("CTSV") ? "CTSV" : "PHU_LUC";
         String category = (String) JOptionPane.showInputDialog(this, "Loại minh chứng", "Tải tệp",
                 JOptionPane.QUESTION_MESSAGE, null,
-                new String[]{"HOC_VU", "CTSV", "BAO_CAO", "XAC_NHAN_DON_VI", "BIEN_BAN", "PHU_LUC", "SAN_PHAM"}, "PHU_LUC");
+                new String[]{"HOC_VU", "CTSV", "BAO_CAO", "XAC_NHAN_DON_VI", "BIEN_BAN", "PHU_LUC", "SAN_PHAM"}, defaultCategory);
         if (category == null) return;
         String endpoint = "/api/minh-chung/" + resource() + "/" + id();
         Path file = chooser.getSelectedFile().toPath();

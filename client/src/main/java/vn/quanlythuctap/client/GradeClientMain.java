@@ -23,6 +23,7 @@ public final class GradeClientMain extends JFrame {
     private final ObjectMapper json = new ObjectMapper();
     private Session session;
     private View view;
+    private final boolean embeddedSession;
     private boolean busy, loading, dirty;
     private final JTextField username = new JTextField(20);
     private final JPasswordField password = new JPasswordField(20);
@@ -41,23 +42,31 @@ public final class GradeClientMain extends JFrame {
     };
     private final JTable table = new JTable(model);
 
-    private GradeClientMain(String host, int port) {
+    GradeClientMain(String host, int port) {
+        this(host, port, null);
+    }
+
+    GradeClientMain(String host, int port, Session existingSession) {
         super("Nhập và tính điểm · Java Socket · " + host + ":" + port);
         socket = new GradeSocketClient(host, port);
-        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-        addWindowListener(new WindowAdapter() {
-            @Override public void windowClosing(WindowEvent event) {
-                if (busy || !discard()) return;
-                if (session == null) dispose();
-                else work(() -> { try { socket.logout(session.token()); } catch (Exception ignored) {} return null; }, ignored -> dispose());
-            }
-        });
+        embeddedSession = existingSession != null;
+        setDefaultCloseOperation(embeddedSession ? DISPOSE_ON_CLOSE : DO_NOTHING_ON_CLOSE);
+        if (!embeddedSession) {
+            addWindowListener(new WindowAdapter() {
+                @Override public void windowClosing(WindowEvent event) {
+                    if (busy || !discard()) return;
+                    if (session == null) dispose();
+                    else work(() -> { try { socket.logout(session.token()); } catch (Exception ignored) {} return null; }, ignored -> dispose());
+                }
+            });
+        }
         JPanel entry = new JPanel(new GridBagLayout()), form = new JPanel(new GridLayout(0, 1, 8, 8));
         form.add(new JLabel("NHẬP VÀ TÍNH ĐIỂM · HAI-01 ĐẾN HAI-03"));
         form.add(new JLabel("Tài khoản giảng viên phụ trách")); form.add(username);
         form.add(new JLabel("Mật khẩu")); form.add(password); form.add(login); entry.add(form); body.add(entry, "login");
         JPanel screen = new JPanel(new BorderLayout(8, 8)), top = new JPanel(new BorderLayout(8, 8));
-        JPanel account = new JPanel(new FlowLayout(FlowLayout.LEFT)); account.add(identity); account.add(logout);
+        JPanel account = new JPanel(new FlowLayout(FlowLayout.LEFT)); account.add(identity);
+        if (!embeddedSession) account.add(logout);
         top.add(account, BorderLayout.NORTH); top.add(groups, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
         for (JButton button : List.of(refresh, configure, save, preview, submit)) buttons.add(button);
@@ -87,7 +96,15 @@ public final class GradeClientMain extends JFrame {
         save.addActionListener(e -> saveThen(false, false));
         preview.addActionListener(e -> saveThen(true, false));
         submit.addActionListener(e -> saveThen(true, true));
-        setMinimumSize(new Dimension(1150, 720)); pack(); setLocationRelativeTo(null); controls();
+        setMinimumSize(new Dimension(1150, 720)); pack(); setLocationRelativeTo(null);
+        if (embeddedSession) {
+            session = existingSession;
+            identity.setText(session.name() + " · " + InternshipView.roleName(session.role()));
+            cards.show(body, "grades");
+            loadGroups();
+        } else {
+            controls();
+        }
     }
     private boolean discard() {
         stopEditing();
@@ -204,7 +221,7 @@ public final class GradeClientMain extends JFrame {
     private void controls() {
         boolean ready = session != null && !busy, loaded = ready && view != null;
         boolean editable = loaded && view.sheet().status().equals("NHAP");
-        login.setEnabled(!busy); logout.setEnabled(ready); refresh.setEnabled(ready); groups.setEnabled(ready);
+        login.setEnabled(!busy); logout.setEnabled(ready && !embeddedSession); refresh.setEnabled(ready); groups.setEnabled(ready);
         configure.setEnabled(editable); save.setEnabled(editable && !view.sheet().components().isEmpty());
         preview.setEnabled(loaded && !view.sheet().components().isEmpty()); submit.setEnabled(editable && !view.sheet().components().isEmpty()); table.setEnabled(loaded);
     }

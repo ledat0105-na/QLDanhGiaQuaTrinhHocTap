@@ -44,6 +44,13 @@ final class ClientController {
         view.catalog.addActionListener(e -> openAcademicCatalog());
         view.courseClasses.addActionListener(e -> openCourseClasses());
         view.workflow.addActionListener(e -> openWorkflow());
+        view.dossierOps.addActionListener(e -> openDossierOperations());
+        view.documents.addActionListener(e -> openDocuments());
+        view.tracking.addActionListener(e -> openTracking());
+        view.resultsDashboard.addActionListener(e -> openResultsAndDashboard());
+        view.gradeEntry.addActionListener(e -> openGradeEntry());
+        view.gradeApproval.addActionListener(e -> openGradeApproval());
+        view.academicMgmt.addActionListener(e -> openAcademicManagement());
         view.submit.addActionListener(e -> openSubmission());
         view.approve.addActionListener(e -> decide(true));
         view.reject.addActionListener(e -> decide(false));
@@ -99,6 +106,41 @@ final class ClientController {
         new WorkflowWindow(session, host, port).setVisible(true);
     }
 
+    private void openDossierOperations() {
+        if (session == null) return;
+        new DossierOperationsWindow(session, host, port).setVisible(true);
+    }
+
+    private void openDocuments() {
+        if (session == null) return;
+        new DocumentClientMain(host, port, session).setVisible(true);
+    }
+
+    private void openTracking() {
+        if (session == null) return;
+        new TrackingWindow(session, host, port).setVisible(true);
+    }
+
+    private void openResultsAndDashboard() {
+        if (session == null) return;
+        new ResultsAndDashboardWindow(session, host, port).setVisible(true);
+    }
+
+    private void openGradeEntry() {
+        if (session == null) return;
+        new GradeClientMain(host, port, session).setVisible(true);
+    }
+
+    private void openGradeApproval() {
+        if (session == null) return;
+        new GradeApprovalWindow(session, host, port).setVisible(true);
+    }
+
+    private void openAcademicManagement() {
+        if (session == null) return;
+        new AcademicManagementWindow(session, host, port).setVisible(true);
+    }
+
     private void signIn() {
         String username = view.username.getText();
         char[] password = view.password.getPassword();
@@ -115,7 +157,7 @@ final class ClientController {
             session = login.session;
             view.showSession(session);
             showInfo("Đăng nhập thành công. Xin chào " + session.name() + ".");
-            if (InternshipView.isPdt(session.role()) || session.facultyHead() || "QUAN_TRI".equals(session.role()))
+            if (InternshipView.canManageRoundsAndEligibility(session.role()) || session.facultyHead())
                 refreshPdtCatalog();
             refresh();
         });
@@ -137,30 +179,31 @@ final class ClientController {
         work(() -> remote.dossiers(session.token()), rows -> {
             view.showRows(rows);
             if (!session.student() && !session.facultyHead()) {
-                view.status.setText(InternshipView.isPdt(session.role())
-                        ? "Phòng Đào tạo: tạo đợt, gửi duyệt và xét điều kiện trong các tab bên cạnh Hồ sơ."
-                        : "Đang đăng nhập với vai trò " + session.role()
-                                + ". Tài khoản này chỉ có quyền xem hồ sơ trong bản hiện tại.");
+                view.status.setText(InternshipView.canCreateRound(session.role())
+                        ? InternshipView.roleName(session.role()) + ": tạo đợt, gửi duyệt, xét điều kiện và xử lý quy trình."
+                        : InternshipView.isPdt(session.role())
+                                ? InternshipView.roleName(session.role()) + ": xem đợt, xét điều kiện, xác minh hồ sơ và duyệt điểm."
+                                : "Đang đăng nhập với vai trò " + InternshipView.roleName(session.role()) + ".");
             }
         });
     }
 
     private void refreshPdtCatalog() {
         if (remote == null || session == null) return;
-        boolean pdt = InternshipView.isPdt(session.role()) || "QUAN_TRI".equals(session.role());
-        work(() -> new PdtCatalog(pdt ? remote.departments(session.token()) : new DepartmentSummary[0],
+        boolean canManage = InternshipView.canManageRoundsAndEligibility(session.role());
+        work(() -> new PdtCatalog(canManage ? remote.departments(session.token()) : new DepartmentSummary[0],
                         remote.planRounds(session.token())), catalog -> {
             updatingPdtOptions = true;
             view.showDepartments(catalog.departments());
             view.showPlanRounds(catalog.rounds());
             updatingPdtOptions = false;
-            if (pdt) refreshEligibility();
+            if (canManage) refreshEligibility();
         });
     }
 
     private void refreshEligibility() {
         if (remote == null || session == null || updatingPdtOptions ||
-                !(InternshipView.isPdt(session.role()) || "QUAN_TRI".equals(session.role()))) return;
+                !InternshipView.canManageRoundsAndEligibility(session.role())) return;
         PlanRound round = view.selectedEligibilityRound();
         if (round == null) {
             view.showStudents(new StudentSummary[0]);
@@ -214,7 +257,7 @@ final class ClientController {
                 criteria.toArray(CriterionDraft[]::new));
         final boolean finalEligible = eligible;
         work(() -> remote.saveEligibility(session.token(), round.id(), draft), result -> {
-            showInfo("Da luu ket qua xet dieu kien: " + (finalEligible ? "Dat" : "Khong dat") + ".");
+            showInfo("Đã lưu kết quả xét điều kiện: " + (finalEligible ? "Đạt" : "Không đạt") + ".");
             view.clearEligibilityDraft();
             refreshEligibility();
         });
@@ -316,22 +359,22 @@ final class ClientController {
         content.add(proposalPanel, BorderLayout.SOUTH);
         content.setBorder(BorderFactory.createEmptyBorder(10, 10, 4, 10));
 
-        boolean pdt = InternshipView.isPdt(session.role()) || "QUAN_TRI".equals(session.role());
+        boolean canManage = InternshipView.canManageRoundsAndEligibility(session.role());
         boolean head = session.facultyHead() || "QUAN_TRI".equals(session.role());
         var actions = new ArrayList<RoundAction>();
-        if (pdt && "NHAP".equals(round.status()))
+        if (canManage && "NHAP".equals(round.status()))
             actions.add(new RoundAction("Gửi Trưởng khoa duyệt", "CHO_PHE_DUYET", "Đã gửi đợt cho Trưởng khoa duyệt."));
         if (head && "CHO_PHE_DUYET".equals(round.status())) {
             actions.add(new RoundAction("Duyệt đợt", "DA_PHE_DUYET", "Đã duyệt đợt thực tập."));
             actions.add(new RoundAction("Từ chối đợt", "TU_CHOI", "Đã từ chối kế hoạch thực tập."));
         }
-        if (pdt && "DA_PHE_DUYET".equals(round.status()))
+        if (canManage && "DA_PHE_DUYET".equals(round.status()))
             actions.add(new RoundAction("Mở đăng ký", "MO_DANG_KY", "Đã mở đăng ký cho đợt."));
-        if (pdt && "MO_DANG_KY".equals(round.status()))
+        if (canManage && "MO_DANG_KY".equals(round.status()))
             actions.add(new RoundAction("Đóng đăng ký", "DONG_DANG_KY", "Đã đóng đăng ký cho đợt."));
-        if (pdt && "DONG_DANG_KY".equals(round.status()))
+        if (canManage && "DONG_DANG_KY".equals(round.status()))
             actions.add(new RoundAction("Kết thúc đợt", "KET_THUC", "Đợt thực tập đã kết thúc."));
-        if (pdt && ("NHAP".equals(round.status()) || "CHO_PHE_DUYET".equals(round.status())
+        if (canManage && ("NHAP".equals(round.status()) || "CHO_PHE_DUYET".equals(round.status())
                 || "DA_PHE_DUYET".equals(round.status())))
             actions.add(new RoundAction("Hủy đợt", "HUY", "Đã hủy đợt thực tập."));
 
@@ -340,9 +383,9 @@ final class ClientController {
         dialog.setLayout(new BorderLayout());
         dialog.add(content, BorderLayout.CENTER);
         var actionButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
-        if (pdt && !head && "CHO_PHE_DUYET".equals(round.status()))
+        if (canManage && !head && "CHO_PHE_DUYET".equals(round.status()))
             actionButtons.add(new JLabel("Đang chờ Trưởng khoa duyệt đợt này."));
-        if (pdt && !"HUY".equals(round.status()) && !"TU_CHOI".equals(round.status())) {
+        if (canManage && !"HUY".equals(round.status()) && !"TU_CHOI".equals(round.status())) {
             var eligibility = new JButton("Xét điều kiện sinh viên");
             eligibility.addActionListener(event -> {
                 dialog.dispose();
