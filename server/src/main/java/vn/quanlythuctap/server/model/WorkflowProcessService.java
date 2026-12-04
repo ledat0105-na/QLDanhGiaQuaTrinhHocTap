@@ -3,13 +3,11 @@ package vn.quanlythuctap.server.model;
 import java.sql.SQLException;
 import java.time.*;
 import java.util.*;
-import org.springframework.stereotype.Service;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.server.model.WorkflowPipeline.*;
 import vn.quanlythuctap.server.model.WorkflowStore.*;
 import vn.quanlythuctap.server.theodoi.TrackingStore;
 
-@Service
 public final class WorkflowProcessService {
     public record Candidate(StudentSummary student,State process) {}
     public record Case(DossierItem dossier,long facultyId,String facultyName,String major,State process) {}
@@ -124,6 +122,8 @@ public final class WorkflowProcessService {
         if(command.evidence()==null||command.evidence().isBlank())throw new BusinessException("Cần tham chiếu báo cáo cuối kỳ và minh chứng.");
         return store.pipeline().change(WorkflowPipeline.dossier(dossierId),(c,old)->{
             WorkflowEvidence.require(store,c,WorkflowPipeline.dossier(dossierId),command.evidence());
+            if(Set.of("TAM_DUNG","DA_DUNG","CHO_DAO_TAO_GHI_NHAN","DA_CONG_NHAN").contains(old.get("stage")))
+                throw new BusinessException("Hồ sơ đang tạm dừng hoặc đã kết thúc; không thể nộp báo cáo.");
             if(!old.get("finalChecklistFor").isBlank())throw new BusinessException("Hồ sơ cuối kỳ đã được Giáo vụ kiểm tra; cần trả lại trước khi thay báo cáo.");
             var values=new HashMap<String,String>();values.put("finalReport",command.evidence());values.put("stage",old.get("stage").equals("CHO_BO_SUNG_CUOI_KY")?"DANG_THUC_TAP":old.get("stage"));WorkflowFlow.applyTaskDeadline(values,command);return WorkflowFlow.move(store,old,actorId,"NOP_BAO_CAO_CUOI_KY","GIAO_VU",item.facultyId(),null,command.note(),command.evidence(),values);
         });

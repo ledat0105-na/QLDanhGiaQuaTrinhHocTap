@@ -12,7 +12,7 @@ import javax.swing.table.DefaultTableModel;
 import vn.quanlythuctap.api.DocumentSocketClient;
 import vn.quanlythuctap.api.DocumentTypes.*;
 import vn.quanlythuctap.api.DocumentTypes.Event;
-import vn.quanlythuctap.api.InternshipRemote.*;
+import vn.quanlythuctap.api.InternshipTypes.*;
 
 /** Standalone Swing client for VB-01..03. All network work runs off the EDT. */
 public final class DocumentClientMain extends JFrame {
@@ -26,6 +26,7 @@ public final class DocumentClientMain extends JFrame {
     private final JButton login = new JButton("Đăng nhập"), logout = new JButton("Đăng xuất");
     private final JButton refresh = new JButton("Làm mới"), create = new JButton("Tạo phiên bản");
     private final JButton submit = new JButton("Gửi ký"), sign = new JButton("Xác nhận ký");
+    private final JButton checkAdmin = new JButton("Kiểm tra hành chính"), returnDoc = new JButton("Trả lại");
     private final JButton stamp = new JButton("Đóng dấu"), issue = new JButton("Phát hành"), receive = new JButton("Nhận lại");
     private final JButton print = new JButton("In văn bản");
     private final JComboBox<Dossier> dossiers = new JComboBox<>();
@@ -37,27 +38,45 @@ public final class DocumentClientMain extends JFrame {
     };
     private final JTable table = new JTable(model);
     private final JTextArea details = new JTextArea();
+    private final boolean embeddedSession;
     private boolean busy, loadingDossiers;
 
-    private DocumentClientMain(String host, int port) {
+    private static final String[][] ADMIN_CHECKLIST = {
+            {"THAM_QUYEN", "Đúng thẩm quyền ký duyệt"},
+            {"THE_THUC", "Đúng thể thức trình bày văn bản"},
+            {"SO_VAN_BAN", "Đúng số, ký hiệu văn bản"},
+            {"PHU_LUC", "Đầy đủ phụ lục kèm theo"},
+            {"DANH_SACH", "Đúng danh sách sinh viên/đơn vị"},
+            {"HIEU_LUC", "Phê duyệt cho đi còn hiệu lực"}
+    };
+
+    DocumentClientMain(String host, int port) {
+        this(host, port, null);
+    }
+
+    DocumentClientMain(String host, int port, Session existingSession) {
         super("Văn bản và ký duyệt · Java Socket");
         socket = new DocumentSocketClient(host, port); endpoint = host + ":" + port;
-        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-        addWindowListener(new WindowAdapter() {
-            @Override public void windowClosing(WindowEvent e) {
-                if (busy) return;
-                if (session == null) dispose();
-                else work(() -> { try { socket.logout(session.token()); } catch (Exception ignored) {} return null; }, ignored -> dispose());
-            }
-        });
-        setMinimumSize(new Dimension(1050, 720));
+        embeddedSession = existingSession != null;
+        setDefaultCloseOperation(embeddedSession ? DISPOSE_ON_CLOSE : DO_NOTHING_ON_CLOSE);
+        if (!embeddedSession) {
+            addWindowListener(new WindowAdapter() {
+                @Override public void windowClosing(WindowEvent e) {
+                    if (busy) return;
+                    if (session == null) dispose();
+                    else work(() -> { try { socket.logout(session.token()); } catch (Exception ignored) {} return null; }, ignored -> dispose());
+                }
+            });
+        }
+        setMinimumSize(new Dimension(1120, 720));
         JPanel entry = new JPanel(new GridBagLayout()), form = new JPanel(new GridLayout(0, 1, 6, 8));
         form.setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
         form.add(new JLabel("VĂN BẢN VÀ KÝ DUYỆT · TCP " + endpoint));
         form.add(new JLabel("Tài khoản")); form.add(username); form.add(new JLabel("Mật khẩu")); form.add(password); form.add(login);
         entry.add(form); body.add(entry, "login");
         JPanel screen = new JPanel(new BorderLayout(8, 8)), top = new JPanel(new BorderLayout(6, 6));
-        JPanel identity = new JPanel(new FlowLayout(FlowLayout.LEFT)); identity.add(account); identity.add(logout);
+        JPanel identity = new JPanel(new FlowLayout(FlowLayout.LEFT)); identity.add(account);
+        if (!embeddedSession) identity.add(logout);
         top.add(identity, BorderLayout.NORTH);
         dossiers.setRenderer(new DefaultListCellRenderer() {
             @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus) {
@@ -66,7 +85,7 @@ public final class DocumentClientMain extends JFrame {
         });
         top.add(dossiers, BorderLayout.CENTER);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        for (JButton button : List.of(refresh, create, submit, sign, stamp, issue, receive, print)) actions.add(button);
+        for (JButton button : List.of(refresh, create, submit, sign, checkAdmin, returnDoc, stamp, issue, receive, print)) actions.add(button);
         top.add(actions, BorderLayout.SOUTH); screen.add(top, BorderLayout.NORTH);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION); table.setAutoCreateRowSorter(true);
         details.setEditable(false); details.setLineWrap(true); details.setWrapStyleWord(true);
@@ -82,19 +101,28 @@ public final class DocumentClientMain extends JFrame {
         table.getSelectionModel().addListSelectionListener(e -> { if (!e.getValueIsAdjusting()) showDetails(); });
         create.addActionListener(e -> createVersion());
         submit.addActionListener(e -> act("SUBMIT")); sign.addActionListener(e -> act("SIGN"));
+        checkAdmin.addActionListener(e -> act("CHECK_ADMIN")); returnDoc.addActionListener(e -> act("RETURN"));
         stamp.addActionListener(e -> act("STAMP")); issue.addActionListener(e -> act("ISSUE")); receive.addActionListener(e -> act("RECEIVE"));
         print.addActionListener(e -> {
             JTextArea paper = new JTextArea(documentText(selected())); paper.setLineWrap(true); paper.setWrapStyleWord(true);
             work(() -> paper.print(), ignored -> {});
         });
-        pack(); setLocationRelativeTo(null); updateActions();
+        pack(); setLocationRelativeTo(null);
+        if (embeddedSession) {
+            attachSession(existingSession);
+        } else {
+            updateActions();
+        }
+    }
+    void attachSession(Session value) {
+        session = value;
+        account.setText(session.name() + " · " + InternshipView.roleName(session.role()) + " (" + session.role() + ") · TCP " + endpoint);
+        cards.show(body, "documents");
+        loadDossiers();
     }
     private void login() {
         String user = username.getText().trim(); char[] secret = password.getPassword(); password.setText("");
-        work(() -> socket.login(user, secret), value -> {
-            session = value; account.setText(session.name() + " · " + session.role() + " · TCP " + endpoint);
-            cards.show(body, "documents"); loadDossiers();
-        });
+        work(() -> socket.login(user, secret), this::attachSession);
     }
     private void reset() {
         session = null; versions = List.of(); templates = List.of(); model.setRowCount(0); details.setText("");
@@ -144,32 +172,51 @@ public final class DocumentClientMain extends JFrame {
         return b.toString().replace("null", "Chưa ghi nhận");
     }
     private void showDetails() { details.setText(documentText(selected())); details.setCaretPosition(0); updateActions(); }
-    private boolean office() { return session != null && List.of("NHAN_VIEN_CTSV", "PHO_PHONG_CTSV", "QUAN_TRI").contains(session.role()); }
+    private boolean clerical() { return session != null && "GIAO_VU".equals(session.role()); }
+    private boolean adminOffice() { return session != null && "HANH_CHINH".equals(session.role()); }
     private void updateActions() {
         boolean ready = session != null && !busy; Version v = selected();
-        login.setEnabled(!busy); logout.setEnabled(ready); refresh.setEnabled(ready); dossiers.setEnabled(ready);
-        create.setEnabled(ready && dossierId() > 0 && (office() || session.student()));
+        login.setEnabled(!busy); logout.setEnabled(ready && !embeddedSession); refresh.setEnabled(ready); dossiers.setEnabled(ready);
+        create.setEnabled(ready && dossierId() > 0 && (clerical() || session.student()));
         boolean latest = v != null && versions.stream().noneMatch(row -> row.type().equals(v.type()) && row.revision() > v.revision());
         boolean outline = v != null && v.type().equals("DE_CUONG");
-        submit.setEnabled(ready && latest && v.status().equals("NHAP") && (outline ? session.student() : office()));
-        String signingRole = session == null ? "" : switch(session.role()) {
-            case "SINH_VIEN" -> "SINH_VIEN";
-            case "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV" -> "CTSV";
-            case "GIANG_VIEN_HUONG_DAN", "NGUOI_HUONG_DAN" -> "NGUOI_HUONG_DAN";
+        boolean letter = v != null && (v.type().equals("GIAY_GIOI_THIEU") || v.type().equals("QUYET_DINH"));
+        submit.setEnabled(ready && latest && v.status().equals("NHAP") && (outline ? session.student() : clerical()));
+        String signingRole = session == null || v == null ? "" : switch(session.role()) {
+            case "SINH_VIEN" -> outline ? "SINH_VIEN" : "";
+            case "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV" -> outline ? "CTSV" : "";
+            case "GIANG_VIEN_HUONG_DAN", "NGUOI_HUONG_DAN" -> outline ? "NGUOI_HUONG_DAN" : "";
+            case "TRUONG_KHOA" -> letter ? "TRUONG_KHOA" : "";
             default -> "";
         };
         sign.setEnabled(ready && latest && v.status().equals("CHO_KY") && !signingRole.isEmpty()
-                && (outline || signingRole.equals("CTSV")) && v.signatures().stream().noneMatch(s -> s.role().equals(signingRole)));
-        stamp.setEnabled(ready && latest && !outline && office() && v.status().equals("DA_KY"));
-        issue.setEnabled(ready && latest && !outline && office() && v.status().equals("DA_DONG_DAU"));
-        receive.setEnabled(ready && v != null && !outline && office() && v.status().equals("DA_PHAT_HANH") && v.returnedAt() == null);
+                && v.signatures().stream().noneMatch(s -> s.role().equals(signingRole)));
+        boolean adminChecked = v != null && v.history().stream().anyMatch(e -> "CHECK_ADMIN".equals(e.action()));
+        checkAdmin.setEnabled(ready && latest && letter && adminOffice() && v.status().equals("DA_KY") && !adminChecked);
+        returnDoc.setEnabled(ready && latest && letter && adminOffice() && (v.status().equals("CHO_KY") || v.status().equals("DA_KY")));
+        stamp.setEnabled(ready && latest && letter && adminOffice() && v.status().equals("DA_KY") && adminChecked);
+        issue.setEnabled(ready && latest && letter && adminOffice() && v.status().equals("DA_DONG_DAU"));
+        receive.setEnabled(ready && letter && adminOffice() && v.status().equals("DA_PHAT_HANH") && v.returnedAt() == null);
         print.setEnabled(ready && v != null);
     }
     private void createVersion() {
-        List<Template> available = templates.stream().filter(t -> session.student() ? t.type().equals("DE_CUONG") : t.type().equals("GIAY_GIOI_THIEU")).toList();
+        List<Template> available = templates.stream()
+                .filter(t -> session.student() ? t.type().equals("DE_CUONG") : !t.type().equals("DE_CUONG"))
+                .toList();
         if (available.isEmpty()) return;
-        Template template = available.get(0); Version previous = selected();
+        Template template;
+        if (available.size() == 1) {
+            template = available.get(0);
+        } else {
+            String[] names = available.stream().map(t -> t.name() + " (" + t.type() + ")").toArray(String[]::new);
+            String picked = (String) JOptionPane.showInputDialog(this, "Chọn loại văn bản cần soạn thảo",
+                    "Chọn mẫu văn bản", JOptionPane.QUESTION_MESSAGE, null, names, names[names.length - 1]);
+            if (picked == null) return;
+            template = available.get(java.util.Arrays.asList(names).indexOf(picked));
+        }
+        Version previous = selected();
         JTextField title = new JTextField(template.title()), recipient = new JTextField();
+        JTextField copies = new JTextField("1"), appendices = new JTextField();
         JTextArea objectives = area(template.objectives(), 3), content = area(template.content(), 8), results = area(template.expectedResults(), 3);
         JPanel form = new JPanel(); form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
         form.add(new JLabel(template.name() + " · Tạo phiên bản mới, chữ ký được thực hiện lại."));
@@ -182,10 +229,19 @@ public final class DocumentClientMain extends JFrame {
         if (template.type().equals("DE_CUONG")) { form.add(new JLabel("Mục tiêu")); form.add(new JScrollPane(objectives)); }
         form.add(new JLabel("Nội dung")); form.add(new JScrollPane(content));
         if (template.type().equals("DE_CUONG")) { form.add(new JLabel("Kết quả dự kiến")); form.add(new JScrollPane(results)); }
-        else { form.add(new JLabel("Nơi nhận (bắt buộc)")); form.add(recipient); }
-        JScrollPane scroll = new JScrollPane(form); scroll.setPreferredSize(new Dimension(650, 560));
+        else {
+            form.add(new JLabel("Nơi nhận (bắt buộc)")); form.add(recipient);
+            form.add(new JLabel("Số lượng bản (1-100)")); form.add(copies);
+            form.add(new JLabel("Phụ lục đính kèm")); form.add(appendices);
+        }
+        JScrollPane scroll = new JScrollPane(form); scroll.setPreferredSize(new Dimension(650, 580));
         if (JOptionPane.showConfirmDialog(this, scroll, "Tạo phiên bản " + template.type(), JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
-        Draft draft = new Draft(template.type(), title.getText(), objectives.getText(), content.getText(), results.getText(), recipient.getText());
+        Integer copyCount = 1;
+        if (!template.type().equals("DE_CUONG")) {
+            try { copyCount = Integer.parseInt(copies.getText().trim()); }
+            catch (NumberFormatException e) { JOptionPane.showMessageDialog(this, "Số lượng bản phải là số nguyên từ 1 đến 100.", "Dữ liệu không hợp lệ", JOptionPane.ERROR_MESSAGE); return; }
+        }
+        Draft draft = new Draft(template.type(), title.getText(), objectives.getText(), content.getText(), results.getText(), recipient.getText(), copyCount, appendices.getText());
         long id = dossierId(); work(() -> socket.create(session.token(), id, draft), ignored -> loadVersions());
     }
     private static JTextArea area(String text, int rows) {
@@ -196,6 +252,27 @@ public final class DocumentClientMain extends JFrame {
         String detail = "";
         if (action.equals("RECEIVE")) {
             detail = JOptionPane.showInputDialog(this, "Ngày nhận lại (yyyy-MM-dd)", LocalDate.now().toString());
+            if (detail == null) return;
+        } else if (action.equals("CHECK_ADMIN")) {
+            JPanel panel = new JPanel();
+            panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+            panel.add(new JLabel("Xác nhận đầy đủ 6 tiêu chí kiểm tra hành chính cho " + v + ":"));
+            JCheckBox[] boxes = new JCheckBox[ADMIN_CHECKLIST.length];
+            for (int i = 0; i < ADMIN_CHECKLIST.length; i++) {
+                boxes[i] = new JCheckBox(ADMIN_CHECKLIST[i][1] + " (" + ADMIN_CHECKLIST[i][0] + ")", true);
+                panel.add(boxes[i]);
+            }
+            if (JOptionPane.showConfirmDialog(this, panel, "Kiểm tra hành chính (CHECK_ADMIN)", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+            StringBuilder joined = new StringBuilder();
+            for (int i = 0; i < boxes.length; i++) {
+                if (boxes[i].isSelected()) {
+                    if (joined.length() > 0) joined.append(",");
+                    joined.append(ADMIN_CHECKLIST[i][0]);
+                }
+            }
+            detail = joined.toString();
+        } else if (action.equals("RETURN")) {
+            detail = JOptionPane.showInputDialog(this, "Nhập lý do trả lại văn bản (bắt buộc):");
             if (detail == null) return;
         } else if (JOptionPane.showConfirmDialog(this, "Xác nhận " + action + " cho " + v + "?", "Xác nhận thao tác", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
         String finalDetail = detail;

@@ -1,14 +1,14 @@
 # Đối chiếu slide và kết quả hoàn thiện
 
-Ngày kiểm tra: 03/12/2026
-Nhánh: `hailn`
+Ngày cập nhật: 04/12/2026
+Nhánh: `feature/socket-server` (kiến trúc Client–Server thuần TCP Socket Standalone, loại bỏ hoàn toàn HTTP/REST/RMI/Spring Boot)
 Nguồn nghiệp vụ: `Phan_tich_nghiep_vu_quan_ly_thuc_tap.pptx` (30 slide vật lý), cùng hai bảng phân công HV/DK/VB/TD và DAT/CUO/HAI/TRA trong yêu cầu.
 
 ## Kết quả
 
 Luồng chính đã được nối từ đề xuất và xét sơ bộ, tạo đợt, đăng ký, hai vòng Giáo vụ kiểm tra, xác minh độc lập, Khoa duyệt, văn bản, theo dõi, hai phiếu đánh giá, xác nhận đơn vị, checklist cuối kỳ đến ghi nhận kết quả và tra cứu của sinh viên. Các nhánh điều chỉnh, gia hạn, tạm dừng, sự cố, trả hồ sơ và BGH cũng đã có API và giao diện xử lý.
 
-Build hiện tại đạt. Toàn bộ suite đạt: 12 smoke API/RMI/server, 2 smoke Swing (nhập điểm và workflow UI theo 15 vai trò/3 hàng đợi), cùng luồng slide trên MySQL QA riêng. Backup archive thử nghiệm có cả dump database và thư mục minh chứng. `http://localhost:8080` trả HTTP 200; đã đăng nhập chỉ đọc và mở được màn hình luồng hồ sơ.
+Build hiện tại đạt trên JDK 17. Toàn bộ suite đạt qua TCP Socket thuần: 14 server smoke (`:server:allSmokeTests`) + 4 Swing UI integration smoke (`desktopUiSmoke`, `vanbanUiSmoke`, `nhapDiemUiSmoke`, `workflowUiSmoke`) và kiểm thử E2E 29 bước chế độ `demo`. Xem chi tiết tại `E2E_TEST_REPORT.md` và `FINAL_AUDIT_REPORT.md`.
 
 Không thể tự xác nhận nghiệm thu nghiệp vụ thay cho trường: đã chọn mặc định theo slide, nhưng vẫn cần đối chiếu quy chế/ngưỡng/thời hạn và UAT do người dùng nghiệp vụ thực hiện. Các giới hạn còn lại ở cuối tài liệu.
 
@@ -58,7 +58,7 @@ Không thể tự xác nhận nghiệm thu nghiệp vụ thay cho trường: đ�
 ## Kiểm thử đã chạy
 
 - `gradle build`: thành công trên Gradle 8.8/JDK 17.
-- Smoke demo: `apiSmoke`, `rmiSmoke`, `trackingSmoke`, `workflowSlideSmoke`, `vanbanSmoke`, `nhapDiemSmoke`, `courseGradeSmoke`, `academicManagementSmoke`, `lopSmoke`, `lopHocPhanSmoke`, `lopSinhVienSmoke`, `duyetCongBoSmoke`, `nhapDiemUiSmoke`, `workflowUiSmoke` — đều đạt.
+- Smoke demo (thuần TCP Socket): `socketSmoke`, `internshipSocketSmoke`, `workflowSmoke`, `trackingSmoke`, `trackingPolicySmoke`, `workflowSlideSmoke`, `vanbanSmoke`, `nhapDiemSmoke`, `courseGradeSmoke`, `academicManagementSmoke`, `lopSmoke`, `lopHocPhanSmoke`, `lopSinhVienSmoke`, `duyetCongBoSmoke`, `desktopUiSmoke`, `vanbanUiSmoke`, `nhapDiemUiSmoke`, `workflowUiSmoke` — đều đạt.
 - `workflowSlideSmoke` trên MySQL thử nghiệm `quan_ly_thuc_tap_hailn_test` — đạt; kiểm tra F1/F2, ngoại lệ/bổ sung, bàn giao có người nhận, checklist đơn vị/cuối kỳ, kết quả và tra cứu.
 - `workflowSlideSmoke` xác nhận hạn xử lý bàn giao được lưu và bị xóa sau khi chuyển bước; `trackingPolicySmoke` kiểm tra không có ngưỡng điểm mặc định và xác thực cấu hình 0–10.
 - `courseGradeSmoke` — đạt, gồm kiểm tra tổng hợp học kỳ và chặn GIAO_VU khỏi thống kê.

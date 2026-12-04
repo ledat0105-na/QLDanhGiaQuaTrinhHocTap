@@ -1,11 +1,14 @@
 plugins { id 'application' }
 dependencies {
     implementation project(':common')
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.19.4'
     testImplementation(project(':server')) { transitive = false }
     testRuntimeOnly 'org.mindrot:jbcrypt:0.4'
+    testRuntimeOnly 'ch.qos.logback:logback-classic:1.5.21'
 }
-application { mainClass = 'vn.quanlythuctap.client.ClientMain' }
+application {
+    mainClass = 'vn.quanlythuctap.client.ClientMain'
+    applicationDefaultJvmArgs = ['-Dfile.encoding=UTF-8']
+}
 
 tasks.register('vanbanRun', JavaExec) {
     dependsOn classes
@@ -29,4 +32,16 @@ tasks.register('workflowUiSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.client.WorkflowWindowSmoke'
+}
+
+tasks.register('vanbanUiSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.DocumentClientSmoke'
+}
+
+tasks.register('desktopUiSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.DesktopSuiteSmoke'
 }

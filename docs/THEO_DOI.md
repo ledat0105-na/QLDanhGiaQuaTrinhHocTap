@@ -2,15 +2,15 @@
 
 - **Thành viên phụ trách**: Trương Văn Trà
 - **Nhiệm vụ**: `TD-01`, `TD-02`, `TD-03`
-- **Nguyên tắc tách biệt**: Toàn bộ mã nguồn, giao diện web và kiểm thử được đặt trong package/thư mục riêng (`vn.quanlythuctap.server.theodoi`, `static/theodoi/`, `docs/THEO_DOI.md`), **không chỉnh sửa các file lõi hay file nghiệp vụ của các thành viên khác**.
+- **Nguyên tắc kiến trúc**: Mã nguồn backend đặt trong `vn.quanlythuctap.server.theodoi` (`@SocketEndpoint("/api/tracking")`) tích hợp vào **Unified TCP Socket Server** (cổng `9090`), giao diện desktop Swing là `TrackingWindow` (mở từ nút **Theo dõi & Đánh giá** trên `InternshipView`).
 
 ## 1. Mở giao diện & chạy kiểm thử
 
-1. Khởi động server như hướng dẫn gốc (`gradlew.bat :server:bootRun`).
-2. Mở trực tiếp giao diện phân hệ Theo dõi & Đánh giá tại: **`http://localhost:8080/theodoi/index.html`** (dùng chung phiên đăng nhập với cổng chính `/` và các tài khoản mẫu sẵn có của hệ thống như `demo03`, `demo04`, `demo_gv`, `demo_ctsv`, `demo_truongkhoa`, `demo_pdt`, `demo_admin`, mật khẩu `Demo@12345`).
+1. Khởi động TCP Socket Server trung tâm: `gradlew.bat :server:run` (hoặc `server.bat 0.0.0.0 9090`).
+2. Khởi động Swing Client: `gradlew.bat :client:run` (hoặc `client.bat 127.0.0.1 9090`), đăng nhập bằng tài khoản mẫu (`demo01`, `demo_gv`, `demo_quanlytt`, `demo_huongdan`, `demo_donvi`, `demo_giaovu`, `demo_truongkhoa`, `demo_pdt`, `demo_admin`, mật khẩu `Demo@12345`) rồi bấm nút **Theo dõi & Đánh giá**.
 3. Chạy kiểm thử tự động riêng cho phân hệ:
    ```bat
-   gradlew.bat :server:trackingSmoke
+   gradlew.bat :server:trackingSmoke :client:desktopUiSmoke
    ```
 
 ## 2. Phạm vi 3 nhiệm vụ bàn giao

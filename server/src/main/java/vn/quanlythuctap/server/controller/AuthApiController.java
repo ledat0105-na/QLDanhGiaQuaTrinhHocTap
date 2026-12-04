@@ -1,20 +1,12 @@
 package vn.quanlythuctap.server.controller;
 
-import java.rmi.RemoteException;
+import java.sql.SQLException;
 import java.util.List;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.InternshipTypes.Session;
+import vn.quanlythuctap.server.socket.*;
 
-@RestController
-@RequestMapping("/api/auth")
+@SocketEndpoint("/api/auth")
 public final class AuthApiController {
     public record LoginRequest(String username, String password) {}
     public record MenuItem(String id, String label) {}
@@ -24,34 +16,32 @@ public final class AuthApiController {
 
     public AuthApiController(InternshipController auth) { this.auth = auth; }
 
-    @PostMapping("/login")
-    public AuthView login(@RequestBody LoginRequest request) throws RemoteException {
+    @SocketRoute(operation = "CREATE", value = "/login")
+    public AuthView login(@SocketBody LoginRequest request) throws SQLException {
         if (request == null || request.password() == null)
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Thông tin đăng nhập không hợp lệ.");
+            throw SocketFailure.unauthorized("Thông tin đăng nhập không hợp lệ.");
         char[] password = request.password().toCharArray();
         try {
             return view(auth.login(request.username(), password));
         } catch (BusinessException e) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, e.getMessage());
+            throw SocketFailure.unauthorized(e.getMessage());
         } finally {
             java.util.Arrays.fill(password, '\0');
         }
     }
 
-    @GetMapping("/me")
-    public AuthView me(@RequestHeader(value = "Authorization", required = false) String authorization)
-            throws RemoteException {
+    @SocketRoute(operation = "READ", value = "/me")
+    public AuthView me(@SocketToken String token) throws SQLException {
         try {
-            return view(auth.currentSession(token(authorization)));
+            return view(auth.currentSession(requireToken(token)));
         } catch (BusinessException e) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, e.getMessage());
+            throw SocketFailure.unauthorized(e.getMessage());
         }
     }
 
-    @PostMapping("/logout")
-    public void logout(@RequestHeader(value = "Authorization", required = false) String authorization)
-            throws RemoteException {
-        auth.logout(token(authorization));
+    @SocketRoute(operation = "CREATE", value = "/logout")
+    public void logout(@SocketToken String token) {
+        auth.logout(requireToken(token));
     }
 
     private static AuthView view(Session session) {
@@ -109,9 +99,17 @@ public final class AuthApiController {
         return List.copyOf(menu);
     }
 
-    static String token(String authorization) {
-        if (authorization == null || !authorization.startsWith("Bearer ") || authorization.length() <= 7)
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Cần đăng nhập để tiếp tục.");
-        return authorization.substring(7).trim();
+    public static String requireToken(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw SocketFailure.unauthorized("Cần đăng nhập để tiếp tục.");
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("Bearer ")) {
+            trimmed = trimmed.substring(7).trim();
+        }
+        if (trimmed.isEmpty()) {
+            throw SocketFailure.unauthorized("Cần đăng nhập để tiếp tục.");
+        }
+        return trimmed;
     }
 }

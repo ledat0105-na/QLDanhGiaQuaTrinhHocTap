@@ -1,6 +1,6 @@
 package vn.quanlythuctap.client;
 
-import vn.quanlythuctap.api.InternshipRemote.*;
+import vn.quanlythuctap.api.InternshipTypes.*;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -16,6 +16,14 @@ final class InternshipView extends JFrame {
     final JButton catalog = new JButton("Danh mục học vụ");
     final JButton courseClasses = new JButton("Lớp học phần");
     final JButton workflow = new JButton("Quy trình & bàn giao");
+    final JButton dossierOps = new JButton("Xử lý hồ sơ & Tiếp nhận");
+    final JButton documents = new JButton("Văn bản & Ký duyệt");
+    final JButton tracking = new JButton("Theo dõi & Đánh giá");
+    final JButton resultsDashboard = new JButton("Kết quả & Điều hành");
+    final JButton gradeEntry = new JButton("Nhập điểm thực tập");
+    final JButton courseGrades = new JButton("Bảng điểm lớp HP");
+    final JButton gradeApproval = new JButton("Duyệt & Công bố điểm");
+    final JButton academicMgmt = new JButton("Quản lý học vụ (HV)");
     final JButton submit = new JButton("Nộp hồ sơ");
     final JButton approve = new JButton("Duyệt");
     final JButton reject = new JButton("Từ chối");
@@ -118,10 +126,17 @@ final class InternshipView extends JFrame {
 
         var screen = new JPanel(new BorderLayout(6, 6));
         var dossierPage = new JPanel(new BorderLayout(6, 6));
-        var actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        for (var item : new JComponent[]{account, refresh, catalog, courseClasses, workflow, submit, approve, reject, logout})
-            actions.add(item);
-        screen.add(actions, BorderLayout.NORTH);
+        var topBar = new JPanel(new GridLayout(2, 1, 2, 2));
+        var primaryActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        for (var item : new JComponent[]{account, refresh, submit, approve, reject, logout})
+            primaryActions.add(item);
+        var moduleActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        for (var item : new JComponent[]{workflow, dossierOps, documents, tracking, resultsDashboard,
+                gradeEntry, courseGrades, gradeApproval, academicMgmt, catalog, courseClasses})
+            moduleActions.add(item);
+        topBar.add(primaryActions);
+        topBar.add(moduleActions);
+        screen.add(topBar, BorderLayout.NORTH);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
         dossierPage.add(new JScrollPane(table));
@@ -191,14 +206,39 @@ final class InternshipView extends JFrame {
     }
 
     void showSession(Session session) {
-        account.setText(session.name() + " — " + roleName(session.role()));
+        String role = session.role();
+        account.setText(session.name() + " — " + roleName(role));
         submit.setVisible(session.student());
         approve.setVisible(session.facultyHead());
         reject.setVisible(session.facultyHead());
+        workflow.setVisible(!"HANH_CHINH".equals(role));
+        dossierOps.setVisible(List.of("SINH_VIEN", "GIAO_VU", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO",
+                "TRUONG_KHOA", "QUAN_TRI", "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP").contains(role));
+        documents.setVisible(List.of("SINH_VIEN", "GIAO_VU", "TRUONG_KHOA", "HANH_CHINH",
+                "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV", "GIANG_VIEN_HUONG_DAN", "NGUOI_HUONG_DAN", "QUAN_TRI").contains(role));
+        tracking.setVisible(List.of("SINH_VIEN", "GIAO_VU", "PHO_KHOA", "TRUONG_KHOA", "NHAN_VIEN_DAO_TAO",
+                "PHO_PHONG_DAO_TAO", "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV", "GIANG_VIEN_HUONG_DAN",
+                "DON_VI_THUC_TAP", "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "QUAN_TRI").contains(role));
+        resultsDashboard.setVisible(true);
+        gradeEntry.setVisible("GIANG_VIEN_HUONG_DAN".equals(role));
+        courseGrades.setVisible(List.of("GIANG_VIEN_HUONG_DAN", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO").contains(role));
+        gradeApproval.setVisible(List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIANG_VIEN_HUONG_DAN",
+                "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "BAN_GIAM_HIEU", "QUAN_TRI").contains(role));
+        academicMgmt.setVisible(List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI").contains(role));
         catalog.setVisible(true);
         courseClasses.setVisible(List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI",
-                "GIANG_VIEN_HUONG_DAN").contains(session.role()));
-        status.setText("Tác vụ theo vai trò nằm trong Quy trình & bàn giao.");
+                "GIANG_VIEN_HUONG_DAN").contains(role));
+        boolean canCreate = canCreateRound(role);
+        boolean canManageRounds = canManageRoundsAndEligibility(role);
+        boolean canEditElig = canEditEligibility(role);
+        createRound.setVisible(canCreate);
+        createRound.setEnabled(canCreate);
+        saveEligibility.setVisible(canEditElig);
+        saveEligibility.setEnabled(canEditElig);
+        sessionTabs.setEnabledAt(1, canManageRounds || session.facultyHead());
+        sessionTabs.setEnabledAt(2, canEditElig);
+        sessionTabs.setSelectedIndex(0);
+        status.setText("Tác vụ theo vai trò nằm trong thanh công cụ và các tab bên dưới.");
         layout.show(cards, "dossiers");
         getRootPane().setDefaultButton(null);
     }
@@ -340,12 +380,29 @@ final class InternshipView extends JFrame {
     }
 
     void busy(boolean busy) {
-        for (var button : new JButton[]{login, logout, refresh, catalog, courseClasses, workflow, submit, approve, reject})
+        for (var button : new JButton[]{login, logout, refresh, catalog, courseClasses, workflow, dossierOps,
+                documents, tracking, resultsDashboard, gradeEntry, courseGrades, gradeApproval, academicMgmt, submit, approve, reject})
             button.setEnabled(!busy);
     }
 
+    static boolean isGiaoVu(String role) {
+        return "GIAO_VU".equals(role);
+    }
+
     static boolean isPdt(String role) {
-        return "NHAN_VIEN_DAO_TAO".equals(role) || "PHO_PHONG_DAO_TAO".equals(role) || "GIAO_VU".equals(role);
+        return "NHAN_VIEN_DAO_TAO".equals(role) || "PHO_PHONG_DAO_TAO".equals(role);
+    }
+
+    static boolean canCreateRound(String role) {
+        return "GIAO_VU".equals(role) || "QUAN_TRI".equals(role);
+    }
+
+    static boolean canEditEligibility(String role) {
+        return isPdt(role) || "QUAN_TRI".equals(role);
+    }
+
+    static boolean canManageRoundsAndEligibility(String role) {
+        return isGiaoVu(role) || isPdt(role) || "QUAN_TRI".equals(role);
     }
 
     private static JPanel passwordInput(JPasswordField field) {
@@ -360,15 +417,24 @@ final class InternshipView extends JFrame {
         return input;
     }
 
-    private static String roleName(String role) {
-        return switch (role) {
+    static String roleName(String role) {
+        return switch (role == null ? "" : role) {
             case "SINH_VIEN" -> "Sinh viên";
             case "GIANG_VIEN_HUONG_DAN" -> "Giảng viên hướng dẫn";
-            case "NHAN_VIEN_DAO_TAO", "GIAO_VU" -> "Phòng đào tạo";
-            case "NHAN_VIEN_CTSV" -> "Phòng công tác sinh viên";
+            case "GIAO_VU" -> "Giáo vụ Khoa";
+            case "PHO_KHOA" -> "Phó trưởng khoa";
             case "TRUONG_KHOA" -> "Trưởng khoa";
+            case "NHAN_VIEN_DAO_TAO" -> "Nhân viên Phòng Đào tạo";
+            case "PHO_PHONG_DAO_TAO" -> "Phó phòng Đào tạo";
+            case "NHAN_VIEN_CTSV" -> "Nhân viên Phòng CTSV";
+            case "PHO_PHONG_CTSV" -> "Phó phòng CTSV";
+            case "HANH_CHINH" -> "Phòng Hành chính";
+            case "BAN_GIAM_HIEU" -> "Ban Giám hiệu";
+            case "DON_VI_THUC_TAP" -> "Đơn vị thực tập";
+            case "NGUOI_QUAN_LY_THUC_TAP" -> "Người quản lý thực tập";
+            case "NGUOI_HUONG_DAN" -> "Người hướng dẫn tại đơn vị";
             case "QUAN_TRI" -> "Quản trị viên";
-            default -> role.replace('_', ' ');
+            default -> role == null || role.isBlank() ? "Chưa xác định" : role.replace('_', ' ');
         };
     }
 }

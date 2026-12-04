@@ -8,7 +8,7 @@ Các bài smoke API và Swing là kiểm thử kỹ thuật, không thay cho vi�
 
 `trackingPolicySmoke` xác nhận kết luận đạt yêu cầu ngưỡng được trường cấu hình, không có giá trị mặc định. Trong lượt smoke tích hợp, biến `INTERNSHIP_PASS_THRESHOLD=5` chỉ được đặt tạm cho tiến trình kiểm thử.
 
-`client:workflowUiSmoke` dựng các cửa sổ Swing cho 15 vai trò, tải ba hàng đợi bằng HTTP fixture và kiểm tra số thao tác được hiển thị theo vai trò/trạng thái. `client:nhapDiemUiSmoke` kiểm tra tương tác nhập điểm. Đây là kiểm thử giao diện tự động, không phải biên bản UAT do Phòng Đào tạo/CTSV/Khoa ký.
+`client:workflowUiSmoke` dựng các cửa sổ Swing cho 15 vai trò, tải ba hàng đợi qua TCP Socket fixture thuần (`java.net.ServerSocket`/`java.net.Socket`) và kiểm tra số thao tác được hiển thị theo vai trò/trạng thái. `client:nhapDiemUiSmoke`, `client:vanbanUiSmoke` và `client:desktopUiSmoke` kiểm tra tương tác giao diện trực tiếp với `UnifiedSocketServer`. Đây là kiểm thử giao diện tự động, không phải biên bản UAT do Phòng Đào tạo/CTSV/Khoa ký.
 
 ## Backup MySQL và tệp minh chứng
 
@@ -44,4 +44,4 @@ Nếu server dùng `WORKFLOW_UPLOAD_DIR`, chép tệp vào đúng đường dẫ
 
 ## Mã nguồn
 
-Các thay đổi hiện ở nhánh `hailn` và chưa được commit. Xem đối chiếu slide tại `DOI_CHIEU_TOAN_BO_SLIDE.md`.
+Các thay đổi hiện ở nhánh `feature/socket-server`. Xem đối chiếu slide tại `DOI_CHIEU_TOAN_BO_SLIDE.md`, báo cáo E2E tại `E2E_TEST_REPORT.md` và báo cáo kiểm toán tại `FINAL_AUDIT_REPORT.md`.

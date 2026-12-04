@@ -5,11 +5,9 @@ import java.nio.file.*;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.*;
-import org.springframework.stereotype.Service;
 import vn.quanlythuctap.api.BusinessException;
 
 /** Immutable files are separate from user-controlled filenames; metadata belongs to the locked aggregate. */
-@Service
 public final class WorkflowEvidence {
     public record Asset(String id,String filename,String sha256,long size,String category,int version,long uploadedBy,String at){}
     private static final ObjectMapper JSON=new ObjectMapper();
@@ -39,7 +37,7 @@ public final class WorkflowEvidence {
         String finalName=name;
         try {
             var state=store.pipeline().change(key,(c,old)->{
-                if(resource.equals("ho-so"))WorkflowIntegrity.editable(old);
+                if(resource.equals("ho-so"))WorkflowIntegrity.editableEvidence(old,account.role(),category);
                 int version=(int)old.values().keySet().stream().filter(k->k.startsWith("asset:")).count()+1;
                 Asset asset=new Asset(uuid,finalName,hash,bytes.length,category,version,actor,LocalDateTime.now().toString());
                 try{return old.transfer(account,"TAI_MINH_CHUNG",List.of(new WorkflowPipeline.Recipient(actor,account.fullName(),account.role(),account.facultyId(),account.internshipUnitId())),"Tệp "+finalName+" / v"+version,"asset:"+uuid,Map.of("asset:"+uuid,JSON.writeValueAsString(asset)));}
