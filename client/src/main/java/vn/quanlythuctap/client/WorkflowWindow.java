@@ -26,6 +26,8 @@ final class WorkflowWindow extends JFrame {
     private final JButton execute = new JButton("Thực hiện"), refresh = new JButton("Tải lại"),
             upload = new JButton("Tải minh chứng"), download = new JButton("Tải xuống minh chứng");
     private List<JsonNode> rows = List.of();
+    private boolean busy;
+    private int workSeq;
 
     WorkflowWindow(Session actor, String host, int port) {
         super("Quy trình thực tập · " + actor.name());
@@ -294,6 +296,8 @@ final class WorkflowWindow extends JFrame {
     }
 
     <T> void work(java.util.concurrent.Callable<T> task, java.util.function.Consumer<T> success) {
+        final int seq = ++workSeq;
+        busy = true;
         message.setText("Đang xử lý qua TCP Socket…");
         execute.setEnabled(false);
         new SwingWorker<T, Void>() {
@@ -305,7 +309,15 @@ final class WorkflowWindow extends JFrame {
                             (e.getCause() == null ? e : e.getCause()).getMessage(),
                             "Không thực hiện được", JOptionPane.ERROR_MESSAGE);
                     message.setText("Thao tác chưa được lưu.");
-                } finally { execute.setEnabled(actions.getItemCount() > 0); }
+                } finally {
+                    if (seq == workSeq) {
+                        busy = false;
+                        if ("Đang xử lý qua TCP Socket…".equals(message.getText())) {
+                            message.setText("Sẵn sàng (" + rows.size() + " mục).");
+                        }
+                        execute.setEnabled(actions.getItemCount() > 0);
+                    }
+                }
             }
         }.execute();
     }
