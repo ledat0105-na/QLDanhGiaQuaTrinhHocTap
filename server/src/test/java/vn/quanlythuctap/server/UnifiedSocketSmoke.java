@@ -173,6 +173,12 @@ public final class UnifiedSocketSmoke {
             check(support.get("/api/tracking/progress", gvSession.token()).has("items"), "Tracking on unified port failed");
             check(support.get("/api/duyet-cong-bo/hang-cho", gvSession.token()).size() >= 1, "Grade approval on unified port failed");
 
+            // AUDIT-02: Missing required @SocketBody must be rejected centrally with 400
+            SocketResponse missingBody = client.command("CREATE", "/api/rounds", gvSession.token(), null, null).response();
+            check(!missingBody.ok() && missingBody.code() == 400
+                    && missingBody.message().contains("Thiếu dữ liệu yêu cầu"),
+                    "AUDIT-02: required @SocketBody null payload must return 400 from SocketDispatcher");
+
             // 6. AUDIT-04 regression: 24 idle persistent sockets + 8 active concurrent clients (32 total = maxWorkers)
             List<Socket> idleSockets = new ArrayList<>();
             ExecutorService burstPool = Executors.newFixedThreadPool(8);

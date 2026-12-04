@@ -62,8 +62,10 @@ public final class DocumentSocketClient {
     }
 
     public Version create(String token, long dossier, Draft d) throws IOException, BusinessException {
+        String copies = d.copies() == null ? "1" : Integer.toString(d.copies());
+        String appendices = d.appendices() == null ? "" : d.appendices();
         JsonNode data = request("CREATE", token, Long.toString(dossier), d.type(), d.title(), d.objectives(),
-                d.content(), d.expectedResults(), d.recipient());
+                d.content(), d.expectedResults(), d.recipient(), copies, appendices);
         return SocketProtocol.JSON.treeToValue(data, Version.class);
     }
 

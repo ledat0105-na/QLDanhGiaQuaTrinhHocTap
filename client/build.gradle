@@ -5,7 +5,10 @@ dependencies {
     testRuntimeOnly 'org.mindrot:jbcrypt:0.4'
     testRuntimeOnly 'ch.qos.logback:logback-classic:1.5.21'
 }
-application { mainClass = 'vn.quanlythuctap.client.ClientMain' }
+application {
+    mainClass = 'vn.quanlythuctap.client.ClientMain'
+    applicationDefaultJvmArgs = ['-Dfile.encoding=UTF-8']
+}
 
 tasks.register('vanbanRun', JavaExec) {
     dependsOn classes

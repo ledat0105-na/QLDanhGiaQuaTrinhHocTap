@@ -190,8 +190,8 @@ final class ResultsAndDashboardWindow extends JFrame {
                     StringBuilder sb = new StringBuilder();
                     sb.append("TỔNG HỢP ĐIỀU HÀNH THỰC TẬP\n");
                     sb.append(" - Tổng hồ sơ trong phạm vi: ").append(data.path("total").asLong()).append("\n");
-                    sb.append(" - Đủ điều kiện sơ bộ / đợt: ").append(data.path("qualified").asLong()).append("\n");
-                    sb.append(" - Đang thực tập: ").append(data.path("practicing").asLong())
+                    sb.append(" - Đủ điều kiện sơ bộ / đợt: ").append(data.path("eligible").asLong()).append("\n");
+                    sb.append(" - Đang thực tập: ").append(data.path("inProgress").asLong())
                             .append(" · Đã hoàn thành: ").append(data.path("completed").asLong())
                             .append(" · Quá hạn xử lý: ").append(data.path("overdue").asLong()).append("\n");
                     JsonNode metrics = data.path("metrics");
@@ -234,8 +234,8 @@ final class ResultsAndDashboardWindow extends JFrame {
                                 n.path("id").asLong(),
                                 SocketSwingSupport.text(n, "category"),
                                 SocketSwingSupport.text(n, "title"),
-                                SocketSwingSupport.text(n, "publishedByName"),
-                                SocketSwingSupport.text(n, "publishedAt")
+                                SocketSwingSupport.text(n, "authorName"),
+                                SocketSwingSupport.text(n, "createdAt")
                         });
                     }
                 });

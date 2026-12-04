@@ -46,6 +46,8 @@ public final class DocumentClientSmoke {
 
             Version letter = api.create(gv.token(), dossierId,
                     new Draft("GIAY_GIOI_THIEU", "Giấy giới thiệu UI smoke", "", "Nội dung giới thiệu sinh viên.", "", "Đơn vị mẫu", 2, "Danh sách kèm theo"));
+            check(letter.content().contains("Số bản: 2") && letter.content().contains("Phụ lục: Danh sách kèm theo"),
+                    "AUDIT-01: copies and appendices must be preserved via DOCUMENTS.CREATE");
             reload(win);
             check(btn(win, "submit").isEnabled(), "GIAO_VU must see submit enabled on NHAP GIAY_GIOI_THIEU");
             check(!btn(win, "sign").isEnabled(), "GIAO_VU cannot sign GIAY_GIOI_THIEU");

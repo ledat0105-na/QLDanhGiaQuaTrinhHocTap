@@ -144,8 +144,16 @@ public final class DesktopSuiteSmoke {
                 w.setVisible(true);
                 return w;
             });
-            await(() -> edt(() -> field(resBgh, "dashboardMetrics", JTextArea.class).getText().contains("TỔNG HỢP ĐIỀU HÀNH")),
+            await(() -> edt(() -> field(resBgh, "dashboardMetrics", JTextArea.class).getText().contains("TỔNG HỢP ĐIỀU HÀNH")
+                    && field(resBgh, "noticeModel", DefaultTableModel.class).getRowCount() > 0),
                     "ResultsAndDashboardWindow BGH load");
+            String bghMetrics = edt(() -> field(resBgh, "dashboardMetrics", JTextArea.class).getText());
+            check(!bghMetrics.contains("Đủ điều kiện sơ bộ / đợt: 0") && bghMetrics.contains("Đang thực tập: 1"),
+                    "AUDIT-08: BGH dashboard must read eligible & inProgress (not qualified/practicing)");
+            String noticeAuthor = edt(() -> String.valueOf(field(resBgh, "noticeModel", DefaultTableModel.class).getValueAt(0, 3)));
+            String noticeCreated = edt(() -> String.valueOf(field(resBgh, "noticeModel", DefaultTableModel.class).getValueAt(0, 4)));
+            check(!noticeAuthor.isBlank() && !noticeCreated.isBlank(),
+                    "AUDIT-08: Notices table must read authorName & createdAt");
             check(edt(() -> field(resBgh, "tabs", JTabbedPane.class).getTabCount()) == 2,
                     "BGH sees Executive + Notices tabs");
             edt(() -> { resBgh.dispose(); return null; });

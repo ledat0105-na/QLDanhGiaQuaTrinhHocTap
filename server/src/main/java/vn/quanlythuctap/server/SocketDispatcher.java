@@ -153,7 +153,7 @@ public final class SocketDispatcher {
     }
 
     private Object dispatchDocuments(String subAction, SocketRequest request) throws Exception {
-        String[] f = extractStringFields(request, 8);
+        String[] f = extractStringFields(request, 10);
         if ("LOGIN".equals(subAction)) {
             requireFieldCount(f, 2);
             char[] secret = f[1].toCharArray();
@@ -167,8 +167,13 @@ public final class SocketDispatcher {
             case "TEMPLATES" -> { requireFieldCount(f, 0); yield documents.templates(); }
             case "VERSIONS" -> { requireFieldCount(f, 1); yield documents.versions(actor, parseLongField(f[0])); }
             case "CREATE" -> {
-                requireFieldCount(f, 7);
-                yield documents.create(actor, parseLongField(f[0]), new Draft(f[1], f[2], f[3], f[4], f[5], f[6]));
+                if (f.length != 7 && f.length != 9) {
+                    throw new BusinessException("Thiếu hoặc thừa trường dữ liệu tạo văn bản.");
+                }
+                int copies = f.length == 9 && !f[7].isBlank() ? parseIntField(f[7]) : 1;
+                String appendices = f.length == 9 ? f[8] : "";
+                yield documents.create(actor, parseLongField(f[0]),
+                        new Draft(f[1], f[2], f[3], f[4], f[5], f[6], copies, appendices));
             }
             case "SUBMIT", "SIGN", "CHECK_ADMIN", "RETURN", "STAMP", "ISSUE", "RECEIVE" -> {
                 requireFieldCount(f, 4);
@@ -288,10 +293,9 @@ public final class SocketDispatcher {
                 JsonNode payload = request.payload();
                 if (payload == null || payload.isNull()) {
                     if (ann.required()) {
-                        args[i] = null;
-                    } else {
-                        args[i] = null;
+                        throw SocketFailure.badRequest("Thiếu dữ liệu yêu cầu (payload).");
                     }
+                    args[i] = null;
                 } else {
                     args[i] = json.convertValue(payload, json.constructType(p.getParameterizedType()));
                 }
