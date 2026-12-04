@@ -1,21 +1,16 @@
 package vn.quanlythuctap.server.controller;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
+import java.sql.SQLException;
+import java.util.List;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.ConflictException;
-import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.InternshipTypes.Session;
 import vn.quanlythuctap.server.model.ClassRosterStore;
 import vn.quanlythuctap.server.model.CourseClassStore;
 import vn.quanlythuctap.server.model.CourseClassStore.CourseClass;
+import vn.quanlythuctap.server.socket.*;
 
-import java.rmi.RemoteException;
-import java.sql.SQLException;
-import java.util.List;
-
-@RestController
-@RequestMapping("/api/lop-hoc-phan/{id}/sinh-vien")
+@SocketEndpoint("/api/lop-hoc-phan/{id}/sinh-vien")
 public final class ClassRosterController {
     public record StatusRequest(String status) {}
 
@@ -33,33 +28,37 @@ public final class ClassRosterController {
         this.sessions = sessions;
     }
 
-    @GetMapping
+    @SocketRoute(operation = "READ", value = "")
     public List<ClassRosterStore.Enrollment> list(
-            @RequestHeader(value = "Authorization", required = false) String authorization,
-            @PathVariable long id, @RequestParam(defaultValue = "false") boolean includeDaRut)
-            throws RemoteException, SQLException {
-        Session session = requireViewer(current(authorization));
+            @SocketToken String token,
+            @SocketPath("id") long id,
+            @SocketParam(value = "includeDaRut", defaultValue = "false") boolean includeDaRut)
+            throws SQLException {
+        Session session = requireViewer(current(token));
         if (includeDaRut) requireEditor(session);
         requireAssignedClass(session, id);
         return roster.list(id, includeDaRut);
     }
 
-    @PostMapping
+    @SocketRoute(operation = "CREATE", value = "")
     public List<ClassRosterStore.Enrollment> add(
-            @RequestHeader(value = "Authorization", required = false) String authorization,
-            @PathVariable long id, @RequestBody(required = false) List<String> maSinhVien)
-            throws RemoteException, SQLException, BusinessException, ConflictException {
-        requireEditor(current(authorization));
+            @SocketToken String token,
+            @SocketPath("id") long id,
+            @SocketBody(required = false) List<String> maSinhVien)
+            throws SQLException, BusinessException, ConflictException {
+        requireEditor(current(token));
         requireClass(id);
         return roster.addStudents(id, maSinhVien);
     }
 
-    @PutMapping("/{studentId}/status")
+    @SocketRoute(operation = "UPDATE", value = "/{studentId}/status")
     public ClassRosterStore.Enrollment changeStatus(
-            @RequestHeader(value = "Authorization", required = false) String authorization,
-            @PathVariable long id, @PathVariable long studentId, @RequestBody StatusRequest request)
-            throws RemoteException, SQLException, BusinessException, ConflictException {
-        requireEditor(current(authorization));
+            @SocketToken String token,
+            @SocketPath("id") long id,
+            @SocketPath("studentId") long studentId,
+            @SocketBody StatusRequest request)
+            throws SQLException, BusinessException, ConflictException {
+        requireEditor(current(token));
         requireClass(id);
         if (studentId <= 0) throw badRequest("Mã sinh viên phải là số dương.");
         if (request == null || request.status() == null)
@@ -73,23 +72,20 @@ public final class ClassRosterController {
         CourseClass courseClass = requireClass(classId);
         if (session.role().equals(TEACHER_ROLE)
                 && (courseClass.teacher() == null || courseClass.teacher().accountId() != session.accountId()))
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+            throw SocketFailure.forbidden(
                     "Bạn không được xem danh sách sinh viên của lớp chưa được phân công cho mình.");
     }
 
     private CourseClass requireClass(long classId) throws SQLException {
         CourseClass courseClass = classes.find(classId);
         if (courseClass == null)
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy lớp học phần.");
+            throw SocketFailure.notFound("Không tìm thấy lớp học phần.");
         return courseClass;
     }
 
-    private Session current(String authorization) throws RemoteException {
-        try {
-            return sessions.currentSession(AuthApiController.token(authorization));
-        } catch (BusinessException e) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, e.getMessage());
-        }
+    private Session current(String token) throws SQLException {
+        try { return sessions.currentSession(AuthApiController.requireToken(token)); }
+        catch (BusinessException e) { throw SocketFailure.unauthorized(e.getMessage()); }
     }
 
     private static Session requireViewer(Session session) {
@@ -100,11 +96,8 @@ public final class ClassRosterController {
 
     private static void requireEditor(Session session) {
         for (String role : EDIT_ROLES) if (role.equals(session.role())) return;
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                "Vai trò hiện tại không được phép thực hiện thao tác này.");
+        throw SocketFailure.forbidden("Vai trò hiện tại không được phép thực hiện thao tác này.");
     }
 
-    private static ResponseStatusException badRequest(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
-    }
+    private static SocketFailure badRequest(String message) { return SocketFailure.badRequest(message); }
 }

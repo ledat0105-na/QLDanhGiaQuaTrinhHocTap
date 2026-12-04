@@ -2,39 +2,26 @@ package vn.quanlythuctap.server;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.net.ServerSocket;
-import vn.quanlythuctap.server.model.*;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
-import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import vn.quanlythuctap.server.model.*;
 
-/** End-to-end smoke test for the REST auth and registration/assignment workflow on demo storage. */
+/** End-to-end TCP Socket smoke test for auth and registration/assignment workflow on demo storage. */
 public final class WorkflowApiSmoke {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
+    private static ApiSmokeSupport api;
 
     public static void main(String[] args) throws Exception {
-        int registryPort = freePort();
-        int servicePort = freePort();
-        while (servicePort == registryPort) servicePort = freePort();
-        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ThucTapApplication.class)
-                .run("--server.port=0", "--internship.mode=demo", "--internship.registry-port=" + registryPort,
-                        "--internship.service-port=" + servicePort)) {
-            int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
-            String base = "http://127.0.0.1:" + port;
-            check(request("GET", base + "/", null, null).statusCode() == 200, "Giao diện web không mở.");
+        try (ApiSmokeSupport support = new ApiSmokeSupport("demo")) {
+            api = support;
+            String base = "";
+            check("UP".equals(support.ping().path("status").asText()), "TCP Socket Server không phản hồi PING.");
 
-            String pdt = login(base, "demo_pdt"),clerk=login(base,"demo_giaovu");
-            DemoStore demo=(DemoStore)context.getBean(WorkflowStore.class);
+            String pdt = login(base, "demo_pdt"), clerk = login(base, "demo_giaovu");
+            DemoStore demo = (DemoStore) support.runtime.workflowStore;
             String head = login(base, "demo_truongkhoa");
             String student = login(base, "demo01");
             String ineligibleStudent = login(base, "demo02");
@@ -152,7 +139,7 @@ public final class WorkflowApiSmoke {
             check(request("POST", base + "/api/auth/login", null,
                     "{\"username\":\"demo01\",\"password\":\"khong-dung\"}").statusCode() == 401,
                     "API không từ chối thông tin đăng nhập sai.");
-            System.out.println("PASS: REST login/session/RBAC, tạo-duyệt-mở đợt, lọc đợt đủ điều kiện, xét minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị, duyệt và tiếp nhận.");
+            System.out.println("PASS: TCP Socket login/session/RBAC, tạo-duyệt-mở đợt, lọc đợt đủ điều kiện, xét minh chứng, nộp hồ sơ thiếu đơn vị, phân công GVHD, bổ sung đơn vị, duyệt và tiếp nhận.");
         }
     }
 
@@ -177,22 +164,16 @@ public final class WorkflowApiSmoke {
                     + profile.path("role").asText() + ".");
     }
 
-    private static HttpResponse<String> request(String method, String url, String token, String body) throws Exception {
-        var builder = HttpRequest.newBuilder(URI.create(url));
-        if (token != null) builder.header("Authorization", "Bearer " + token);
-        if (body != null) builder.header("Content-Type", "application/json");
-        if (method.equals("GET")) builder.GET();
-        else if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody());
-        else builder.method(method, HttpRequest.BodyPublishers.ofString(body));
-        return HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    private static ApiSmokeSupport.Reply request(String method, String url, String token, String body) throws Exception {
+        return api.request(method, url, token, body);
     }
 
-    private static JsonNode body(HttpResponse<String> response, int expected) throws Exception {
-        expectStatus(response, expected, "API trả trạng thái " + response.statusCode() + ": " + response.body());
-        return JSON.readTree(response.body());
+    private static JsonNode body(ApiSmokeSupport.Reply response, int expected) throws Exception {
+        expectStatus(response, expected, "Socket trả trạng thái " + response.statusCode() + ": " + response.body());
+        return response.data();
     }
 
-    private static void expectStatus(HttpResponse<String> response, int expected, String message) {
+    private static void expectStatus(ApiSmokeSupport.Reply response, int expected, String message) throws Exception {
         check(response.statusCode() == expected, message + " Trạng thái=" + response.statusCode() + ", body=" + response.body());
     }
 
@@ -204,10 +185,6 @@ public final class WorkflowApiSmoke {
     private static boolean containsMenuItem(JsonNode items, String id) {
         for (JsonNode item : items) if (item.path("id").asText().equals(id)) return true;
         return false;
-    }
-
-    private static int freePort() throws Exception {
-        try (var socket = new ServerSocket(0)) { return socket.getLocalPort(); }
     }
 
     private static void check(boolean condition, String message) {

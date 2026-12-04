@@ -1,109 +1,93 @@
 package vn.quanlythuctap.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import java.io.IOException;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import vn.quanlythuctap.api.SocketClient;
+import vn.quanlythuctap.api.SocketProtocol;
+import vn.quanlythuctap.api.SocketResponse;
 
+/** Pure TCP Socket adapter for Academic Catalog, Course Classes, and Class Roster screens. */
 final class AcademicCatalogApi {
-    private static final ObjectMapper JSON = new ObjectMapper();
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final String baseUrl;
+    private final SocketClient socket;
 
-    AcademicCatalogApi(String baseUrl) {
-        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+    AcademicCatalogApi(String host, int port) {
+        this(new SocketClient(host, port));
     }
 
-    List<JsonNode> list(String resource, String token) throws IOException, InterruptedException {
-        JsonNode response = send("GET", "/" + resource, token, null);
+    AcademicCatalogApi(SocketClient socket) {
+        this.socket = socket;
+    }
+
+    List<JsonNode> list(String resource, String token) throws IOException {
+        JsonNode response = send("READ", "/api/" + resource, token, null, null);
         var result = new ArrayList<JsonNode>();
-        response.forEach(result::add);
+        if (response != null) response.forEach(result::add);
         return result;
     }
 
-    JsonNode save(String resource, Long id, String token, Map<String, Object> values)
-            throws IOException, InterruptedException {
-        String path = "/" + resource + (id == null ? "" : "/" + id);
-        return send(id == null ? "POST" : "PUT", path, token, values);
+    JsonNode save(String resource, Long id, String token, Map<String, Object> values) throws IOException {
+        String path = "/api/" + resource + (id == null ? "" : "/" + id);
+        return send(id == null ? "CREATE" : "UPDATE", path, token, null, values);
     }
 
-    JsonNode changeStatus(String resource, long id, String token, String status)
-            throws IOException, InterruptedException {
-        return send("PUT", "/" + resource + "/" + id + "/status", token, Map.of("status", status));
+    JsonNode changeStatus(String resource, long id, String token, String status) throws IOException {
+        return send("UPDATE", "/api/" + resource + "/" + id + "/status", token, null, Map.of("status", status));
     }
 
-    List<JsonNode> listCourseClasses(String token, Map<String, String> filters)
-            throws IOException, InterruptedException {
-        String query = filters.entrySet().stream()
-                .filter(entry -> entry.getValue() != null && !entry.getValue().isBlank())
-                .map(entry -> URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8) + "="
-                        + URLEncoder.encode(entry.getValue().trim(), StandardCharsets.UTF_8))
-                .collect(java.util.stream.Collectors.joining("&"));
-        JsonNode response = send("GET", "/lop-hoc-phan" + (query.isEmpty() ? "" : "?" + query), token, null);
+    List<JsonNode> listCourseClasses(String token, Map<String, String> filters) throws IOException {
+        Map<String, String> query = new LinkedHashMap<>();
+        if (filters != null) {
+            for (var entry : filters.entrySet()) {
+                if (entry.getValue() != null && !entry.getValue().isBlank()) {
+                    query.put(entry.getKey(), entry.getValue().trim());
+                }
+            }
+        }
+        JsonNode response = send("READ", "/api/lop-hoc-phan", token, query, null);
         var result = new ArrayList<JsonNode>();
-        response.forEach(result::add);
+        if (response != null) response.forEach(result::add);
         return result;
     }
 
-    JsonNode assignTeacher(long id, String token, Long teacherId) throws IOException, InterruptedException {
-        return send("PUT", "/lop-hoc-phan/" + id + "/giang-vien", token,
-                java.util.Collections.singletonMap("giangVienId", teacherId));
+    JsonNode assignTeacher(long id, String token, Long teacherId) throws IOException {
+        return send("UPDATE", "/api/lop-hoc-phan/" + id + "/giang-vien", token, null,
+                Collections.singletonMap("giangVienId", teacherId));
     }
 
-    List<JsonNode> listClassStudents(long classId, String token, boolean includeWithdrawn)
-            throws IOException, InterruptedException {
-        String query = includeWithdrawn ? "?includeDaRut=true" : "";
-        JsonNode response = send("GET", "/lop-hoc-phan/" + classId + "/sinh-vien" + query, token, null);
+    List<JsonNode> listClassStudents(long classId, String token, boolean includeWithdrawn) throws IOException {
+        Map<String, String> query = includeWithdrawn ? Map.of("includeDaRut", "true") : Map.of();
+        JsonNode response = send("READ", "/api/lop-hoc-phan/" + classId + "/sinh-vien", token, query, null);
         var result = new ArrayList<JsonNode>();
-        response.forEach(result::add);
+        if (response != null) response.forEach(result::add);
         return result;
     }
 
-    JsonNode addClassStudents(long classId, String token, List<String> studentCodes)
-            throws IOException, InterruptedException {
-        return send("POST", "/lop-hoc-phan/" + classId + "/sinh-vien", token, studentCodes);
+    JsonNode addClassStudents(long classId, String token, List<String> studentCodes) throws IOException {
+        return send("CREATE", "/api/lop-hoc-phan/" + classId + "/sinh-vien", token, null, studentCodes);
     }
 
-    JsonNode changeClassStudentStatus(long classId, long studentId, String token, String status)
-            throws IOException, InterruptedException {
-        return send("PUT", "/lop-hoc-phan/" + classId + "/sinh-vien/" + studentId + "/status",
-                token, Map.of("status", status));
+    JsonNode changeClassStudentStatus(long classId, long studentId, String token, String status) throws IOException {
+        return send("UPDATE", "/api/lop-hoc-phan/" + classId + "/sinh-vien/" + studentId + "/status",
+                token, null, Map.of("status", status));
     }
 
-    private JsonNode send(String method, String path, String token, Object body)
-            throws IOException, InterruptedException {
-        URI uri = URI.create(baseUrl + "/api" + path);
-        var builder = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(15))
-                .header("Authorization", "Bearer " + token)
-                .header("Accept", "application/json");
-        if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody());
-        else builder.header("Content-Type", "application/json")
-                .method(method, HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
-        HttpResponse<String> response;
+    private JsonNode send(String operation, String resource, String token,
+                          Map<String, String> query, Object body) throws IOException {
+        SocketResponse response;
         try {
-            response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            response = socket.command(operation, resource, token, query, body).response();
         } catch (IOException e) {
-            throw new IOException("Không kết nối được API tại " + uri
-                    + ". Hãy kiểm tra server REST và cổng HTTP.", e);
+            throw new IOException("Không kết nối được TCP Socket Server tại " + socket.endpoint()
+                    + ". Hãy kiểm tra server đã khởi động chưa.", e);
         }
-        JsonNode result = response.body().isBlank() ? JSON.nullNode() : JSON.readTree(response.body());
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            String message = result.path("message").asText("");
-            if (message.isBlank()) message = result.path("detail").asText("");
-            if (message.isBlank()) message = result.path("error").asText("Không rõ lỗi");
-            throw new IOException("API trả HTTP " + response.statusCode() + " (" + message + ") tại " + uri + ".");
+        if (!response.ok()) {
+            throw new IOException("Lỗi Socket (" + response.code() + "): " + response.message());
         }
-        return result;
+        return response.data() == null ? SocketProtocol.JSON.nullNode() : response.data();
     }
 }

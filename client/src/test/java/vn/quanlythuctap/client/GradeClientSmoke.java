@@ -8,21 +8,23 @@ import java.util.concurrent.*;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import vn.quanlythuctap.api.GradeTypes.View;
-import vn.quanlythuctap.server.GradeSocketServer;
-import vn.quanlythuctap.server.controller.InternshipController;
+import vn.quanlythuctap.server.ServerConfig;
+import vn.quanlythuctap.server.ServerRuntime;
+import vn.quanlythuctap.server.UnifiedSocketServer;
 import vn.quanlythuctap.server.model.*;
 
-/** Swing component integration test against a real TCP listener and isolated demo data. */
+/** Swing component integration test against the central UnifiedSocketServer and isolated demo data. */
 public final class GradeClientSmoke {
     private static int assertions;
     @FunctionalInterface private interface Condition { boolean test() throws Exception; }
     public static void main(String[] args) throws Exception {
         DemoStore store = new DemoStore();
         for (long student : new long[]{1, 3}) {
-            DemoWorkflowScenario.practicing(store,student,11);
+            DemoWorkflowScenario.practicing(store, student, 11);
         }
-        GradeService service = new GradeService(store, new GradeRepository(new ObjectMapper(), null, null, null));
-        try (GradeSocketServer server = new GradeSocketServer("127.0.0.1", 0, new InternshipController(store), service)) {
+        ServerConfig config = ServerConfig.demo(0);
+        ServerRuntime runtime = new ServerRuntime(config, store);
+        try (UnifiedSocketServer server = new UnifiedSocketServer(config, runtime.dispatcher)) {
             Object app = edt(() -> {
                 Class<?> appType = Class.forName("vn.quanlythuctap.client.GradeClientMain");
                 var constructor = appType.getDeclaredConstructor(String.class, int.class); constructor.setAccessible(true);

@@ -1,6 +1,5 @@
 package vn.quanlythuctap.server.controller;
 
-import java.rmi.RemoteException;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,13 +10,13 @@ import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipRemote;
+import vn.quanlythuctap.api.InternshipTypes.*;
 import vn.quanlythuctap.server.model.InternshipStore.Account;
 import vn.quanlythuctap.server.model.Passwords;
 import vn.quanlythuctap.server.model.WorkflowStore;
 import vn.quanlythuctap.server.model.WorkflowStore.*;
 
-public final class InternshipController implements InternshipRemote {
+public final class InternshipController {
     private record Login(long accountId, Instant expiresAt) {}
     @FunctionalInterface private interface Action<T> { T run() throws SQLException, BusinessException; }
 
@@ -28,7 +27,7 @@ public final class InternshipController implements InternshipRemote {
 
     public InternshipController(WorkflowStore store) { this.store = store; }
 
-    @Override public Session login(String username, char[] password) throws RemoteException, BusinessException {
+    public Session login(String username, char[] password) throws SQLException, BusinessException {
         try {
             return run(() -> {
                 String user = field(username, "Tên đăng nhập", 100, true);
@@ -49,34 +48,29 @@ public final class InternshipController implements InternshipRemote {
         }
     }
 
-    @Override public void logout(String token) {
+    public void logout(String token) {
         if (token != null) sessions.remove(token);
     }
 
-    public Session currentSession(String token) throws RemoteException, BusinessException {
-        try {
-            Account account = account(token);
-            return new Session(token, account.id(), account.name(), account.role(), account.student(), account.facultyHead());
-        } catch (SQLException e) {
-            LOGGER.log(System.Logger.Level.ERROR, "Không đọc được phiên đăng nhập", e);
-            throw new RemoteException("Không thể kiểm tra phiên đăng nhập.", e);
-        }
+    public Session currentSession(String token) throws SQLException, BusinessException {
+        Account account = account(token);
+        return new Session(token, account.id(), account.name(), account.role(), account.student(), account.facultyHead());
     }
 
-    @Override public Round[] rounds(String token) throws RemoteException, BusinessException {
+    public Round[] rounds(String token) throws SQLException, BusinessException {
         return run(() -> store.rounds(account(token).id()));
     }
 
-    @Override public Organisation[] organisations(String token) throws RemoteException, BusinessException {
+    public Organisation[] organisations(String token) throws SQLException, BusinessException {
         return run(() -> { account(token); return store.organisations(); });
     }
 
-    @Override public Dossier[] dossiers(String token) throws RemoteException, BusinessException {
+    public Dossier[] dossiers(String token) throws SQLException, BusinessException {
         return run(() -> store.dossiers(account(token).id()));
     }
 
-    @Override public void submit(String token, long roundId, long organisationId, String position, String description)
-            throws RemoteException, BusinessException {
+    public void submit(String token, long roundId, long organisationId, String position, String description)
+            throws SQLException, BusinessException {
         run(() -> {
             Account a = account(token);
             if (!a.student()) throw new BusinessException("Thao tác chỉ dành cho sinh viên.");
@@ -87,8 +81,8 @@ public final class InternshipController implements InternshipRemote {
         });
     }
 
-    @Override public void decide(String token, long dossierId, boolean approve, String reason)
-            throws RemoteException, BusinessException {
+    public void decide(String token, long dossierId, boolean approve, String reason)
+            throws SQLException, BusinessException {
         run(() -> {
             Account a = account(token);
             if (!a.facultyHead()) throw new BusinessException("Thao tác chỉ dành cho Trưởng khoa.");
@@ -97,48 +91,49 @@ public final class InternshipController implements InternshipRemote {
         });
     }
 
-    @Override public PlanRound[] planRounds(String token) throws RemoteException, BusinessException {
+    public vn.quanlythuctap.api.InternshipTypes.PlanRound[] planRounds(String token) throws SQLException, BusinessException {
         return run(() -> {
             Account actor = account(token);
             requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
-            return store.listPlanRounds(actor.id()).stream().map(InternshipController::toRemote)
-                    .toArray(PlanRound[]::new);
+            return store.listPlanRounds(actor.id()).stream().map(InternshipController::toDto)
+                    .toArray(vn.quanlythuctap.api.InternshipTypes.PlanRound[]::new);
         });
     }
 
-    @Override public DepartmentSummary[] departments(String token) throws RemoteException, BusinessException {
+    public vn.quanlythuctap.api.InternshipTypes.DepartmentSummary[] departments(String token) throws SQLException, BusinessException {
         return run(() -> {
             requireRole(account(token), "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
-            return store.listDepartments().stream().map(item -> new DepartmentSummary(item.id(), item.name()))
-                    .toArray(DepartmentSummary[]::new);
+            return store.listDepartments().stream()
+                    .map(item -> new vn.quanlythuctap.api.InternshipTypes.DepartmentSummary(item.id(), item.name()))
+                    .toArray(vn.quanlythuctap.api.InternshipTypes.DepartmentSummary[]::new);
         });
     }
 
-    @Override public StudentSummary[] students(String token, long departmentId)
-            throws RemoteException, BusinessException {
+    public vn.quanlythuctap.api.InternshipTypes.StudentSummary[] students(String token, long departmentId)
+            throws SQLException, BusinessException {
         return run(() -> {
             requireRole(account(token), "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
             if (departmentId < 0) throw new BusinessException("Khoa không hợp lệ.");
             return store.listStudents(store.scopedFaculty(account(token).id(),departmentId)).stream()
-                    .map(item -> new StudentSummary(item.studentId(), item.accountId(), item.departmentId(),
+                    .map(item -> new vn.quanlythuctap.api.InternshipTypes.StudentSummary(item.studentId(), item.accountId(), item.departmentId(),
                             item.username(), item.fullName(), item.studentCode(), item.studyStatus()))
-                    .toArray(StudentSummary[]::new);
+                    .toArray(vn.quanlythuctap.api.InternshipTypes.StudentSummary[]::new);
         });
     }
 
-    @Override public EligibilityResult[] eligibility(String token, long roundId)
-            throws RemoteException, BusinessException {
+    public vn.quanlythuctap.api.InternshipTypes.EligibilityResult[] eligibility(String token, long roundId)
+            throws SQLException, BusinessException {
         return run(() -> {
             requireRole(account(token), "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
             if (roundId <= 0) throw new BusinessException("Đợt thực tập không hợp lệ.");
             if(store.listPlanRounds(account(token).id()).stream().noneMatch(r->r.id()==roundId))throw new BusinessException("Đợt ngoài phạm vi Khoa.");
-            return store.listEligibility(roundId).stream().map(InternshipController::toRemote)
-                    .toArray(EligibilityResult[]::new);
+            return store.listEligibility(roundId).stream().map(InternshipController::toDto)
+                    .toArray(vn.quanlythuctap.api.InternshipTypes.EligibilityResult[]::new);
         });
     }
 
-    @Override public PlanRound createPlanRound(String token, vn.quanlythuctap.api.InternshipRemote.RoundDraft draft)
-            throws RemoteException, BusinessException {
+    public vn.quanlythuctap.api.InternshipTypes.PlanRound createPlanRound(String token, vn.quanlythuctap.api.InternshipTypes.RoundDraft draft)
+            throws SQLException, BusinessException {
         return run(() -> {
             Account actor = account(token);
             requireRole(actor, "GIAO_VU", "QUAN_TRI");
@@ -164,24 +159,25 @@ public final class InternshipController implements InternshipRemote {
             var clean = new WorkflowStore.RoundDraft(draft.departmentId(), draft.name().strip(),
                     draft.semester().strip(), draft.schoolYear().strip(), start, end, opens, closes, report,
                     draft.proposal() == null ? "" : draft.proposal().strip());
-            return toRemote(store.createPlanRound(actor.id(), clean));
+            return toDto(store.createPlanRound(actor.id(), clean));
         });
     }
 
-    @Override public PlanRound changePlanRoundStatus(String token, long roundId, String status)
-            throws RemoteException, BusinessException {
+    public vn.quanlythuctap.api.InternshipTypes.PlanRound changePlanRoundStatus(String token, long roundId, String status)
+            throws SQLException, BusinessException {
         return run(() -> {
             Account actor = account(token);
             if ("DA_PHE_DUYET".equals(status) || "TU_CHOI".equals(status))
                 requireRole(actor, "TRUONG_KHOA", "QUAN_TRI");
             else requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
             if (roundId <= 0 || blank(status)) throw new BusinessException("Đợt hoặc trạng thái không hợp lệ.");
-            return toRemote(store.changePlanRoundStatus(actor.id(), roundId, status));
+            return toDto(store.changePlanRoundStatus(actor.id(), roundId, status));
         });
     }
 
-    @Override public EligibilityResult saveEligibility(String token, long roundId, EligibilityDraft draft)
-            throws RemoteException, BusinessException {
+    public vn.quanlythuctap.api.InternshipTypes.EligibilityResult saveEligibility(
+            String token, long roundId, vn.quanlythuctap.api.InternshipTypes.EligibilityDraft draft)
+            throws SQLException, BusinessException {
         return run(() -> {
             Account actor = account(token);
             requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
@@ -189,11 +185,11 @@ public final class InternshipController implements InternshipRemote {
                 throw new BusinessException("Chọn đợt và sinh viên cần xét.");
             if (blank(draft.reason()) || draft.reason().length() > 10000)
                 throw new BusinessException("Nhập lý do kết luận (tối đa 10.000 ký tự).");
-            CriterionDraft[] submitted = draft.criteria();
+            vn.quanlythuctap.api.InternshipTypes.CriterionDraft[] submitted = draft.criteria();
             if (submitted.length == 0 || submitted.length > 25)
                 throw new BusinessException("Cần nhập từ 1 đến 25 tiêu chí kèm minh chứng.");
             var criteria = new java.util.ArrayList<WorkflowStore.CriterionDraft>();
-            for (CriterionDraft item : submitted) {
+            for (vn.quanlythuctap.api.InternshipTypes.CriterionDraft item : submitted) {
                 if (item == null || blank(item.name()) || blank(item.threshold()) || blank(item.comparedValue())
                         || blank(item.evidence()))
                     throw new BusinessException("Mỗi tiêu chí cần tên, ngưỡng, kết quả đối chiếu và minh chứng.");
@@ -206,21 +202,23 @@ public final class InternshipController implements InternshipRemote {
             boolean allPassed = criteria.stream().allMatch(WorkflowStore.CriterionDraft::passed);
             if (draft.eligible() != allPassed)
                 throw new BusinessException("Kết luận phải khớp với kết quả các tiêu chí.");
-            return toRemote(store.saveEligibility(actor.id(), roundId,
+            return toDto(store.saveEligibility(actor.id(), roundId,
                     new WorkflowStore.EligibilityDraft(draft.studentId(), draft.eligible(), draft.reason().strip(), criteria)));
         });
     }
 
-    private static PlanRound toRemote(WorkflowStore.PlanRound item) {
-        return new PlanRound(item.id(), item.departmentId(), item.name(), item.semester(), item.schoolYear(),
+    private static vn.quanlythuctap.api.InternshipTypes.PlanRound toDto(WorkflowStore.PlanRound item) {
+        return new vn.quanlythuctap.api.InternshipTypes.PlanRound(item.id(), item.departmentId(), item.name(), item.semester(), item.schoolYear(),
                 item.startDate().toString(), item.endDate().toString(), item.opensAt().toString(),
                 item.closesAt().toString(), item.reportAt().toString(), item.proposal(), item.status());
     }
 
-    private static EligibilityResult toRemote(WorkflowStore.EligibilityResult item) {
-        Criterion[] criteria = item.criteria().stream().map(c -> new Criterion(c.id(), c.name(), c.threshold(),
-                c.comparedValue(), c.evidence(), c.passed(), c.checkedAt().toString())).toArray(Criterion[]::new);
-        return new EligibilityResult(item.id(), item.roundId(), item.studentId(), item.studentCode(), item.fullName(),
+    private static vn.quanlythuctap.api.InternshipTypes.EligibilityResult toDto(WorkflowStore.EligibilityResult item) {
+        vn.quanlythuctap.api.InternshipTypes.Criterion[] criteria = item.criteria().stream()
+                .map(c -> new vn.quanlythuctap.api.InternshipTypes.Criterion(c.id(), c.name(), c.threshold(),
+                        c.comparedValue(), c.evidence(), c.passed(), c.checkedAt().toString()))
+                .toArray(vn.quanlythuctap.api.InternshipTypes.Criterion[]::new);
+        return new vn.quanlythuctap.api.InternshipTypes.EligibilityResult(item.id(), item.roundId(), item.studentId(), item.studentCode(), item.fullName(),
                 item.conclusion(), item.reason(), item.checkedAt().toString(), criteria);
     }
 
@@ -265,12 +263,12 @@ public final class InternshipController implements InternshipRemote {
         return value;
     }
 
-    private static <T> T run(Action<T> action) throws RemoteException, BusinessException {
+    private static <T> T run(Action<T> action) throws SQLException, BusinessException {
         try {
             return action.run();
         } catch (SQLException e) {
             LOGGER.log(System.Logger.Level.ERROR, "Lỗi thao tác MySQL", e);
-            throw new RemoteException("Không thể xử lý dữ liệu. Xem nhật ký máy chủ.", e);
+            throw e;
         }
     }
 }

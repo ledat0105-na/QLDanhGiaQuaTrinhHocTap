@@ -1,17 +1,12 @@
 package vn.quanlythuctap.client;
 
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipRemote;
-import vn.quanlythuctap.api.InternshipRemote.*;
-import vn.quanlythuctap.api.InternshipRemote.Dossier;
-import vn.quanlythuctap.api.InternshipRemote.Organisation;
-import vn.quanlythuctap.api.InternshipRemote.Round;
-import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.InternshipSocketClient;
+import vn.quanlythuctap.api.InternshipTypes.*;
 
 import javax.swing.*;
 import java.awt.*;
-import java.rmi.RemoteException;
-import java.rmi.registry.LocateRegistry;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.time.LocalDate;
@@ -22,7 +17,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 final class ClientController {
-    private record Login(InternshipRemote remote, Session session) {
+    private record Login(InternshipSocketClient remote, Session session) {
     }
 
     private record Options(Round[] rounds, Organisation[] organisations) {
@@ -35,16 +30,14 @@ final class ClientController {
     private final InternshipView view;
     private final String host;
     private final int port;
-    private final String apiUrl;
-    private InternshipRemote remote;
+    private InternshipSocketClient remote;
     private Session session;
     private boolean updatingPdtOptions;
 
-    ClientController(InternshipView view, String host, int port, String apiUrl) {
+    ClientController(InternshipView view, String host, int port) {
         this.view = view;
         this.host = host;
         this.port = port;
-        this.apiUrl = apiUrl;
         view.login.addActionListener(e -> signIn());
         view.logout.addActionListener(e -> signOut());
         view.refresh.addActionListener(e -> refresh());
@@ -98,12 +91,12 @@ final class ClientController {
 
     private void openAcademicCatalog() {
         if (session == null) return;
-        new AcademicCatalogWindow(view, new AcademicCatalogApi(apiUrl), session).setVisible(true);
+        new AcademicCatalogWindow(view, new AcademicCatalogApi(host, port), session).setVisible(true);
     }
 
     private void openWorkflow() {
         if (session == null) return;
-        new WorkflowWindow(session, apiUrl).setVisible(true);
+        new WorkflowWindow(session, host, port).setVisible(true);
     }
 
     private void signIn() {
@@ -112,8 +105,7 @@ final class ClientController {
         view.password.setText("");
         work(() -> {
             try {
-                var registry = LocateRegistry.getRegistry(host, port);
-                var service = (InternshipRemote) registry.lookup(InternshipRemote.NAME);
+                var service = new InternshipSocketClient(host, port);
                 return new Login(service, service.login(username, password));
             } finally {
                 Arrays.fill(password, '\0');
@@ -401,7 +393,7 @@ final class ClientController {
     }
 
     private void openCourseClasses() {
-        var window = new CourseClassWindow(view, new AcademicCatalogApi(apiUrl), session);
+        var window = new CourseClassWindow(view, new AcademicCatalogApi(host, port), session);
         window.setVisible(true);
     }
 
@@ -494,8 +486,8 @@ final class ClientController {
                     } else {
                         System.getLogger(ClientController.class.getName()).log(System.Logger.Level.ERROR,
                                 "Client request failed", cause);
-                        showError("Lỗi kết nối hoặc xử lý. Kiểm tra server RMI tại " + host + ":" + port + ".");
-                        if (cause instanceof RemoteException) {
+                        showError("Lỗi kết nối hoặc xử lý. Kiểm tra TCP Socket Server tại " + host + ":" + port + ".");
+                        if (cause instanceof IOException) {
                             session = null;
                             remote = null;
                             view.showLogin();

@@ -5,7 +5,7 @@ import java.time.*;
 import java.util.*;
 import static vn.quanlythuctap.server.ApiSmokeSupport.check;
 
-/** Same HTTP flow runs against demo or real MySQL, including failed transitions and named recipients. */
+/** Same TCP Socket flow runs against demo or real MySQL, including failed transitions and named recipients. */
 public final class WorkflowSlideSmoke {
     private static Map<String,Object> command(String action){return new HashMap<>(Map.of("action",action,"note","Kiểm tra theo tiêu chí và quy chế thực tập.","evidence","Minh chứng và dữ liệu đối chiếu.pdf"));}
     private static Map<String,Object> checklist(String action,String... keys){var body=command(action);body.put("checklist",List.of(keys));return body;}
@@ -16,7 +16,7 @@ public final class WorkflowSlideSmoke {
             String unit=api.login(mode.equals("mysql")?"demo_donvi01":"demo_donvi"),manager=api.login(mode.equals("mysql")?"demo_quanlytt01":"demo_quanlytt"),supervisor=api.login(mode.equals("mysql")?"demo_huongdan01":"demo_huongdan"),teacher=api.login("demo_gv");
             assertRolesAndMenus(api,Map.ofEntries(Map.entry(pdt,"NHAN_VIEN_DAO_TAO"),Map.entry(ctsv,"NHAN_VIEN_CTSV"),Map.entry(clerk,"GIAO_VU"),Map.entry(vice,"PHO_KHOA"),Map.entry(head,"TRUONG_KHOA"),Map.entry(office,"HANH_CHINH"),Map.entry(deputy,"PHO_PHONG_DAO_TAO"),Map.entry(deputyCtsv,"PHO_PHONG_CTSV"),Map.entry(bgh,"BAN_GIAM_HIEU"),Map.entry(student,"SINH_VIEN"),Map.entry(unit,"DON_VI_THUC_TAP"),Map.entry(manager,"NGUOI_QUAN_LY_THUC_TAP"),Map.entry(supervisor,"NGUOI_HUONG_DAN"),Map.entry(teacher,"GIANG_VIEN_HUONG_DAN"),Map.entry(admin,"QUAN_TRI")));
             long managerId=api.get("/api/auth/me",manager).path("accountId").asLong(),supervisorId=api.get("/api/auth/me",supervisor).path("accountId").asLong(),teacherId=api.get("/api/auth/me",teacher).path("accountId").asLong();
-            var store=api.context.getBean(vn.quanlythuctap.server.model.WorkflowStore.class);
+            var store = api.runtime.workflowStore;
             var candidates=api.get("/api/quy-trinh/so-bo",pdt);JsonNode candidate=null;for(var c:candidates)if(c.path("student").path("username").asText().equals("demo01"))candidate=c;
             check(candidate!=null,"Missing student for preliminary screening.");long studentId=candidate.path("student").path("studentId").asLong(),faculty=candidate.path("student").path("departmentId").asLong();
             String preliminary="/api/quy-trinh/so-bo/"+studentId;
@@ -30,7 +30,7 @@ public final class WorkflowSlideSmoke {
             api.expect("POST","/api/rounds",pdt,roundBody,403);long round=api.post("/api/rounds",clerk,roundBody).path("id").asLong();
             api.post("/api/quy-trinh/dot/"+round+"/ke-hoach",vice,command("THAM_DINH_KE_HOACH"));
             for(String status:List.of("CHO_PHE_DUYET","DA_PHE_DUYET","MO_DANG_KY"))api.put("/api/rounds/"+round+"/status",status.equals("DA_PHE_DUYET")?head:clerk,Map.of("status",status));
-            var catalog=api.context.getBean(vn.quanlythuctap.server.model.AcademicCatalogStore.class);
+            var catalog = api.runtime.academicCatalogStore;
             var unrelatedFaculty=catalog.createFaculty(new vn.quanlythuctap.server.model.AcademicCatalogStore.FacultyDraft("AUD"+UUID.randomUUID().toString().replace("-","").substring(0,10),"Khoa kiểm tra phạm vi"));
             String unrelatedClerkName="audit_clerk_"+System.nanoTime();
             store.createManagedAccount(new vn.quanlythuctap.server.model.WorkflowStore.AccountDraft(unrelatedClerkName,"Demo@12345","Giáo vụ Khoa khác","audit-clerk@example.invalid","GIAO_VU",unrelatedFaculty.id(),null,"HOAT_DONG"));

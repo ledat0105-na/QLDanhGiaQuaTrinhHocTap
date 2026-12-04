@@ -1,9 +1,9 @@
 plugins { id 'application' }
 dependencies {
     implementation project(':common')
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.19.4'
     testImplementation(project(':server')) { transitive = false }
     testRuntimeOnly 'org.mindrot:jbcrypt:0.4'
+    testRuntimeOnly 'ch.qos.logback:logback-classic:1.5.21'
 }
 application { mainClass = 'vn.quanlythuctap.client.ClientMain' }
 

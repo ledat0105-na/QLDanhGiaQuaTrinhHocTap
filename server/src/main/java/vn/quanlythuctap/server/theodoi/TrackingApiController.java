@@ -1,30 +1,19 @@
 package vn.quanlythuctap.server.theodoi;
 
 import java.math.BigDecimal;
-import java.rmi.RemoteException;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.InternshipTypes.Session;
+import vn.quanlythuctap.server.controller.AuthApiController;
 import vn.quanlythuctap.server.controller.InternshipController;
+import vn.quanlythuctap.server.socket.*;
 import vn.quanlythuctap.server.theodoi.TrackingStore.*;
 
-/** REST API độc lập cho phân hệ Theo dõi & Đánh giá (TD-01, TD-02, TD-03 - Trương Văn Trà). */
-@RestController
-@RequestMapping("/api/tracking")
+/** Socket Controller cho phân hệ Theo dõi & Đánh giá (TD-01, TD-02, TD-03). */
+@SocketEndpoint("/api/tracking")
 public final class TrackingApiController {
     public record ScheduleRequest(LocalDate startDate, LocalDate endDate, String task,
                                   String expectedDeliverable, String status) {}
@@ -49,84 +38,80 @@ public final class TrackingApiController {
         this.sessions = sessions;
     }
 
-    @GetMapping("/progress")
-    public ProgressReport progress(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                   @RequestParam(required = false) Long roundId)
-            throws RemoteException, SQLException, BusinessException {
-        return store.getProgressReport(current(authorization).accountId(), roundId);
+    @SocketRoute(operation = "READ", value = "/progress")
+    public ProgressReport progress(@SocketToken String token,
+                                   @SocketParam(value = "roundId", required = false) Long roundId)
+            throws SQLException, BusinessException {
+        return store.getProgressReport(current(token).accountId(), roundId);
     }
 
-    @GetMapping("/dossiers/{dossierId}/assignees")
-    public List<AssigneeOption> assignees(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                          @PathVariable long dossierId)
-            throws RemoteException, SQLException, BusinessException {
-        return store.listTrackingAssignees(current(authorization).accountId(), dossierId);
+    @SocketRoute(operation = "READ", value = "/dossiers/{dossierId}/assignees")
+    public List<AssigneeOption> assignees(@SocketToken String token, @SocketPath("dossierId") long dossierId)
+            throws SQLException, BusinessException {
+        return store.listTrackingAssignees(current(token).accountId(), dossierId);
     }
 
-    @GetMapping("/dossiers/{dossierId}/history")
-    public List<HistoryItem> history(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                     @PathVariable long dossierId)
-            throws RemoteException, SQLException, BusinessException {
-        return store.listDossierHistory(current(authorization).accountId(), dossierId);
+    @SocketRoute(operation = "READ", value = "/dossiers/{dossierId}/history")
+    public List<HistoryItem> history(@SocketToken String token, @SocketPath("dossierId") long dossierId)
+            throws SQLException, BusinessException {
+        return store.listDossierHistory(current(token).accountId(), dossierId);
     }
 
-    @GetMapping("/dossiers/{dossierId}/schedules")
-    public List<ScheduleItem> schedules(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                        @PathVariable long dossierId)
-            throws RemoteException, SQLException, BusinessException {
-        return store.listSchedules(current(authorization).accountId(), dossierId);
+    @SocketRoute(operation = "READ", value = "/dossiers/{dossierId}/schedules")
+    public List<ScheduleItem> schedules(@SocketToken String token, @SocketPath("dossierId") long dossierId)
+            throws SQLException, BusinessException {
+        return store.listSchedules(current(token).accountId(), dossierId);
     }
 
-    @PostMapping("/dossiers/{dossierId}/schedules")
-    public ScheduleItem createSchedule(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                       @PathVariable long dossierId, @RequestBody ScheduleRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/dossiers/{dossierId}/schedules")
+    public ScheduleItem createSchedule(@SocketToken String token, @SocketPath("dossierId") long dossierId,
+                                       @SocketBody ScheduleRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP",
                 "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
         return store.createSchedule(session.accountId(), dossierId, validateSchedule(request));
     }
 
-    @PutMapping("/schedules/{scheduleId}")
-    public ScheduleItem updateSchedule(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                       @PathVariable long scheduleId, @RequestBody ScheduleRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "UPDATE", value = "/schedules/{scheduleId}")
+    public ScheduleItem updateSchedule(@SocketToken String token, @SocketPath("scheduleId") long scheduleId,
+                                       @SocketBody ScheduleRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP",
                 "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
         return store.updateSchedule(session.accountId(), scheduleId, validateSchedule(request));
     }
 
-    @GetMapping("/dossiers/{dossierId}/logs")
-    public DossierLogsView logs(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                @PathVariable long dossierId)
-            throws RemoteException, SQLException, BusinessException {
-        return store.listLogsAndAttendance(current(authorization).accountId(), dossierId);
+    @SocketRoute(operation = "READ", value = "/dossiers/{dossierId}/logs")
+    public DossierLogsView logs(@SocketToken String token, @SocketPath("dossierId") long dossierId)
+            throws SQLException, BusinessException {
+        return store.listLogsAndAttendance(current(token).accountId(), dossierId);
     }
 
-    @PostMapping("/dossiers/{dossierId}/logs")
-    public LogItem createLog(@RequestHeader(value = "Authorization", required = false) String authorization,
-                             @PathVariable long dossierId, @RequestBody LogRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/dossiers/{dossierId}/logs")
+    public LogItem createLog(@SocketToken String token, @SocketPath("dossierId") long dossierId,
+                             @SocketBody LogRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "SINH_VIEN");
         return store.createLog(session.accountId(), dossierId, validateLog(request, true));
     }
 
-    @PutMapping("/logs/{logId}")
-    public LogItem updateLog(@RequestHeader(value = "Authorization", required = false) String authorization,
-                             @PathVariable long logId, @RequestBody LogRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "UPDATE", value = "/logs/{logId}")
+    public LogItem updateLog(@SocketToken String token, @SocketPath("logId") long logId,
+                             @SocketBody LogRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "SINH_VIEN");
         return store.updateLog(session.accountId(), logId, validateLog(request, false));
     }
 
-    @PostMapping("/logs/{logId}/confirm")
-    public LogItem confirmLog(@RequestHeader(value = "Authorization", required = false) String authorization,
-                              @PathVariable long logId, @RequestBody LogConfirmRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/logs/{logId}/confirm")
+    public LogItem confirmLog(@SocketToken String token, @SocketPath("logId") long logId,
+                              @SocketBody LogConfirmRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "GIANG_VIEN_HUONG_DAN");
         if (request == null || blank(request.attendanceStatus())) {
             throw badRequest("Chọn trạng thái chuyên cần để xác nhận.");
@@ -136,18 +121,17 @@ public final class TrackingApiController {
         return store.confirmLog(session.accountId(), logId, request.attendanceStatus().trim(), comment);
     }
 
-    @GetMapping("/dossiers/{dossierId}/incidents")
-    public List<IncidentItem> incidents(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                        @PathVariable long dossierId)
-            throws RemoteException, SQLException, BusinessException {
-        return store.listIncidents(current(authorization).accountId(), dossierId);
+    @SocketRoute(operation = "READ", value = "/dossiers/{dossierId}/incidents")
+    public List<IncidentItem> incidents(@SocketToken String token, @SocketPath("dossierId") long dossierId)
+            throws SQLException, BusinessException {
+        return store.listIncidents(current(token).accountId(), dossierId);
     }
 
-    @PostMapping("/dossiers/{dossierId}/incidents")
-    public IncidentItem createIncident(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                       @PathVariable long dossierId, @RequestBody IncidentCreateRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/dossiers/{dossierId}/incidents")
+    public IncidentItem createIncident(@SocketToken String token, @SocketPath("dossierId") long dossierId,
+                                       @SocketBody IncidentCreateRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         if (request == null || blank(request.eventType()) || blank(request.content())) {
             throw badRequest("Cần nhập loại sự kiện và nội dung phản ánh/giám sát.");
         }
@@ -159,11 +143,11 @@ public final class TrackingApiController {
                         request.assigneeAccountId(), resolution));
     }
 
-    @PutMapping("/incidents/{incidentId}")
-    public IncidentItem updateIncident(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                       @PathVariable long incidentId, @RequestBody IncidentUpdateRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "UPDATE", value = "/incidents/{incidentId}")
+    public IncidentItem updateIncident(@SocketToken String token, @SocketPath("incidentId") long incidentId,
+                                       @SocketBody IncidentUpdateRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP",
                 "GIANG_VIEN_HUONG_DAN", "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV",
                 "GIAO_VU", "PHO_KHOA", "TRUONG_KHOA", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
@@ -176,18 +160,17 @@ public final class TrackingApiController {
                 new IncidentUpdate(request.assigneeAccountId(), resolution, request.status().trim()));
     }
 
-    @GetMapping("/rounds/{roundId}/criteria")
-    public List<RubricCriterion> criteria(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                          @PathVariable long roundId)
-            throws RemoteException, SQLException, BusinessException {
-        return store.listRubricCriteria(current(authorization).accountId(), roundId);
+    @SocketRoute(operation = "READ", value = "/rounds/{roundId}/criteria")
+    public List<RubricCriterion> criteria(@SocketToken String token, @SocketPath("roundId") long roundId)
+            throws SQLException, BusinessException {
+        return store.listRubricCriteria(current(token).accountId(), roundId);
     }
 
-    @PostMapping("/rounds/{roundId}/criteria")
-    public List<RubricCriterion> saveCriteria(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                              @PathVariable long roundId, @RequestBody CriteriaSaveRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/rounds/{roundId}/criteria")
+    public List<RubricCriterion> saveCriteria(@SocketToken String token, @SocketPath("roundId") long roundId,
+                                              @SocketBody CriteriaSaveRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
         if (request == null || request.criteria() == null || request.criteria().isEmpty() || request.criteria().size() > 20) {
             throw badRequest("Cần nhập từ 1 đến 20 tiêu chí chấm điểm.");
@@ -208,18 +191,17 @@ public final class TrackingApiController {
         return store.saveRubricCriteria(session.accountId(), roundId, clean);
     }
 
-    @GetMapping("/dossiers/{dossierId}/evaluations")
-    public EvaluationBundle evaluations(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                        @PathVariable long dossierId)
-            throws RemoteException, SQLException, BusinessException {
-        return store.getEvaluationBundle(current(authorization).accountId(), dossierId);
+    @SocketRoute(operation = "READ", value = "/dossiers/{dossierId}/evaluations")
+    public EvaluationBundle evaluations(@SocketToken String token, @SocketPath("dossierId") long dossierId)
+            throws SQLException, BusinessException {
+        return store.getEvaluationBundle(current(token).accountId(), dossierId);
     }
 
-    @PostMapping("/dossiers/{dossierId}/evaluations/comment")
-    public EvaluationSheet saveComment(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                       @PathVariable long dossierId, @RequestBody CommentSheetRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/dossiers/{dossierId}/evaluations/comment")
+    public EvaluationSheet saveComment(@SocketToken String token, @SocketPath("dossierId") long dossierId,
+                                       @SocketBody CommentSheetRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "DON_VI_THUC_TAP",
                 "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
         if (request == null || blank(request.generalComment())) {
@@ -229,11 +211,11 @@ public final class TrackingApiController {
         return store.saveCommentSheet(session.accountId(), dossierId, request.generalComment().trim(), request.submit());
     }
 
-    @PostMapping("/dossiers/{dossierId}/evaluations/score")
-    public EvaluationSheet saveScore(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                     @PathVariable long dossierId, @RequestBody ScoreSheetRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/dossiers/{dossierId}/evaluations/score")
+    public EvaluationSheet saveScore(@SocketToken String token, @SocketPath("dossierId") long dossierId,
+                                     @SocketBody ScoreSheetRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "DON_VI_THUC_TAP",
                 "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
         if (request == null || request.scores() == null || request.scores().isEmpty()) {
@@ -252,32 +234,32 @@ public final class TrackingApiController {
         return store.saveScoreSheet(session.accountId(), dossierId, comment, request.submit(), clean);
     }
 
-    @PostMapping("/dossiers/{dossierId}/result/unit-confirm")
-    public InternshipResult unitConfirm(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                        @PathVariable long dossierId, @RequestBody(required = false) NoteRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/dossiers/{dossierId}/result/unit-confirm")
+    public InternshipResult unitConfirm(@SocketToken String token, @SocketPath("dossierId") long dossierId,
+                                        @SocketBody(required = false) NoteRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "DON_VI_THUC_TAP");
         String note = request == null || request.note() == null ? "" : request.note().trim();
         return store.unitConfirmResult(session.accountId(), dossierId, note);
     }
 
-    @PostMapping("/dossiers/{dossierId}/result/faculty-review")
-    public ApiMessage facultyReview(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                    @PathVariable long dossierId, @RequestBody FacultyReviewRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/dossiers/{dossierId}/result/faculty-review")
+    public ApiMessage facultyReview(@SocketToken String token, @SocketPath("dossierId") long dossierId,
+                                    @SocketBody FacultyReviewRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "PHO_KHOA");
         if (request == null || blank(request.comment())) throw badRequest("Nhập ý kiến rà soát chuyên môn.");
         store.facultyReviewResult(session.accountId(), dossierId, request.comment().trim());
         return new ApiMessage("Đã ghi nhận ý kiến rà soát chuyên môn của Khoa.");
     }
 
-    @PostMapping("/dossiers/{dossierId}/result/faculty-approve")
-    public InternshipResult facultyApprove(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                           @PathVariable long dossierId, @RequestBody FacultyApproveRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/dossiers/{dossierId}/result/faculty-approve")
+    public InternshipResult facultyApprove(@SocketToken String token, @SocketPath("dossierId") long dossierId,
+                                           @SocketBody FacultyApproveRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "TRUONG_KHOA");
         if (request == null) throw badRequest("Thiếu quyết định phê duyệt kết quả.");
         if (!request.approve() && blank(request.reason())) {
@@ -287,11 +269,11 @@ public final class TrackingApiController {
                 request.reason() == null ? "" : request.reason().trim());
     }
 
-    @PostMapping("/dossiers/{dossierId}/result/academic-record")
-    public InternshipResult academicRecord(@RequestHeader(value = "Authorization", required = false) String authorization,
-                                           @PathVariable long dossierId, @RequestBody(required = false) NoteRequest request)
-            throws RemoteException, SQLException, BusinessException {
-        Session session = current(authorization);
+    @SocketRoute(operation = "CREATE", value = "/dossiers/{dossierId}/result/academic-record")
+    public InternshipResult academicRecord(@SocketToken String token, @SocketPath("dossierId") long dossierId,
+                                           @SocketBody(required = false) NoteRequest request)
+            throws SQLException, BusinessException {
+        Session session = current(token);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
         String note = request == null || request.note() == null ? "" : request.note().trim();
         return store.academicRecordResult(session.accountId(), dossierId, note);
@@ -329,24 +311,19 @@ public final class TrackingApiController {
                 req.checkIn(), req.checkOut(), evidence);
     }
 
-    private Session current(String authorization) throws RemoteException {
-        if (authorization == null || !authorization.startsWith("Bearer ") || authorization.length() <= 7) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Cần đăng nhập để tiếp tục.");
-        }
+    private Session current(String token) throws SQLException {
         try {
-            return sessions.currentSession(authorization.substring(7).trim());
+            return sessions.currentSession(AuthApiController.requireToken(token));
         } catch (BusinessException e) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, e.getMessage());
+            throw SocketFailure.unauthorized(e.getMessage());
         }
     }
 
     private static void requireRole(Session session, String... roles) {
         for (String role : roles) if (role.equals(session.role())) return;
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Vai trò hiện tại không được phép thực hiện thao tác này.");
+        throw SocketFailure.forbidden("Vai trò hiện tại không được phép thực hiện thao tác này.");
     }
 
     private static boolean blank(String s) { return s == null || s.isBlank(); }
-    private static ResponseStatusException badRequest(String msg) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, msg);
-    }
+    private static SocketFailure badRequest(String msg) { return SocketFailure.badRequest(msg); }
 }
