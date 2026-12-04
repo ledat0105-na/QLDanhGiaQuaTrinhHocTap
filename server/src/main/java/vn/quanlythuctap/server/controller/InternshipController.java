@@ -180,7 +180,7 @@ public final class InternshipController {
             throws SQLException, BusinessException {
         return run(() -> {
             Account actor = account(token);
-            requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+            requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
             if (roundId <= 0 || draft == null || draft.studentId() <= 0)
                 throw new BusinessException("Chọn đợt và sinh viên cần xét.");
             if (blank(draft.reason()) || draft.reason().length() > 10000)

@@ -191,19 +191,20 @@ final class ClientController {
     private void refreshPdtCatalog() {
         if (remote == null || session == null) return;
         boolean canManage = InternshipView.canManageRoundsAndEligibility(session.role());
+        boolean canElig = InternshipView.canEditEligibility(session.role());
         work(() -> new PdtCatalog(canManage ? remote.departments(session.token()) : new DepartmentSummary[0],
                         remote.planRounds(session.token())), catalog -> {
             updatingPdtOptions = true;
             view.showDepartments(catalog.departments());
             view.showPlanRounds(catalog.rounds());
             updatingPdtOptions = false;
-            if (canManage) refreshEligibility();
+            if (canElig) refreshEligibility();
         });
     }
 
     private void refreshEligibility() {
         if (remote == null || session == null || updatingPdtOptions ||
-                !InternshipView.canManageRoundsAndEligibility(session.role())) return;
+                !InternshipView.canEditEligibility(session.role())) return;
         PlanRound round = view.selectedEligibilityRound();
         if (round == null) {
             view.showStudents(new StudentSummary[0]);
@@ -385,7 +386,7 @@ final class ClientController {
         var actionButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
         if (canManage && !head && "CHO_PHE_DUYET".equals(round.status()))
             actionButtons.add(new JLabel("Đang chờ Trưởng khoa duyệt đợt này."));
-        if (canManage && !"HUY".equals(round.status()) && !"TU_CHOI".equals(round.status())) {
+        if (InternshipView.canEditEligibility(session.role()) && !"HUY".equals(round.status()) && !"TU_CHOI".equals(round.status())) {
             var eligibility = new JButton("Xét điều kiện sinh viên");
             eligibility.addActionListener(event -> {
                 dialog.dispose();

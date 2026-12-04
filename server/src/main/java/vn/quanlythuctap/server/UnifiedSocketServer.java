@@ -35,10 +35,10 @@ public final class UnifiedSocketServer implements AutoCloseable {
         InetAddress bindAddress = "0.0.0.0".equals(config.host()) || "*".equals(config.host())
                 ? null : InetAddress.getByName(config.host());
         this.serverSocket.bind(new InetSocketAddress(bindAddress, config.port()), 128);
-        int core = Math.min(8, config.maxWorkers());
+        int maxWorkers = config.maxWorkers();
         this.workers = new ThreadPoolExecutor(
-                core,
-                config.maxWorkers(),
+                maxWorkers,
+                maxWorkers,
                 30, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(config.queueCapacity()),
                 r -> {
@@ -46,6 +46,7 @@ public final class UnifiedSocketServer implements AutoCloseable {
                     t.setDaemon(true);
                     return t;
                 });
+        this.workers.allowCoreThreadTimeOut(true);
         this.acceptor = new Thread(this::acceptLoop, "qltt-socket-acceptor");
         this.acceptor.setDaemon(true);
         this.acceptor.start();

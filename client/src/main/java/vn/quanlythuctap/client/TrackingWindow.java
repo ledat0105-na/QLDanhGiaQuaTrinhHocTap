@@ -236,7 +236,7 @@ final class TrackingWindow extends JFrame {
                                 l.path("id").asLong(), SocketSwingSupport.text(l, "date"),
                                 SocketSwingSupport.text(l, "scheduleTask"), SocketSwingSupport.text(l, "content"),
                                 SocketSwingSupport.text(l, "result"), SocketSwingSupport.text(l, "attendanceStatus"),
-                                SocketSwingSupport.text(l, "confirmComment")
+                                SocketSwingSupport.text(l, "comment")
                         });
                     }
 
@@ -355,7 +355,7 @@ final class TrackingWindow extends JFrame {
         JTextField end = new JTextField(LocalDate.now().plusDays(7).toString());
         JTextField task = new JTextField(28);
         JTextField deliverable = new JTextField(28);
-        JComboBox<String> st = new JComboBox<>(new String[]{"CHUA_BAT_DAU", "DANG_THUC_HIEN", "HOAN_THANH"});
+        JComboBox<String> st = new JComboBox<>(new String[]{"DU_KIEN", "DANG_THUC_HIEN", "HOAN_THANH"});
         st.setSelectedItem("DANG_THUC_HIEN");
         JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
         form.add(new JLabel("Từ ngày (yyyy-MM-dd)")); form.add(start);
@@ -382,7 +382,7 @@ final class TrackingWindow extends JFrame {
         if (row < 0) { JOptionPane.showMessageDialog(this, "Chọn một dòng lịch biểu cần cập nhật."); return; }
         JsonNode s = schedules.get(scheduleTable.convertRowIndexToModel(row));
         long scheduleId = s.path("id").asLong();
-        JComboBox<String> st = new JComboBox<>(new String[]{"CHUA_BAT_DAU", "DANG_THUC_HIEN", "HOAN_THANH", "HUY"});
+        JComboBox<String> st = new JComboBox<>(new String[]{"DU_KIEN", "DANG_THUC_HIEN", "HOAN_THANH", "HUY"});
         st.setSelectedItem(SocketSwingSupport.text(s, "status"));
         if (JOptionPane.showConfirmDialog(this, st, "Cập nhật trạng thái lịch #" + scheduleId,
                 JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
@@ -438,7 +438,7 @@ final class TrackingWindow extends JFrame {
         if (row < 0) { JOptionPane.showMessageDialog(this, "Chọn một dòng nhật ký cần xác nhận chuyên cần."); return; }
         JsonNode l = logs.get(logTable.convertRowIndexToModel(row));
         long logId = l.path("id").asLong();
-        JComboBox<String> att = new JComboBox<>(new String[]{"CO_MAT", "DI_MUON", "VANG_CO_PHEP", "VANG_KHONG_PHEP"});
+        JComboBox<String> att = new JComboBox<>(new String[]{"CO_MAT", "VANG_CO_PHEP", "VANG_KHONG_PHEP"});
         JTextArea comment = new JTextArea("Hoàn thành tốt nhiệm vụ được giao.", 3, 28);
         JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
         form.add(new JLabel("Trạng thái chuyên cần")); form.add(att);
@@ -457,7 +457,7 @@ final class TrackingWindow extends JFrame {
     private void openCreateIncident() {
         DossierEntry entry = selectedDossier();
         if (entry == null) return;
-        JComboBox<String> type = new JComboBox<>(new String[]{"SU_CO", "PHAN_ANH", "GIAM_SAT"});
+        JComboBox<String> type = new JComboBox<>(new String[]{"SU_CO", "GIAM_SAT"});
         JTextArea content = new JTextArea(3, 28);
         JTextArea resolution = new JTextArea(2, 28);
         JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
@@ -481,7 +481,7 @@ final class TrackingWindow extends JFrame {
         if (row < 0) { JOptionPane.showMessageDialog(this, "Chọn một sự cố cần cập nhật."); return; }
         JsonNode inc = incidents.get(incidentTable.convertRowIndexToModel(row));
         long incId = inc.path("id").asLong();
-        JComboBox<String> st = new JComboBox<>(new String[]{"MOI_TAO", "DANG_XU_LY", "DA_XU_LY"});
+        JComboBox<String> st = new JComboBox<>(new String[]{"MO", "DANG_XU_LY", "DA_XU_LY"});
         st.setSelectedItem(SocketSwingSupport.text(inc, "status"));
         JTextArea resolution = new JTextArea(SocketSwingSupport.text(inc, "resolution"), 3, 28);
         JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));

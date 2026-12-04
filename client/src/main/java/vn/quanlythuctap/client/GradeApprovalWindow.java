@@ -144,7 +144,7 @@ final class GradeApprovalWindow extends JFrame {
                     queueModel.setRowCount(0);
                     for (JsonNode s : sheets) {
                         queueModel.addRow(new Object[]{
-                                s.path("sheetId").asLong(),
+                                s.path("id").asLong(),
                                 SocketSwingSupport.text(s, "classCode"),
                                 SocketSwingSupport.text(s, "courseName"),
                                 SocketSwingSupport.text(s, "semesterName"),
@@ -164,22 +164,28 @@ final class GradeApprovalWindow extends JFrame {
         updateControls();
         JsonNode s = selectedSheet();
         if (s == null) return;
-        long sheetId = s.path("sheetId").asLong();
+        long sheetId = s.path("id").asLong();
         SocketSwingSupport.runAsync(this, status, null, null,
                 () -> SocketSwingSupport.call(socket, actor.token(), "READ",
                         "/api/duyet-cong-bo/bang-diem/" + sheetId, null, null),
                 detail -> {
+                    JsonNode sum = detail.path("summary");
                     StringBuilder sb = new StringBuilder();
-                    sb.append("BẢNG ĐIỂM #").append(sheetId)
-                            .append(" · Lớp ").append(SocketSwingSupport.text(detail, "classCode"))
-                            .append(" · Trạng thái: ").append(SocketSwingSupport.text(detail, "status"))
-                            .append(" · Phiên bản: ").append(detail.path("version").asInt()).append("\n\n");
-                    sb.append("DANH SÁCH ĐIỂM SINH VIÊN:\n");
+                    sb.append("BẢNG ĐIỂM #").append(sum.path("id").asLong(sheetId))
+                            .append(" · Lớp ").append(SocketSwingSupport.text(sum, "classCode"))
+                            .append(" (").append(SocketSwingSupport.text(sum, "courseName")).append(")")
+                            .append(" · Trạng thái: ").append(SocketSwingSupport.text(sum, "status"))
+                            .append(" · Phiên bản: ").append(sum.path("version").asInt()).append("\n");
+                    String returnReason = SocketSwingSupport.text(sum, "returnReason");
+                    if (!returnReason.isBlank()) {
+                        sb.append("Lý do trả lại gần nhất: ").append(returnReason).append("\n");
+                    }
+                    sb.append("\nDANH SÁCH ĐIỂM SINH VIÊN:\n");
                     JsonNode rows = detail.path("rows");
                     if (rows.isArray()) {
                         for (JsonNode r : rows) {
                             sb.append(" - ").append(SocketSwingSupport.text(r, "studentCode"))
-                                    .append(" | ").append(SocketSwingSupport.text(r, "studentName"))
+                                    .append(" | ").append(SocketSwingSupport.text(r, "fullName"))
                                     .append(" | Tổng: ").append(SocketSwingSupport.text(r, "totalScore"))
                                     .append(" | ").append(SocketSwingSupport.text(r, "comment")).append("\n");
                         }
@@ -188,10 +194,14 @@ final class GradeApprovalWindow extends JFrame {
                     JsonNode hist = detail.path("history");
                     if (hist.isArray()) {
                         for (JsonNode h : hist) {
-                            sb.append(" - ").append(SocketSwingSupport.text(h, "at"))
+                            sb.append(" - ").append(SocketSwingSupport.text(h, "timestamp"))
                                     .append(" · ").append(SocketSwingSupport.text(h, "actorName"))
                                     .append(" · ").append(SocketSwingSupport.text(h, "action"))
-                                    .append(": ").append(SocketSwingSupport.text(h, "note")).append("\n");
+                                    .append(" (").append(SocketSwingSupport.text(h, "oldStatus"))
+                                    .append(" -> ").append(SocketSwingSupport.text(h, "newStatus")).append(")");
+                            String reason = SocketSwingSupport.text(h, "reason");
+                            if (!reason.isBlank()) sb.append(": ").append(reason);
+                            sb.append("\n");
                         }
                     }
                     sheetDetail.setText(sb.toString());
@@ -202,7 +212,7 @@ final class GradeApprovalWindow extends JFrame {
     private void performAction(String actionPath, boolean isReturn) {
         JsonNode s = selectedSheet();
         if (s == null) return;
-        long sheetId = s.path("sheetId").asLong();
+        long sheetId = s.path("id").asLong();
         String prompt = isReturn ? "Nhập lý do trả lại bảng điểm (bắt buộc):" : "Ghi chú thao tác (có thể để trống):";
         String input = JOptionPane.showInputDialog(this, prompt);
         if (input == null) return;
@@ -213,8 +223,8 @@ final class GradeApprovalWindow extends JFrame {
                 () -> SocketSwingSupport.call(socket, actor.token(), "CREATE",
                         "/api/duyet-cong-bo/bang-diem/" + sheetId + "/" + actionPath, null, body),
                 res -> {
-                    JOptionPane.showMessageDialog(this, "Cập nhật thành công. Trạng thái mới: "
-                            + SocketSwingSupport.text(res, "status"));
+                    String newStatus = SocketSwingSupport.text(res.path("summary"), "status");
+                    JOptionPane.showMessageDialog(this, "Cập nhật thành công. Trạng thái mới: " + newStatus);
                     loadQueue();
                     loadStats();
                 });
@@ -229,22 +239,47 @@ final class GradeApprovalWindow extends JFrame {
                         "/api/duyet-cong-bo/thong-ke", query.isEmpty() ? null : query, null),
                 data -> {
                     StringBuilder sb = new StringBuilder();
-                    sb.append("THỐNG KÊ KẾT QUẢ ĐIỂM (Ngưỡng đạt: ").append(SocketSwingSupport.text(data, "passThreshold")).append(")\n");
-                    sb.append(" - Tổng sinh viên có điểm công bố: ").append(data.path("totalStudents").asInt()).append("\n");
-                    sb.append(" - Số đạt: ").append(data.path("passedCount").asInt())
-                            .append(" · Tỷ lệ đạt: ").append(SocketSwingSupport.text(data, "passRate")).append("%\n");
-                    sb.append(" - Điểm trung bình: ").append(SocketSwingSupport.text(data, "averageScore"))
-                            .append(" · Thấp nhất: ").append(SocketSwingSupport.text(data, "minScore"))
-                            .append(" · Cao nhất: ").append(SocketSwingSupport.text(data, "maxScore")).append("\n\n");
-                    sb.append("CHI TIẾT THEO LỚP / NHÓM:\n");
-                    JsonNode items = data.path("classBreakdown");
-                    if (items.isArray()) {
-                        for (JsonNode c : items) {
-                            sb.append(" - ").append(SocketSwingSupport.text(c, "classCode"))
-                                    .append(" (").append(SocketSwingSupport.text(c, "courseName")).append("): ")
-                                    .append(c.path("passedCount").asInt()).append("/").append(c.path("totalStudents").asInt())
-                                    .append(" đạt · TB: ").append(SocketSwingSupport.text(c, "averageScore")).append("\n");
+                    String threshold = SocketSwingSupport.text(data, "passThreshold");
+                    sb.append("THỐNG KÊ KẾT QUẢ ĐIỂM (Ngưỡng đạt: ")
+                            .append(threshold.isBlank() ? "Chưa đặt" : threshold).append(")\n\n");
+                    sb.append("TỔNG HỢP THEO HỌC KỲ:\n");
+                    JsonNode semesters = data.path("semesters");
+                    if (semesters.isArray() && !semesters.isEmpty()) {
+                        for (JsonNode sem : semesters) {
+                            sb.append(" - ").append(SocketSwingSupport.text(sem, "semesterCode"))
+                                    .append(" (").append(SocketSwingSupport.text(sem, "semesterName")).append("): ")
+                                    .append(sem.path("publishedClasses").asInt()).append("/").append(sem.path("totalClasses").asInt())
+                                    .append(" lớp đã công bố · SV có điểm: ").append(sem.path("gradedCount").asInt())
+                                    .append("/").append(sem.path("totalStudents").asInt())
+                                    .append(" · ĐTB: ").append(SocketSwingSupport.text(sem, "averageScore"));
+                            if (!sem.path("passedCount").isMissingNode() && !sem.path("passedCount").isNull()) {
+                                sb.append(" · Đạt: ").append(sem.path("passedCount").asInt())
+                                        .append(" (").append(SocketSwingSupport.text(sem, "passRate")).append("%)");
+                            }
+                            sb.append("\n");
                         }
+                    } else {
+                        sb.append(" (Chưa có dữ liệu thống kê theo học kỳ)\n");
+                    }
+                    sb.append("\nCHI TIẾT THEO LỚP HỌC PHẦN:\n");
+                    JsonNode classes = data.path("classes");
+                    if (classes.isArray() && !classes.isEmpty()) {
+                        for (JsonNode c : classes) {
+                            sb.append(" - ").append(SocketSwingSupport.text(c, "classCode"))
+                                    .append(" · ").append(SocketSwingSupport.text(c, "courseName"))
+                                    .append(" (GV: ").append(SocketSwingSupport.text(c, "teacherName")).append("): ")
+                                    .append("SV: ").append(c.path("gradedCount").asInt()).append("/").append(c.path("totalStudents").asInt())
+                                    .append(" · ĐTB: ").append(SocketSwingSupport.text(c, "averageScore"))
+                                    .append(" · Min/Max: ").append(SocketSwingSupport.text(c, "minScore"))
+                                    .append("/").append(SocketSwingSupport.text(c, "maxScore"));
+                            if (!c.path("passedCount").isMissingNode() && !c.path("passedCount").isNull()) {
+                                sb.append(" · Đạt: ").append(c.path("passedCount").asInt())
+                                        .append(" (").append(SocketSwingSupport.text(c, "passRate")).append("%)");
+                            }
+                            sb.append("\n");
+                        }
+                    } else {
+                        sb.append(" (Chưa có lớp học phần nào công bố bảng điểm)\n");
                     }
                     statsArea.setText(sb.toString());
                     statsArea.setCaretPosition(0);

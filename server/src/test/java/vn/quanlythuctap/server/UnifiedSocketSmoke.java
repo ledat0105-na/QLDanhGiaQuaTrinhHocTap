@@ -173,7 +173,46 @@ public final class UnifiedSocketSmoke {
             check(support.get("/api/tracking/progress", gvSession.token()).has("items"), "Tracking on unified port failed");
             check(support.get("/api/duyet-cong-bo/hang-cho", gvSession.token()).size() >= 1, "Grade approval on unified port failed");
 
-            System.out.println("PASS UNIFIED SOCKET SMOKE: 4+ concurrent clients, requestId & framing hardening, "
+            // 6. AUDIT-04 regression: 24 idle persistent sockets + 8 active concurrent clients (32 total = maxWorkers)
+            List<Socket> idleSockets = new ArrayList<>();
+            ExecutorService burstPool = Executors.newFixedThreadPool(8);
+            try {
+                for (int i = 0; i < 24; i++) {
+                    idleSockets.add(new Socket("127.0.0.1", port));
+                }
+                Thread.sleep(150);
+                long burstStart = System.currentTimeMillis();
+                List<Future<Long>> burstFutures = new ArrayList<>();
+                for (int i = 0; i < 8; i++) {
+                    final int idx = i;
+                    burstFutures.add(burstPool.submit(() -> {
+                        long t = System.currentTimeMillis();
+                        String reqId = "audit04-burst-" + idx;
+                        SocketResponse r = client.send(
+                                new SocketRequest(reqId, "PING", null, Map.of(), null, null, null), null).response();
+                        check(r.ok() && reqId.equals(r.requestId()), "Burst client #" + idx + " failed");
+                        return System.currentTimeMillis() - t;
+                    }));
+                }
+                long maxLatency = 0;
+                for (Future<Long> f : burstFutures) {
+                    maxLatency = Math.max(maxLatency, f.get(5, TimeUnit.SECONDS));
+                }
+                long burstTotal = System.currentTimeMillis() - burstStart;
+                check(maxLatency < 1500, "AUDIT-04 regression: clients #25..#32 starved (" + maxLatency + "ms)");
+                for (Socket s : idleSockets) try { s.close(); } catch (IOException ignored) {}
+                Thread.sleep(150);
+                SocketResponse afterRecovery = client.call("PING", null, Map.of(), null).response();
+                check(afterRecovery.ok() && afterRecovery.data().path("activeClients").asInt() <= 2,
+                        "Server failed to recover active client count after closing 24 idle sockets");
+                System.out.println("PASS AUDIT-04 CONCURRENCY: 24 idle + 8 active (32 concurrent), maxLatency="
+                        + maxLatency + "ms, total=" + burstTotal + "ms, recovery OK.");
+            } finally {
+                for (Socket s : idleSockets) try { s.close(); } catch (IOException ignored) {}
+                burstPool.shutdownNow();
+            }
+
+            System.out.println("PASS UNIFIED SOCKET SMOKE: 32 concurrent clients, requestId & framing hardening, "
                     + "512KB bidirectional upload/download integrity, and all subsystems unified on 1 TCP Socket port.");
         }
     }

@@ -228,10 +228,13 @@ final class InternshipView extends JFrame {
                 "GIANG_VIEN_HUONG_DAN").contains(role));
         boolean canCreate = canCreateRound(role);
         boolean canManageRounds = canManageRoundsAndEligibility(role);
+        boolean canEditElig = canEditEligibility(role);
         createRound.setVisible(canCreate);
         createRound.setEnabled(canCreate);
+        saveEligibility.setVisible(canEditElig);
+        saveEligibility.setEnabled(canEditElig);
         sessionTabs.setEnabledAt(1, canManageRounds || session.facultyHead());
-        sessionTabs.setEnabledAt(2, canManageRounds);
+        sessionTabs.setEnabledAt(2, canEditElig);
         sessionTabs.setSelectedIndex(0);
         status.setText("Tác vụ theo vai trò nằm trong thanh công cụ và các tab bên dưới.");
         layout.show(cards, "dossiers");
@@ -390,6 +393,10 @@ final class InternshipView extends JFrame {
 
     static boolean canCreateRound(String role) {
         return "GIAO_VU".equals(role) || "QUAN_TRI".equals(role);
+    }
+
+    static boolean canEditEligibility(String role) {
+        return isPdt(role) || "QUAN_TRI".equals(role);
     }
 
     static boolean canManageRoundsAndEligibility(String role) {

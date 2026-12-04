@@ -52,8 +52,19 @@ public final class DesktopSuiteSmoke {
             check(edt(() -> hub.gradeApproval.isVisible() && hub.academicMgmt.isVisible() && !hub.gradeEntry.isVisible()),
                     "BUG-04: PĐT module visibility");
 
+            check(edt(() -> hub.sessionTabs.isEnabledAt(2)), "AUDIT-12: PĐT has Eligibility tab enabled");
             edt(() -> { hub.showSession(gv); return null; });
             check(edt(() -> hub.createRound.isVisible() && hub.createRound.isEnabled()), "BUG-03: GIAO_VU sees createRound");
+            check(edt(() -> !hub.sessionTabs.isEnabledAt(2) && !hub.saveEligibility.isVisible()),
+                    "AUDIT-12: GIAO_VU must NOT have Eligibility edit tab enabled");
+            try {
+                auth.saveEligibility(gv.token(), 1L, new vn.quanlythuctap.api.InternshipTypes.EligibilityDraft(
+                        2L, true, "Test", new vn.quanlythuctap.api.InternshipTypes.CriterionDraft[]{
+                                new vn.quanlythuctap.api.InternshipTypes.CriterionDraft("TC", ">=90", "100", "BD", true)}));
+                throw new AssertionError("AUDIT-12: Server must reject GIAO_VU on INTERNSHIP.SAVE_ELIGIBILITY");
+            } catch (vn.quanlythuctap.api.BusinessException expected) {
+                check(expected.getMessage().contains("không được phép"), "AUDIT-12: Server rejected GIAO_VU saveEligibility");
+            }
             check(edt(() -> hub.account.getText()).contains("Giáo vụ Khoa"), "BUG-03: GIAO_VU Vietnamese role label");
             check(edt(() -> hub.dossierOps.isVisible() && hub.documents.isVisible() && hub.tracking.isVisible()),
                     "BUG-04: GIAO_VU module visibility");
@@ -139,15 +150,24 @@ public final class DesktopSuiteSmoke {
                     "BGH sees Executive + Notices tabs");
             edt(() -> { resBgh.dispose(); return null; });
 
-            // 5. GradeApprovalWindow (TRA-01..03)
+            // 5. GradeApprovalWindow (TRA-01..03) — verify AUDIT-05 real IDs, summary, rows, history, stats
             GradeApprovalWindow traPdt = edt(() -> {
                 GradeApprovalWindow w = new GradeApprovalWindow(pdt, "127.0.0.1", port);
                 w.setVisible(true);
                 return w;
             });
             await(() -> edt(() -> !field(traPdt, "busy", Boolean.class)
-                    && field(traPdt, "statsArea", JTextArea.class).getText().contains("THỐNG KÊ")),
-                    "GradeApprovalWindow PĐT load");
+                    && field(traPdt, "queueModel", DefaultTableModel.class).getRowCount() > 0
+                    && field(traPdt, "sheetDetail", JTextArea.class).getText().contains("DANH SÁCH ĐIỂM SINH VIÊN:")
+                    && field(traPdt, "statsArea", JTextArea.class).getText().contains("TỔNG HỢP THEO HỌC KỲ:")),
+                    "GradeApprovalWindow PĐT load with real sheet detail and stats");
+            long firstSheetId = edt(() -> ((Number) field(traPdt, "queueModel", DefaultTableModel.class).getValueAt(0, 0)).longValue());
+            String detailText = edt(() -> field(traPdt, "sheetDetail", JTextArea.class).getText());
+            String statsText = edt(() -> field(traPdt, "statsArea", JTextArea.class).getText());
+            check(firstSheetId > 0, "AUDIT-05: sheetId must be > 0 (was reading sheetId instead of id)");
+            check(detailText.contains("BẢNG ĐIỂM #" + firstSheetId) && detailText.contains("Sinh viên"),
+                    "AUDIT-05: GradeSheetDetail must render summary and student fullName");
+            check(statsText.contains("CHI TIẾT THEO LỚP HỌC PHẦN:"), "AUDIT-05: Stats must render semesters & classes");
             check(edt(() -> field(traPdt, "approveBtn", JButton.class).isVisible()
                     && field(traPdt, "returnBtn", JButton.class).isVisible()
                     && field(traPdt, "publishBtn", JButton.class).isVisible()), "GradeApprovalWindow PĐT actions visible");
