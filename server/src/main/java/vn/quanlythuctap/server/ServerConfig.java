@@ -26,8 +26,9 @@ public record ServerConfig(
         String portRaw = args != null && args.length > 1 && !args[1].isBlank()
                 ? args[1].trim()
                 : resolve("SOCKET_PORT", props.getProperty("socket.port", Integer.toString(SocketProtocol.DEFAULT_PORT)));
-        int port = parseInt(portRaw, "Cổng TCP Socket phải là số nguyên từ 1 đến 65535.", 0, 65535);
-        String jdbcUrl = resolve("DB_URL", props.getProperty("internship.jdbc-url", "jdbc:mysql://127.0.0.1:3306/quan_ly_thuc_tap"));
+        int port = parseInt(portRaw, "Cổng TCP Socket phải là số nguyên từ 1 đến 65535.", 1, 65535);
+        String jdbcUrl = resolve("DB_URL", props.getProperty("internship.jdbc-url",
+                "jdbc:mysql://127.0.0.1:3306/quan_ly_thuc_tap?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Ho_Chi_Minh&connectTimeout=5000&socketTimeout=25000"));
         String jdbcUser = resolve("DB_USER", props.getProperty("internship.jdbc-user", "thuctap_app"));
         String jdbcPassword = resolveAllowEmpty("DB_PASSWORD", props.getProperty("internship.jdbc-password", ""));
         int maxWorkers = parseInt(resolve("SOCKET_MAX_WORKERS", props.getProperty("socket.max-workers", "32")),

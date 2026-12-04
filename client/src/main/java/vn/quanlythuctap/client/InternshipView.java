@@ -21,6 +21,7 @@ final class InternshipView extends JFrame {
     final JButton tracking = new JButton("Theo dõi & Đánh giá");
     final JButton resultsDashboard = new JButton("Kết quả & Điều hành");
     final JButton gradeEntry = new JButton("Nhập điểm thực tập");
+    final JButton courseGrades = new JButton("Bảng điểm lớp HP");
     final JButton gradeApproval = new JButton("Duyệt & Công bố điểm");
     final JButton academicMgmt = new JButton("Quản lý học vụ (HV)");
     final JButton submit = new JButton("Nộp hồ sơ");
@@ -131,7 +132,7 @@ final class InternshipView extends JFrame {
             primaryActions.add(item);
         var moduleActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
         for (var item : new JComponent[]{workflow, dossierOps, documents, tracking, resultsDashboard,
-                gradeEntry, gradeApproval, academicMgmt, catalog, courseClasses})
+                gradeEntry, courseGrades, gradeApproval, academicMgmt, catalog, courseClasses})
             moduleActions.add(item);
         topBar.add(primaryActions);
         topBar.add(moduleActions);
@@ -220,6 +221,7 @@ final class InternshipView extends JFrame {
                 "DON_VI_THUC_TAP", "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "QUAN_TRI").contains(role));
         resultsDashboard.setVisible(true);
         gradeEntry.setVisible("GIANG_VIEN_HUONG_DAN".equals(role));
+        courseGrades.setVisible(List.of("GIANG_VIEN_HUONG_DAN", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO").contains(role));
         gradeApproval.setVisible(List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIANG_VIEN_HUONG_DAN",
                 "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "BAN_GIAM_HIEU", "QUAN_TRI").contains(role));
         academicMgmt.setVisible(List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI").contains(role));
@@ -379,7 +381,7 @@ final class InternshipView extends JFrame {
 
     void busy(boolean busy) {
         for (var button : new JButton[]{login, logout, refresh, catalog, courseClasses, workflow, dossierOps,
-                documents, tracking, resultsDashboard, gradeEntry, gradeApproval, academicMgmt, submit, approve, reject})
+                documents, tracking, resultsDashboard, gradeEntry, courseGrades, gradeApproval, academicMgmt, submit, approve, reject})
             button.setEnabled(!busy);
     }
 

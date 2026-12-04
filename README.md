@@ -5,7 +5,7 @@
 | Module | Trách nhiệm |
 | --- | --- |
 | `common` | Giao thức đóng khung TCP (`SocketProtocol`, `SocketRequest`, `SocketResponse`), `SocketClient`, `InternshipSocketClient`, `DocumentSocketClient`, `GradeSocketClient`, DTO (`InternshipTypes`, `DocumentTypes`, `GradeTypes`) và ngoại lệ nghiệp vụ |
-| `client` | Giao diện Swing (`ClientMain`, `InternshipView`, `AcademicCatalogWindow`, `CourseClassWindow`, `ClassRosterWindow`, `WorkflowWindow`, `DocumentClientMain`, `GradeClientMain`) giao tiếp qua `java.net.Socket` |
+| `client` | Giao diện Swing (`ClientMain`, `InternshipView`, `WorkflowWindow`, `DossierOperationsWindow`, `DocumentClientMain`, `TrackingWindow`, `ResultsAndDashboardWindow`, `GradeClientMain`, `CourseGradeWindow`, `GradeApprovalWindow`, `AcademicManagementWindow`, `AcademicCatalogWindow`, `CourseClassWindow`, `ClassRosterWindow`) giao tiếp qua `java.net.Socket` |
 | `server` | TCP Socket Server trung tâm duy nhất (`SocketServerMain`, `UnifiedSocketServer`, `SocketDispatcher`, `ServerRuntime`), toàn bộ nghiệp vụ, kiểm tra quyền/phạm vi, lưu trữ tệp minh chứng và truy cập MySQL |
 
 ## Mở và chạy nhanh (JDK 17)
@@ -16,8 +16,13 @@
    $env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
    .\gradlew.bat :server:run
    ```
-   Có thể truyền địa chỉ/cổng: `.\gradlew.bat :server:run --args="127.0.0.1 9090"` hoặc đặt biến môi trường `SOCKET_HOST`, `SOCKET_PORT`.
-3. Khởi chạy các **Swing Client** ở terminal riêng (tất cả cùng kết nối về cổng trung tâm `9090`):
+   Hoặc chạy bản đóng gói độc lập (`server/build/install/server` / `server-1.0.0.zip`) trên máy khác (đã cấu hình sẵn `-Dfile.encoding=UTF-8`):
+   ```powershell
+   .\server\build\install\server\bin\server.bat 0.0.0.0 9090
+   .\client\build\install\client\bin\client.bat 127.0.0.1 9090
+   ```
+   Có thể truyền địa chỉ/cổng hoặc đặt biến môi trường `SOCKET_HOST`, `SOCKET_PORT`.
+3. Khởi chạy các **Swing Client** ở terminal riêng (hoặc mở trực tiếp mọi phân hệ từ cửa sổ chính `:client:run`):
    ```powershell
    .\gradlew.bat :client:run
    .\gradlew.bat :client:vanbanRun
@@ -56,12 +61,13 @@ Mặc định server chạy chế độ `demo` trong bộ nhớ. Mật khẩu ch
 ## Chạy với MySQL thật
 
 1. Khởi tạo schema và dữ liệu mẫu từ thư mục `database/`:
-   - `database/csdl_quan_ly_thuc_tap_sv.sql`
-   - `database/lop_hoc_phan.sql`
-   - `database/nhap_diem.sql`
-   - `database/vb_documents.sql`
-   - `database/duyet_cong_bo.sql`
-   - `database/luong_ban_giao.sql`
+   - Để tạo **database thử nghiệm riêng** (an toàn, không đụng dữ liệu chính `quan_ly_thuc_tap`), dùng script:
+     ```powershell
+     $env:DB_USER = '<tai_khoan_mysql>'
+     $env:DB_PASSWORD = '<mat_khau_mysql>'
+     .\scripts\init-test-mysql.ps1 -TestDb qltt_e2e_test
+     ```
+   - Hoặc nạp thủ công theo thứ tự cho `quan_ly_thuc_tap`: `csdl_quan_ly_thuc_tap_sv.sql`, `lop_hoc_phan.sql`, `duyet_cong_bo.sql`, `luong_ban_giao.sql`, `nhap_diem.sql`, `vb_documents.sql`.
 2. Đặt biến môi trường cho tiến trình Server (Client không cần thông tin database):
    ```powershell
    $env:INTERNSHIP_MODE = 'mysql'
@@ -84,4 +90,4 @@ Hoặc chạy từng bài riêng lẻ:
 - `:server:socketSmoke` — 4+ Client kết nối đồng thời, bảo vệ giao thức (`magic`, `version`, `requestId`, kích thước khung), upload/download nhị phân 512 KB, hợp nhất tất cả phân hệ trên 1 cổng.
 - `:server:internshipSocketSmoke` — đăng nhập/RBAC, tạo/duyệt/mở đợt, xét điều kiện và nộp hồ sơ qua `InternshipSocketClient`.
 - `:server:workflowSmoke`, `:server:workflowSlideSmoke` (hỗ trợ `-PsmokeMode=mysql`), `:server:vanbanSmoke`, `:server:nhapDiemSmoke`, `:server:courseGradeSmoke`, `:server:academicManagementSmoke`, `:server:lopSmoke`, `:server:lopHocPhanSmoke`, `:server:lopSinhVienSmoke`, `:server:duyetCongBoSmoke`, `:server:trackingSmoke`, `:server:trackingPolicySmoke`.
-- Kiểm thử Swing UI: `.\gradlew.bat :client:nhapDiemUiSmoke :client:workflowUiSmoke`.
+- Kiểm thử Swing UI: `.\gradlew.bat :client:desktopUiSmoke :client:vanbanUiSmoke :client:nhapDiemUiSmoke :client:workflowUiSmoke`.

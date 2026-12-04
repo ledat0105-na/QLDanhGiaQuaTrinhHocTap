@@ -49,6 +49,7 @@ final class AcademicManagementWindow extends JFrame {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final JTable studentTable = new JTable(studentModel);
+    private List<JsonNode> students = List.of();
 
     // Tab 4: Accounts (QUAN_TRI only)
     private final DefaultTableModel accountModel = new DefaultTableModel(
@@ -90,11 +91,16 @@ final class AcademicManagementWindow extends JFrame {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JButton reload = new JButton("Làm mới");
         JButton create = new JButton("Thêm đơn vị");
+        JButton edit = new JButton("Sửa đơn vị");
         JButton toggle = new JButton("Đổi trạng thái hoạt động");
         reload.addActionListener(e -> loadUnits());
-        create.addActionListener(e -> openCreateUnit());
+        create.addActionListener(e -> openUnitDialog(null));
+        edit.addActionListener(e -> {
+            int r = unitTable.getSelectedRow();
+            if (r >= 0) openUnitDialog(units.get(unitTable.convertRowIndexToModel(r)));
+        });
         toggle.addActionListener(e -> toggleUnitStatus());
-        bar.add(reload); bar.add(create); bar.add(toggle);
+        bar.add(reload); bar.add(create); bar.add(edit); bar.add(toggle);
         p.add(bar, BorderLayout.NORTH);
         unitTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         p.add(new JScrollPane(unitTable), BorderLayout.CENTER);
@@ -106,11 +112,16 @@ final class AcademicManagementWindow extends JFrame {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JButton reload = new JButton("Làm mới");
         JButton create = new JButton("Thêm đơn vị thực tập");
+        JButton edit = new JButton("Sửa đơn vị thực tập");
         JButton toggle = new JButton("Đổi trạng thái hoạt động");
         reload.addActionListener(e -> loadOrgs());
-        create.addActionListener(e -> openCreateOrg());
+        create.addActionListener(e -> openOrgDialog(null));
+        edit.addActionListener(e -> {
+            int r = orgTable.getSelectedRow();
+            if (r >= 0) openOrgDialog(orgs.get(orgTable.convertRowIndexToModel(r)));
+        });
         toggle.addActionListener(e -> toggleOrgStatus());
-        bar.add(reload); bar.add(create); bar.add(toggle);
+        bar.add(reload); bar.add(create); bar.add(edit); bar.add(toggle);
         p.add(bar, BorderLayout.NORTH);
         orgTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         p.add(new JScrollPane(orgTable), BorderLayout.CENTER);
@@ -122,9 +133,14 @@ final class AcademicManagementWindow extends JFrame {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JButton search = new JButton("Tìm kiếm");
         JButton create = new JButton("Thêm hồ sơ SV");
+        JButton edit = new JButton("Sửa hồ sơ SV");
         search.addActionListener(e -> loadStudents());
-        create.addActionListener(e -> openCreateStudent());
-        bar.add(new JLabel("Từ khóa (MSSV/Họ tên):")); bar.add(studentSearch); bar.add(search); bar.add(create);
+        create.addActionListener(e -> openStudentDialog(null));
+        edit.addActionListener(e -> {
+            int r = studentTable.getSelectedRow();
+            if (r >= 0) openStudentDialog(students.get(studentTable.convertRowIndexToModel(r)));
+        });
+        bar.add(new JLabel("Từ khóa (MSSV/Họ tên):")); bar.add(studentSearch); bar.add(search); bar.add(create); bar.add(edit);
         p.add(bar, BorderLayout.NORTH);
         studentTable.setAutoCreateRowSorter(true);
         p.add(new JScrollPane(studentTable), BorderLayout.CENTER);
@@ -181,8 +197,9 @@ final class AcademicManagementWindow extends JFrame {
         SocketSwingSupport.runAsync(this, status, null, null,
                 () -> SocketSwingSupport.call(socket, actor.token(), "READ", "/api/hoc-vu/sinh-vien", query, null),
                 data -> {
+                    students = toList(data);
                     studentModel.setRowCount(0);
-                    for (JsonNode s : toList(data)) {
+                    for (JsonNode s : students) {
                         studentModel.addRow(new Object[]{s.path("id").asLong(), SocketSwingSupport.text(s, "studentCode"),
                                 SocketSwingSupport.text(s, "fullName"), SocketSwingSupport.text(s, "email"),
                                 SocketSwingSupport.text(s, "className"), SocketSwingSupport.text(s, "major"),
@@ -206,17 +223,22 @@ final class AcademicManagementWindow extends JFrame {
                 });
     }
 
-    private void openCreateUnit() {
-        JTextField code = new JTextField(16), name = new JTextField(26);
+    private void openUnitDialog(JsonNode existing) {
+        JTextField code = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "code"), 16);
+        JTextField name = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "name"), 26);
         JComboBox<String> type = new JComboBox<>(new String[]{"KHOA", "PHONG_DAO_TAO", "PHONG_CTSV", "HANH_CHINH", "BAN_GIAM_HIEU", "KHAC"});
+        if (existing != null) type.setSelectedItem(SocketSwingSupport.text(existing, "type"));
         JPanel f = new JPanel(new GridLayout(0, 2, 8, 6));
         f.add(new JLabel("Mã đơn vị (bắt buộc với KHOA)")); f.add(code);
         f.add(new JLabel("Tên đơn vị")); f.add(name);
         f.add(new JLabel("Loại đơn vị")); f.add(type);
-        if (JOptionPane.showConfirmDialog(this, f, "Thêm đơn vị nội bộ", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        String title = existing == null ? "Thêm đơn vị nội bộ" : "Sửa đơn vị nội bộ #" + existing.path("id").asLong();
+        if (JOptionPane.showConfirmDialog(this, f, title, JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
         Map<String, Object> body = Map.of("code", code.getText().trim(), "name", name.getText().trim(), "type", type.getSelectedItem());
+        String op = existing == null ? "CREATE" : "UPDATE";
+        String path = existing == null ? "/api/hoc-vu/don-vi" : "/api/hoc-vu/don-vi/" + existing.path("id").asLong();
         SocketSwingSupport.runAsync(this, status, null, null,
-                () -> SocketSwingSupport.call(socket, actor.token(), "CREATE", "/api/hoc-vu/don-vi", null, body),
+                () -> SocketSwingSupport.call(socket, actor.token(), op, path, null, body),
                 res -> loadUnits());
     }
 
@@ -231,18 +253,24 @@ final class AcademicManagementWindow extends JFrame {
                 res -> loadUnits());
     }
 
-    private void openCreateOrg() {
-        JTextField name = new JTextField(26), addr = new JTextField(26), rep = new JTextField(22), phone = new JTextField(16);
+    private void openOrgDialog(JsonNode existing) {
+        JTextField name = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "name"), 26);
+        JTextField addr = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "address"), 26);
+        JTextField rep = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "representative"), 22);
+        JTextField phone = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "phone"), 16);
         JPanel f = new JPanel(new GridLayout(0, 2, 8, 6));
         f.add(new JLabel("Tên đơn vị thực tập")); f.add(name);
         f.add(new JLabel("Địa chỉ")); f.add(addr);
         f.add(new JLabel("Người đại diện")); f.add(rep);
         f.add(new JLabel("Điện thoại")); f.add(phone);
-        if (JOptionPane.showConfirmDialog(this, f, "Thêm đơn vị thực tập", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        String title = existing == null ? "Thêm đơn vị thực tập" : "Sửa đơn vị thực tập #" + existing.path("id").asLong();
+        if (JOptionPane.showConfirmDialog(this, f, title, JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
         Map<String, Object> body = Map.of("name", name.getText().trim(), "address", addr.getText().trim(),
                 "representative", rep.getText().trim(), "phone", phone.getText().trim());
+        String op = existing == null ? "CREATE" : "UPDATE";
+        String path = existing == null ? "/api/hoc-vu/don-vi-thuc-tap" : "/api/hoc-vu/don-vi-thuc-tap/" + existing.path("id").asLong();
         SocketSwingSupport.runAsync(this, status, null, null,
-                () -> SocketSwingSupport.call(socket, actor.token(), "CREATE", "/api/hoc-vu/don-vi-thuc-tap", null, body),
+                () -> SocketSwingSupport.call(socket, actor.token(), op, path, null, body),
                 res -> loadOrgs());
     }
 
@@ -257,15 +285,22 @@ final class AcademicManagementWindow extends JFrame {
                 res -> loadOrgs());
     }
 
-    private void openCreateStudent() {
-        JTextField user = new JTextField(18), pass = new JTextField("Demo@12345", 18), full = new JTextField(22),
-                email = new JTextField(22), code = new JTextField(16), facultyId = new JTextField("1", 8),
-                cls = new JTextField("CNTT01", 16), major = new JTextField("Công nghệ thông tin", 22),
-                birth = new JTextField("2004-05-10", 14);
+    private void openStudentDialog(JsonNode existing) {
+        JTextField user = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "username"), 18);
+        user.setEditable(existing == null);
+        JTextField pass = new JTextField(existing == null ? "Demo@12345" : "", 18);
+        JTextField full = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "fullName"), 22);
+        JTextField email = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "email"), 22);
+        JTextField code = new JTextField(existing == null ? "" : SocketSwingSupport.text(existing, "studentCode"), 16);
+        JTextField facultyId = new JTextField(existing == null ? "1" : String.valueOf(existing.path("facultyId").asLong(1)), 8);
+        JTextField cls = new JTextField(existing == null ? "CNTT01" : SocketSwingSupport.text(existing, "className"), 16);
+        JTextField major = new JTextField(existing == null ? "Công nghệ thông tin" : SocketSwingSupport.text(existing, "major"), 22);
+        JTextField birth = new JTextField(existing == null ? "2004-05-10" : SocketSwingSupport.text(existing, "birthDate"), 14);
         JComboBox<String> st = new JComboBox<>(new String[]{"DANG_HOC", "BAO_LUU", "THOI_HOC", "DA_TOT_NGHIEP"});
+        if (existing != null) st.setSelectedItem(SocketSwingSupport.text(existing, "studyStatus"));
         JPanel f = new JPanel(new GridLayout(0, 2, 8, 5));
         f.add(new JLabel("Tên đăng nhập")); f.add(user);
-        f.add(new JLabel("Mật khẩu")); f.add(pass);
+        f.add(new JLabel(existing == null ? "Mật khẩu" : "Mật khẩu mới (để trống nếu giữ nguyên)")); f.add(pass);
         f.add(new JLabel("Họ và tên")); f.add(full);
         f.add(new JLabel("Email")); f.add(email);
         f.add(new JLabel("Mã sinh viên")); f.add(code);
@@ -274,7 +309,8 @@ final class AcademicManagementWindow extends JFrame {
         f.add(new JLabel("Ngành")); f.add(major);
         f.add(new JLabel("Ngày sinh (yyyy-MM-dd)")); f.add(birth);
         f.add(new JLabel("Trạng thái học tập")); f.add(st);
-        if (JOptionPane.showConfirmDialog(this, f, "Tạo hồ sơ sinh viên", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        String title = existing == null ? "Tạo hồ sơ sinh viên" : "Sửa hồ sơ sinh viên #" + existing.path("id").asLong();
+        if (JOptionPane.showConfirmDialog(this, f, title, JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
         long fid;
         try { fid = Long.parseLong(facultyId.getText().trim()); }
         catch (NumberFormatException ex) { JOptionPane.showMessageDialog(this, "Mã Khoa phải là số nguyên."); return; }
@@ -284,8 +320,10 @@ final class AcademicManagementWindow extends JFrame {
         body.put("studentCode", code.getText().trim()); body.put("facultyId", fid);
         body.put("className", cls.getText().trim()); body.put("major", major.getText().trim());
         body.put("birthDate", birth.getText().trim()); body.put("studyStatus", st.getSelectedItem());
+        String op = existing == null ? "CREATE" : "UPDATE";
+        String path = existing == null ? "/api/hoc-vu/sinh-vien" : "/api/hoc-vu/sinh-vien/" + existing.path("id").asLong();
         SocketSwingSupport.runAsync(this, status, null, null,
-                () -> SocketSwingSupport.call(socket, actor.token(), "CREATE", "/api/hoc-vu/sinh-vien", null, body),
+                () -> SocketSwingSupport.call(socket, actor.token(), op, path, null, body),
                 res -> loadStudents());
     }
 

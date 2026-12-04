@@ -49,6 +49,7 @@ final class ClientController {
         view.tracking.addActionListener(e -> openTracking());
         view.resultsDashboard.addActionListener(e -> openResultsAndDashboard());
         view.gradeEntry.addActionListener(e -> openGradeEntry());
+        view.courseGrades.addActionListener(e -> openCourseGrades());
         view.gradeApproval.addActionListener(e -> openGradeApproval());
         view.academicMgmt.addActionListener(e -> openAcademicManagement());
         view.submit.addActionListener(e -> openSubmission());
@@ -129,6 +130,11 @@ final class ClientController {
     private void openGradeEntry() {
         if (session == null) return;
         new GradeClientMain(host, port, session).setVisible(true);
+    }
+
+    private void openCourseGrades() {
+        if (session == null) return;
+        new CourseGradeWindow(session, host, port).setVisible(true);
     }
 
     private void openGradeApproval() {

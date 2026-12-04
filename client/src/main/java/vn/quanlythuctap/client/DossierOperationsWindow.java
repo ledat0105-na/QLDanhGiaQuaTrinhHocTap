@@ -175,7 +175,7 @@ final class DossierOperationsWindow extends JFrame {
                         for (JsonNode item : data) {
                             options.add(new Option(item.path("accountId").asLong(),
                                     item.path("accountId").asLong() + " · " + SocketSwingSupport.text(item, "fullName")
-                                            + " (" + SocketSwingSupport.text(item, "username") + ")"));
+                                            + " (" + InternshipView.roleName(SocketSwingSupport.text(item, "role")) + ")"));
                         }
                     }
                     if (options.isEmpty()) {

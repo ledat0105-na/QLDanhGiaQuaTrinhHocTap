@@ -215,6 +215,35 @@ public final class DesktopSuiteSmoke {
             check(edt(() -> !field(hvPdt, "isAdmin", Boolean.class)), "HV-02 Accounts tab restricted to QUAN_TRI");
             edt(() -> { hvPdt.dispose(); return null; });
 
+            // 7. CourseGradeWindow (AUDIT-11: CourseGradeApiController + Lecturer TRA-01 submit)
+            Session lecturer = auth.login("demo_gv", "Demo@12345".toCharArray());
+            CourseGradeWindow cgGv = edt(() -> {
+                CourseGradeWindow w = new CourseGradeWindow(lecturer, "127.0.0.1", port);
+                w.setVisible(true);
+                return w;
+            });
+            await(() -> edt(() -> !field(cgGv, "busy", Boolean.class)
+                    && field(cgGv, "classBox", JComboBox.class).getItemCount() > 0
+                    && field(cgGv, "historyArea", JTextArea.class).getText().contains("LỊCH SỬ BẢNG ĐIỂM:")),
+                    "CourseGradeWindow Lecturer load");
+            check(edt(() -> field(cgGv, "configure", JButton.class).isVisible()
+                    && field(cgGv, "submitTra", JButton.class).isVisible()
+                    && !field(cgGv, "approveBtn", JButton.class).isVisible()), "AUDIT-11: CourseGradeWindow Lecturer RBAC");
+            edt(() -> { cgGv.dispose(); return null; });
+
+            CourseGradeWindow cgPdt = edt(() -> {
+                CourseGradeWindow w = new CourseGradeWindow(pdt, "127.0.0.1", port);
+                w.setVisible(true);
+                return w;
+            });
+            await(() -> edt(() -> !field(cgPdt, "busy", Boolean.class)
+                    && field(cgPdt, "classBox", JComboBox.class).getItemCount() > 0),
+                    "CourseGradeWindow PĐT load");
+            check(edt(() -> field(cgPdt, "approveBtn", JButton.class).isVisible()
+                    && field(cgPdt, "publishBtn", JButton.class).isVisible()
+                    && !field(cgPdt, "configure", JButton.class).isVisible()), "AUDIT-11: CourseGradeWindow PĐT RBAC");
+            edt(() -> { cgPdt.dispose(); return null; });
+
             edt(() -> { for (Window w : Window.getWindows()) w.dispose(); return null; });
             System.out.println("DesktopSuiteSwing UI smoke OK (TCP Socket): " + assertions + " assertions passed.");
         }

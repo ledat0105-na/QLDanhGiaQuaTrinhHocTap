@@ -173,6 +173,14 @@ public final class UnifiedSocketSmoke {
             check(support.get("/api/tracking/progress", gvSession.token()).has("items"), "Tracking on unified port failed");
             check(support.get("/api/duyet-cong-bo/hang-cho", gvSession.token()).size() >= 1, "Grade approval on unified port failed");
 
+            // AUDIT-03: CLI port=0 must be rejected (1..65535 only)
+            try {
+                ServerConfig.load(new String[]{"127.0.0.1", "0"});
+                throw new AssertionError("AUDIT-03: CLI port=0 must be rejected");
+            } catch (IllegalArgumentException expected) {
+                check(expected.getMessage().contains("1 đến 65535"), "Unexpected message for port=0");
+            }
+
             // AUDIT-02: Missing required @SocketBody must be rejected centrally with 400
             SocketResponse missingBody = client.command("CREATE", "/api/rounds", gvSession.token(), null, null).response();
             check(!missingBody.ok() && missingBody.code() == 400

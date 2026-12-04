@@ -38,7 +38,7 @@ public final class ApiSmokeSupport implements AutoCloseable {
     }
 
     public ApiSmokeSupport(String mode, WorkflowStore customStore) throws Exception {
-        ServerConfig base = ServerConfig.load(new String[]{"127.0.0.1", "0"});
+        ServerConfig base = ServerConfig.load(new String[0]);
         ServerConfig config = new ServerConfig(
                 mode, "127.0.0.1", 0,
                 base.jdbcUrl(), base.jdbcUser(), base.jdbcPassword(),

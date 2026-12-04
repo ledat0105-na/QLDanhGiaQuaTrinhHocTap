@@ -392,8 +392,9 @@ Mục tiêu: Gửi trực tiếp gói tin TCP Socket tới Server bằng tài kh
 | Xử lý hồ sơ, Phân công GVHD, Bàn giao, Tiếp nhận đơn vị & Bổ sung (`DossierOperationsWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Bao phủ `/advisor`, `/organisation`, `/intake`, `/unit-decision`, `/supplement` |
 | Theo dõi & Đánh giá TD-01..03 (`TrackingWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Bao phủ lịch biểu, nhật ký/chuyên cần, sự cố, rubric 100%, phiếu nhận xét & phiếu chấm điểm |
 | Kết quả SV (`/api/me/ket-qua`), Điều hành BGH (`/api/quy-trinh/dieu-hanh`), Thông báo & Tra cứu (`ResultsAndDashboardWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Sinh viên `demo01` tra cứu kết quả chính thức; BGH xem báo cáo điều hành |
-| Duyệt, Công bố & Thống kê điểm TRA-01..03 (`GradeApprovalWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Phân quyền chặt `PĐT` duyệt/trả lại/công bố, ẩn nút duyệt với `QUAN_TRI` |
-| Quản lý học vụ HV-01..03 (`AcademicManagementWindow`) | **PASS** | **UI mới hoàn thiện (`BUG-04`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Tab tài khoản HV-02 chỉ mở cho `QUAN_TRI`; HV-01/HV-03 cho biên tập học vụ |
+| Duyệt, Công bố & Thống kê điểm TRA-01..03 (`GradeApprovalWindow`) | **PASS** | **UI đã có (`AUDIT-05` đã sửa)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Đọc đúng `id`, `summary`, `fullName`, `timestamp`, `reason`, `semesters`, `classes`; ẩn nút duyệt với `QUAN_TRI` |
+| Nhập, gửi duyệt & công bố điểm lớp học phần (`CourseGradeWindow`) | **PASS** | **UI mới hoàn thiện (`AUDIT-11`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Bao phủ đủ 10 route `CourseGradeApiController` + Giảng viên gửi sang TRA-01 (`gui-duyet`) |
+| Quản lý học vụ HV-01..03 (`AcademicManagementWindow`) | **PASS** | **UI đã hoàn thiện cả Sửa `UPDATE` (`AUDIT-11`)** | **PASS** (`desktopUiSmoke`) | **BLOCKED** | Tab tài khoản HV-02 chỉ mở cho `QUAN_TRI`; HV-01/HV-03 đủ Tạo + Sửa + Đổi trạng thái |
 | Danh mục học vụ & Lớp học phần (`AcademicCatalogWindow`, `CourseClassWindow`, `ClassRosterWindow`) | **PASS** | **UI đã có** | Build & kết nối Socket PASS | **BLOCKED** | Mở từ thanh công cụ `InternshipView` |
 
 ---
