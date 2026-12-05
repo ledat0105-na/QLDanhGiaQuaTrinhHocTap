@@ -48,14 +48,22 @@ final class ClassRosterWindow extends JDialog {
 
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setLayout(new BorderLayout(8, 8));
+        getContentPane().setBackground(UiTheme.BG_APP);
         setMinimumSize(new Dimension(900, 520));
+        UiTheme.styleSecondaryButton(refresh);
+        UiTheme.stylePrimaryButton(add);
+        UiTheme.styleDangerButton(changeStatus);
         add(createHeader(courseClass), BorderLayout.NORTH);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
+        UiTheme.styleTable(table, 6);
         table.getSelectionModel().addListSelectionListener(event -> updateActions());
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        var scroll = new JScrollPane(table);
+        UiTheme.styleScroll(scroll);
+        add(scroll, BorderLayout.CENTER);
 
-        var actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        var actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        actions.setOpaque(false);
         actions.add(refresh);
         if (canEdit) {
             actions.add(add);
@@ -63,6 +71,11 @@ final class ClassRosterWindow extends JDialog {
             actions.add(includeWithdrawn);
         }
         var footer = new JPanel(new BorderLayout(6, 6));
+        footer.setBackground(UiTheme.BG_CARD);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UiTheme.BORDER),
+                BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+        message.setForeground(UiTheme.TEXT_SECONDARY);
         footer.add(actions, BorderLayout.NORTH);
         footer.add(message, BorderLayout.SOUTH);
         add(footer, BorderLayout.SOUTH);

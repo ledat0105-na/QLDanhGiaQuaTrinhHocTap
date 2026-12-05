@@ -79,63 +79,44 @@ final class InternshipView extends JFrame {
         setLayout(new BorderLayout());
         getContentPane().setBackground(UiTheme.BG_APP);
 
-        var loginPanel = new JPanel(new GridBagLayout());
-        loginPanel.setBackground(UiTheme.BG_APP);
-        var loginCard = UiTheme.styleCard(new JPanel(new BorderLayout(8, 18)));
-        loginCard.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiTheme.BORDER, 1, true),
-                BorderFactory.createEmptyBorder(28, 34, 28, 34)));
-        loginCard.setPreferredSize(new Dimension(450, 290));
+        var loginPanel = new JPanel(new GridLayout(1, 2));
+        loginPanel.add(new vn.quanlythuctap.client.ui.BrandPanel(
+                "Quản lý thực tập",
+                "Hệ thống quản lý & đánh giá quá trình thực tập",
+                "Quy trình 6 giai đoạn · 34 bước chuẩn",
+                "Phân quyền chặt chẽ theo từng vai trò",
+                "Kết nối TCP/TLS Socket đồng bộ theo thời gian thực"));
 
-        var headingBox = new JPanel(new GridLayout(0, 1, 0, 4));
-        headingBox.setBackground(UiTheme.BG_CARD);
-        var heading = new JLabel("Đăng nhập hệ thống");
-        heading.setFont(UiTheme.FONT_TITLE);
-        heading.setForeground(UiTheme.TEXT_PRIMARY);
-        var subHeading = new JLabel("Cổng Quản lý & Đánh giá Quá trình Thực tập");
-        subHeading.setFont(UiTheme.FONT_SMALL);
-        subHeading.setForeground(UiTheme.TEXT_SECONDARY);
-        headingBox.add(heading);
-        headingBox.add(subHeading);
-        loginCard.add(headingBox, BorderLayout.NORTH);
-
+        var loginCard = new vn.quanlythuctap.client.ui.RoundedPanel(new GridBagLayout(), UiTheme.SP_3 + 6);
         UiTheme.styleInput(username);
         UiTheme.styleInput(password);
         UiTheme.stylePrimaryButton(login);
+        login.setFont(UiTheme.FONT_BOLD.deriveFont(14f));
+        login.setPreferredSize(new Dimension(300, 42));
 
-        var fields = new JPanel(new GridBagLayout());
-        fields.setBackground(UiTheme.BG_CARD);
-        var fieldConstraints = new GridBagConstraints();
-        fieldConstraints.insets = new Insets(8, 4, 8, 10);
-        fieldConstraints.gridy = 0;
-        fieldConstraints.anchor = GridBagConstraints.LINE_START;
-        fieldConstraints.gridx = 0;
-        fields.add(new JLabel("Tên đăng nhập"), fieldConstraints);
-        fieldConstraints.gridx = 1;
-        fieldConstraints.weightx = 1;
-        fieldConstraints.fill = GridBagConstraints.HORIZONTAL;
-        fields.add(username, fieldConstraints);
-        fieldConstraints.gridy = 1;
-        fieldConstraints.gridx = 0;
-        fieldConstraints.weightx = 0;
-        fieldConstraints.fill = GridBagConstraints.NONE;
-        fields.add(new JLabel("Mật khẩu"), fieldConstraints);
-        fieldConstraints.gridx = 1;
-        fieldConstraints.weightx = 1;
-        fieldConstraints.fill = GridBagConstraints.HORIZONTAL;
-        fields.add(passwordInput(password), fieldConstraints);
-        fieldConstraints.gridy = 2;
-        fieldConstraints.gridx = 1;
-        fieldConstraints.weightx = 0;
-        fieldConstraints.fill = GridBagConstraints.NONE;
-        fieldConstraints.insets = new Insets(12, 4, 0, 10);
-        fields.add(login, fieldConstraints);
-        loginCard.add(fields, BorderLayout.CENTER);
+        var lc = new GridBagConstraints();
+        lc.gridx = 0; lc.weightx = 1; lc.fill = GridBagConstraints.HORIZONTAL;
+        var heading = new JLabel("Đăng nhập hệ thống");
+        heading.setFont(UiTheme.FONT_TITLE);
+        heading.setForeground(UiTheme.TEXT_PRIMARY);
+        lc.gridy = 0; lc.insets = new Insets(0, 0, 4, 0); loginCard.add(heading, lc);
+        lc.gridy = 1; lc.insets = new Insets(0, 0, UiTheme.SP_3, 0);
+        loginCard.add(UiTheme.caption("Sử dụng tài khoản nhà trường, đơn vị hoặc sinh viên"), lc);
+        lc.gridy = 2; lc.insets = new Insets(0, 0, UiTheme.SP_2, 0);
+        loginCard.add(new vn.quanlythuctap.client.ui.LabeledField("Tên đăng nhập", username), lc);
+        lc.gridy = 3;
+        loginCard.add(new vn.quanlythuctap.client.ui.LabeledField("Mật khẩu", passwordInput(password)), lc);
+        lc.gridy = 4; lc.insets = new Insets(UiTheme.SP_1, 0, 0, 0);
+        loginCard.add(login, lc);
 
-        var cardConstraints = new GridBagConstraints();
-        cardConstraints.anchor = GridBagConstraints.CENTER;
-        cardConstraints.fill = GridBagConstraints.NONE;
-        loginPanel.add(loginCard, cardConstraints);
+        var rightWrap = new JPanel(new GridBagLayout());
+        rightWrap.setBackground(UiTheme.BG_APP);
+        var holder = new JPanel(new BorderLayout());
+        holder.setOpaque(false);
+        holder.add(loginCard, BorderLayout.CENTER);
+        holder.setPreferredSize(new Dimension(400, 380));
+        rightWrap.add(holder);
+        loginPanel.add(rightWrap);
 
         UiTheme.styleSecondaryButton(refresh);
         UiTheme.styleSecondaryButton(catalog);

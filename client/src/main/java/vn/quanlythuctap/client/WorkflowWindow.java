@@ -12,6 +12,12 @@ import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.api.socket.UnifiedSocketClient;
+import vn.quanlythuctap.client.ui.BarChart;
+import vn.quanlythuctap.client.ui.Icons;
+import vn.quanlythuctap.client.ui.LabeledField;
+import vn.quanlythuctap.client.ui.PillBadge;
+import vn.quanlythuctap.client.ui.RoundedPanel;
+import vn.quanlythuctap.client.ui.UiDialog;
 
 final class WorkflowWindow extends JFrame {
     record Entry(long id,String name){public String toString(){return name;}}
@@ -39,6 +45,10 @@ final class WorkflowWindow extends JFrame {
     };
     private final JTable creditTable=new JTable(creditModel);
     private final JSplitPane centerSplit;
+    private final PillBadge stageBadge=new PillBadge("Sẵn sàng",vn.quanlythuctap.client.ui.UiTheme.Tone.NEUTRAL);
+    private final RoundedPanel bghDashboard=new RoundedPanel(new BorderLayout(0,UiTheme.SP_2),UiTheme.SP_2);
+    private final JLabel[] bghCounts=new JLabel[6];
+    private final BarChart bghChart=new BarChart();
     private List<JsonNode> creditRows=List.of();
     private List<JsonNode> creditThresholds=List.of();
     private boolean updatingCreditFilters=false;
@@ -54,24 +64,59 @@ final class WorkflowWindow extends JFrame {
         getContentPane().setBackground(UiTheme.BG_APP);
         UiTheme.styleCombo(mode);UiTheme.styleCombo(targets);UiTheme.styleCombo(actions);
         UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);
-        JPanel bar=new JPanel(new FlowLayout(FlowLayout.LEFT,8,8));
+
+        var topHeader=new JPanel(new BorderLayout(12,0));
+        topHeader.setBackground(UiTheme.BG_HEADER);
+        topHeader.setBorder(BorderFactory.createEmptyBorder(12,16,12,16));
+        var titleBox=new JPanel(new FlowLayout(FlowLayout.LEFT,10,0));
+        titleBox.setOpaque(false);
+        titleBox.add(new JLabel(Icons.logo(28)));
+        var winTitle=new JLabel("Quy trình & Bàn giao · "+actor.name());
+        winTitle.setFont(UiTheme.FONT_SUBTITLE);winTitle.setForeground(Color.WHITE);
+        titleBox.add(winTitle);
+        topHeader.add(titleBox,BorderLayout.WEST);
+        var badgeBox=new JPanel(new FlowLayout(FlowLayout.RIGHT,8,0));
+        badgeBox.setOpaque(false);
+        badgeBox.add(new PillBadge(actor.role(),vn.quanlythuctap.client.ui.UiTheme.Tone.INFO));
+        badgeBox.add(stageBadge);
+        topHeader.add(badgeBox,BorderLayout.EAST);
+
+        JPanel bar=new JPanel(new FlowLayout(FlowLayout.LEFT,8,10));
         bar.setBackground(UiTheme.BG_CARD);
         bar.setBorder(BorderFactory.createMatteBorder(0,0,1,0,UiTheme.BORDER));
         for(var c:new JComponent[]{mode,targets,refresh,actions,execute,upload})bar.add(c);
-        add(bar,BorderLayout.NORTH);
+        var northWrap=new JPanel(new BorderLayout());
+        northWrap.add(topHeader,BorderLayout.NORTH);
+        northWrap.add(bar,BorderLayout.SOUTH);
+        add(northWrap,BorderLayout.NORTH);
+
         history.setEditable(false);history.setFont(UiTheme.FONT_BODY);history.setBackground(UiTheme.BG_CARD);
-        history.setBorder(BorderFactory.createEmptyBorder(10,12,10,12));
+        history.setBorder(BorderFactory.createEmptyBorder(12,14,12,14));
         buildCreditPanel();
+        buildBghDashboard();
         var historyScroll=new JScrollPane(history);UiTheme.styleScroll(historyScroll);
-        historyScroll.setBorder(UiTheme.cardBorder("Lịch sử bàn giao & xử lý quy trình"));
-        centerSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,creditPanel,historyScroll);
-        centerSplit.setResizeWeight(0.52);centerSplit.setBorder(BorderFactory.createEmptyBorder(8,10,8,10));
+        var historyCard=new RoundedPanel(new BorderLayout(0,UiTheme.SP_1),UiTheme.SP_2);
+        var historyTitle=new JLabel("Lịch sử bàn giao & xử lý quy trình");
+        historyTitle.setFont(UiTheme.FONT_SUBTITLE);historyTitle.setForeground(UiTheme.TEXT_PRIMARY);
+        historyCard.add(historyTitle,BorderLayout.NORTH);
+        historyCard.add(historyScroll,BorderLayout.CENTER);
+
+        var topContainer=new JPanel(new BorderLayout(0,UiTheme.SP_1));
+        topContainer.setOpaque(false);
+        topContainer.add(creditPanel,BorderLayout.CENTER);
+        topContainer.add(bghDashboard,BorderLayout.SOUTH);
+
+        centerSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,topContainer,historyCard);
+        centerSplit.setResizeWeight(0.52);centerSplit.setOpaque(false);
+        centerSplit.setBorder(BorderFactory.createEmptyBorder(12,16,12,16));
         add(centerSplit,BorderLayout.CENTER);
+
+        message.setBackground(UiTheme.BG_CARD);message.setOpaque(true);
         message.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1,0,0,0,UiTheme.BORDER),
-                BorderFactory.createEmptyBorder(7,12,7,12)));
+                BorderFactory.createEmptyBorder(8,16,8,16)));
         message.setForeground(UiTheme.TEXT_SECONDARY);
-        add(message,BorderLayout.SOUTH);setSize(1200,720);setLocationRelativeTo(null);
+        add(message,BorderLayout.SOUTH);setSize(1240,760);setLocationRelativeTo(null);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());load();
     }
     String collection(){return mode.getSelectedIndex()==0?"/api/quy-trinh/ho-so":mode.getSelectedIndex()==1?"/api/quy-trinh/so-bo":"/api/quy-trinh/dot";}
@@ -89,10 +134,16 @@ final class WorkflowWindow extends JFrame {
             }
             select();
             refreshCreditPanel();
+            refreshBghDashboard();
         });
     }
     void select(){
-        actions.removeAllItems();int i=targets.getSelectedIndex();if(i<0||i>=rows.size())return;var row=rows.get(i);String role=actor.role(),stage=row.path("process").path("values").path("stage").asText();
+        actions.removeAllItems();int i=targets.getSelectedIndex();
+        upload.setVisible(mode.getSelectedIndex()!=2&&id()!=0);
+        if(i<0||i>=rows.size()){stageBadge.setText("Chưa chọn");stageBadge.setTone(vn.quanlythuctap.client.ui.UiTheme.Tone.NEUTRAL);actions.setVisible(false);execute.setVisible(false);execute.setEnabled(false);return;}
+        var row=rows.get(i);String role=actor.role(),stage=row.path("process").path("values").path("stage").asText();
+        String badgeText=stage.isBlank()?row.path("dossier").path("status").asText("Sẵn sàng"):stage;
+        stageBadge.setText(badgeText);stageBadge.setTone(UiTheme.toneOf(badgeText));
         StringBuilder text=new StringBuilder(targets.getSelectedItem()+"\n"+stage+"\n");for(var event:row.path("process").path("transfers")){text.append("\n").append(event.path("at").asText()).append(" · ").append(event.path("senderName").asText()).append(" → ");for(var r:event.path("recipients"))text.append(r.path("name").asText()).append("; ");text.append("\n").append(event.path("note").asText());}history.setText(text.toString());history.setCaretPosition(0);
         if(mode.getSelectedIndex()==1){
             if(role.equals("NHAN_VIEN_DAO_TAO")||role.equals("NHAN_VIEN_CTSV"))add("DE_XUAT","Đề xuất sinh viên");
@@ -121,7 +172,11 @@ final class WorkflowWindow extends JFrame {
             if(Set.of("SINH_VIEN","GIAO_VU","NGUOI_QUAN_LY_THUC_TAP","NGUOI_HUONG_DAN","GIANG_VIEN_HUONG_DAN").contains(role)&&stage.equals("DANG_THUC_TAP"))add("DE_NGHI_DIEU_CHINH","Đề nghị điều chỉnh / sự cố");
             if(role.contains("DAO_TAO")&&stage.equals("CHO_DAO_TAO_GHI_NHAN"))add("RECORD","Ghi nhận chính thức");
             if(role.equals("BAN_GIAM_HIEU"))add("CHI_DAO_BGH","Chỉ đạo xử lý");
-        }execute.setEnabled(actions.getItemCount()>0);
+        }
+        boolean hasActions=actions.getItemCount()>0;
+        actions.setVisible(hasActions);
+        execute.setVisible(hasActions);
+        execute.setEnabled(hasActions);
     }
     void perform(){var action=(Action)actions.getSelectedItem();if(action==null)return;long targetId=id();String collection=collection();
         work(()->{
@@ -137,11 +192,30 @@ final class WorkflowWindow extends JFrame {
             JComboBox<String> result=new JComboBox<>(results);JCheckBox school=new JCheckBox("Quy chế yêu cầu BGH phê duyệt");
             String[] keys=action.code().equals("KIEM_TRA_VONG_1")?new String[]{"DON_DANG_KY","MINH_CHUNG"}:action.code().equals("KIEM_TRA_VONG_2")?new String[]{"DON_VI","VI_TRI","MO_TA","THOI_GIAN","NGUOI_HUONG_DAN","DIEU_KIEN"}:new String[]{"BAO_CAO","NHAT_KY","PHIEU_NHAN_XET","PHIEU_DIEM","XAC_NHAN_DON_VI","DE_CUONG"};
             JList<String> checks=new JList<>(keys);JTextField unit=new JTextField(),manager=new JTextField(),instructor=new JTextField();
-            JPanel form=new JPanel();form.setLayout(new BoxLayout(form,BoxLayout.Y_AXIS));form.add(new JLabel("Căn cứ / ý kiến"));form.add(new JScrollPane(note));form.add(new JLabel("Minh chứng"));form.add(evidence);form.add(new JLabel("Kết luận / đề nghị"));form.add(result);form.add(new JLabel("Thời hạn yyyy-MM-dd"));form.add(deadline);
-            if(action.code().equals("PHE_DUYET_DIEU_CHINH")||action.code().equals("GIOI_THIEU_DON_VI")){form.add(new JLabel("Đơn vị mới (mã danh mục)"));form.add(unit);form.add(new JLabel("Quản lý mới (mã tài khoản)"));form.add(manager);form.add(new JLabel("Hướng dẫn mới (mã tài khoản)"));form.add(instructor);}
-            if(action.code().equals("CAU_HINH_KE_HOACH"))form.add(school);if(action.code().startsWith("KIEM_TRA")||action.code().equals("FINAL_CHECK")){form.add(new JLabel("Chọn đủ các mục đã kiểm tra (Ctrl chọn nhiều)"));form.add(new JScrollPane(checks));}
-            if(JOptionPane.showConfirmDialog(this,new JScrollPane(form),action.label(),JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
-            if(note.getText().isBlank()){JOptionPane.showMessageDialog(this,"Cần ghi căn cứ xử lý.");return;}
+            JPanel form=new JPanel();form.setOpaque(false);form.setLayout(new BoxLayout(form,BoxLayout.Y_AXIS));
+            note.setLineWrap(true);note.setWrapStyleWord(true);
+            UiTheme.styleCombo(evidence);UiTheme.styleCombo(result);UiTheme.styleInput(deadline);
+            form.add(new LabeledField("Căn cứ / ý kiến",new JScrollPane(note)));
+            form.add(Box.createVerticalStrut(8));
+            form.add(new LabeledField("Minh chứng",evidence));
+            form.add(Box.createVerticalStrut(8));
+            form.add(new LabeledField("Kết luận / đề nghị",result));
+            form.add(Box.createVerticalStrut(8));
+            form.add(new LabeledField("Thời hạn (yyyy-MM-dd)",deadline));
+            if(action.code().equals("PHE_DUYET_DIEU_CHINH")||action.code().equals("GIOI_THIEU_DON_VI")){
+                form.add(Box.createVerticalStrut(8));form.add(new LabeledField("Đơn vị mới (mã danh mục)",unit));
+                form.add(Box.createVerticalStrut(8));form.add(new LabeledField("Quản lý mới (mã tài khoản)",manager));
+                form.add(Box.createVerticalStrut(8));form.add(new LabeledField("Hướng dẫn mới (mã tài khoản)",instructor));
+            }
+            if(action.code().equals("CAU_HINH_KE_HOACH"))form.add(school);
+            if(action.code().startsWith("KIEM_TRA")||action.code().equals("FINAL_CHECK")){
+                form.add(Box.createVerticalStrut(8));
+                var chkScroll=new JScrollPane(checks);UiTheme.styleScroll(chkScroll);
+                form.add(new LabeledField("Chọn đủ các mục đã kiểm tra (Ctrl chọn nhiều)",chkScroll));
+            }
+            var formScroll=new JScrollPane(form);formScroll.setBorder(null);formScroll.setPreferredSize(new Dimension(480,380));
+            if(!UiDialog.form(this,action.label(),formScroll,"Xác nhận thực hiện"))return;
+            if(note.getText().isBlank()){UiDialog.warn(this,"Thiếu thông tin","Cần ghi căn cứ xử lý.");return;}
             Map<String,Object> body=new LinkedHashMap<>();body.put("action",action.code());body.put("note",note.getText());body.put("evidence",evidence.getSelectedIndex()>0?"asset:"+assets.get(evidence.getSelectedIndex()-1).path("id").asText():"Hồ sơ kế hoạch");body.put("result",result.getSelectedItem());body.put("deadline",deadline.getText().isBlank()?null:deadline.getText());body.put("checklist",checks.getSelectedValuesList());body.put("data",Map.of("organisationId",unit.getText(),"managerId",manager.getText(),"instructorId",instructor.getText(),"requiresBGH",Boolean.toString(school.isSelected())));
             String path=collection+"/"+targetId,code=action.code();
             String sockAction;
@@ -201,7 +275,7 @@ final class WorkflowWindow extends JFrame {
         work(()->{String boundary="SwingEvidence"+System.nanoTime();byte[] head=("--"+boundary+"\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\n"+category+"\r\n--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+file.getFileName().toString().replace("\"","") +"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8),tail=("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8);var req=HttpRequest.newBuilder(URI.create(base+endpoint)).header("Authorization","Bearer "+actor.token()).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofByteArray(head),HttpRequest.BodyPublishers.ofFile(file),HttpRequest.BodyPublishers.ofByteArray(tail))).build();var response=http.send(req,HttpResponse.BodyHandlers.ofString());if(response.statusCode()!=200)throw new Exception(json.readTree(response.body()).path("message").asText());return response.body();},r->message.setText("Đã lưu tệp minh chứng và phiên bản."));
     }
     JsonNode call(String method,String path,Object body)throws Exception{var builder=HttpRequest.newBuilder(URI.create(base+path)).header("Authorization","Bearer "+actor.token());if(body!=null)builder.header("Content-Type","application/json");var response=http.send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());var data=json.readTree(response.body());if(response.statusCode()>=400)throw new Exception(data.path("message").asText("Không thực hiện được yêu cầu"));return data;}
-    <T>void work(java.util.concurrent.Callable<T> task,java.util.function.Consumer<T> success){message.setText("Đang xử lý…");execute.setEnabled(false);new SwingWorker<T,Void>(){protected T doInBackground()throws Exception{return task.call();}protected void done(){try{success.accept(get());}catch(Exception e){JOptionPane.showMessageDialog(WorkflowWindow.this,(e.getCause()==null?e:e.getCause()).getMessage(),"Không thực hiện được",JOptionPane.ERROR_MESSAGE);message.setText("Thao tác chưa được lưu.");}finally{execute.setEnabled(actions.getItemCount()>0);}}}.execute();}
+    <T>void work(java.util.concurrent.Callable<T> task,java.util.function.Consumer<T> success){message.setText("Đang xử lý…");execute.setEnabled(false);new SwingWorker<T,Void>(){protected T doInBackground()throws Exception{return task.call();}protected void done(){try{success.accept(get());}catch(Exception e){UiDialog.error(WorkflowWindow.this,"Không thực hiện được",(e.getCause()==null?e:e.getCause()).getMessage());message.setText("Thao tác chưa được lưu.");}finally{execute.setEnabled(actions.getItemCount()>0);}}}.execute();}
 
     private boolean isCreditPanelRole(){
         return socket!=null&&mode.getSelectedIndex()==1&&Set.of("NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO").contains(actor.role());
@@ -300,14 +374,14 @@ final class WorkflowWindow extends JFrame {
     }
     private void saveThreshold(){
         String selMajor=(String)majorFilter.getSelectedItem();
-        if(selMajor==null||"Tất cả".equals(selMajor)){JOptionPane.showMessageDialog(this,"Chọn một ngành cụ thể để cấu hình ngưỡng tín chỉ.");return;}
-        int req;try{req=Integer.parseInt(thresholdInput.getText().trim());}catch(NumberFormatException e){JOptionPane.showMessageDialog(this,"Ngưỡng tín chỉ phải là số nguyên dương.");return;}
+        if(selMajor==null||"Tất cả".equals(selMajor)){UiDialog.warn(this,"Thiếu ngành","Chọn một ngành cụ thể để cấu hình ngưỡng tín chỉ.");return;}
+        int req;try{req=Integer.parseInt(thresholdInput.getText().trim());}catch(NumberFormatException e){UiDialog.warn(this,"Giá trị không hợp lệ","Ngưỡng tín chỉ phải là số nguyên dương.");return;}
         work(()->socket.send("WF_CREDIT_THRESHOLD_SAVE",actor.token(),Map.of("major",selMajor,"requiredCredits",req)).payload(),r->{message.setText("Đã lưu ngưỡng tín chỉ cho ngành "+selMajor+".");refreshCreditPanel();});
     }
     private void saveCredits(){
         if(creditTable.isEditing())creditTable.getCellEditor().stopCellEditing();
         int row=creditTable.getSelectedRow();
-        if(row<0){JOptionPane.showMessageDialog(this,"Chọn một dòng sinh viên trong bảng để lưu tín chỉ.");return;}
+        if(row<0){UiDialog.warn(this,"Chưa chọn sinh viên","Chọn một dòng sinh viên trong bảng để lưu tín chỉ.");return;}
         long sid=((Number)creditModel.getValueAt(row,0)).longValue();
         String raw=Objects.toString(creditModel.getValueAt(row,5),"").trim();
         Map<String,Object> payload=new LinkedHashMap<>();payload.put("studentId",sid);payload.put("credits",raw.isEmpty()?null:raw);payload.put("note","Nhập thủ công theo lớp");
@@ -315,11 +389,17 @@ final class WorkflowWindow extends JFrame {
     }
     private void verifyCredits(boolean approved){
         int row=creditTable.getSelectedRow();
-        if(row<0){JOptionPane.showMessageDialog(this,"Chọn một sinh viên để xác minh tín chỉ.");return;}
+        if(row<0){UiDialog.warn(this,"Chưa chọn sinh viên","Chọn một sinh viên để xác minh tín chỉ.");return;}
         long sid=((Number)creditModel.getValueAt(row,0)).longValue();
-        String reason=approved?"Đã đối chiếu hồ sơ gốc":JOptionPane.showInputDialog(this,"Nhập lý do trả lại kết quả tín chỉ:");
-        if(!approved&&(reason==null||reason.isBlank()))return;
-        work(()->socket.send("WF_CREDIT_VERIFY",actor.token(),Map.of("studentId",sid,"approved",approved,"reason",reason==null?"":reason)).payload(),r->{message.setText(approved?"Đã xác minh đạt tín chỉ.":"Đã trả lại kết quả tín chỉ.");refreshCreditPanel();});
+        String reason="Đã đối chiếu hồ sơ gốc";
+        if(!approved){
+            var area=new JTextArea(3,32);area.setLineWrap(true);area.setWrapStyleWord(true);
+            if(!UiDialog.form(this,"Trả lại kết quả tín chỉ",new LabeledField("Lý do trả lại",new JScrollPane(area)),"Xác nhận trả lại"))return;
+            reason=area.getText().trim();
+            if(reason.isBlank()){UiDialog.warn(this,"Thiếu lý do","Cần nhập lý do khi trả lại kết quả tín chỉ.");return;}
+        }
+        String finalReason=reason;
+        work(()->socket.send("WF_CREDIT_VERIFY",actor.token(),Map.of("studentId",sid,"approved",approved,"reason",finalReason)).payload(),r->{message.setText(approved?"Đã xác minh đạt tín chỉ.":"Đã trả lại kết quả tín chỉ.");refreshCreditPanel();});
     }
     private void proposeQualifiedCredits(){
         var ids=new ArrayList<Long>();
@@ -328,12 +408,12 @@ final class WorkflowWindow extends JFrame {
                 ids.add(((Number)creditModel.getValueAt(i,0)).longValue());
             }
         }
-        if(ids.isEmpty()){JOptionPane.showMessageDialog(this,"Chưa có sinh viên nào đạt và được Phó phòng xác minh tín chỉ.");return;}
+        if(ids.isEmpty()){UiDialog.warn(this,"Chưa có sinh viên đạt","Chưa có sinh viên nào đạt và được Phó phòng xác minh tín chỉ.");return;}
         work(()->socket.send("WF_CREDIT_PROPOSE",actor.token(),Map.of("studentIds",ids,"note","Đề xuất xét sơ bộ từ đối soát tín chỉ theo lớp")).payload(),r->{message.setText("Đã gửi đề xuất xét sơ bộ cho "+ids.size()+" sinh viên đạt.");load();});
     }
     private void showCreditHistory(){
         int row=creditTable.getSelectedRow();
-        if(row<0){JOptionPane.showMessageDialog(this,"Chọn sinh viên để xem lịch sử tín chỉ.");return;}
+        if(row<0){UiDialog.warn(this,"Chưa chọn sinh viên","Chọn sinh viên để xem lịch sử tín chỉ.");return;}
         long sid=((Number)creditModel.getValueAt(row,0)).longValue();
         work(()->socket.send("WF_CREDIT_HISTORY",actor.token(),Map.of("studentId",sid)).payload(),arr->{
             var sb=new StringBuilder();
@@ -343,7 +423,44 @@ final class WorkflowWindow extends JFrame {
                     .append(h.path("newCredits").isNull()?"-":h.path("newCredits").asText()).append(") · ")
                     .append(h.path("result").asText()).append(" / ").append(h.path("verificationStatus").asText())
                     .append(h.path("note").asText().isBlank()?"":" · "+h.path("note").asText()).append("\n"));
-            JOptionPane.showMessageDialog(this,sb.length()==0?"Chưa có lịch sử thay đổi.":sb.toString(),"Lịch sử tín chỉ",JOptionPane.INFORMATION_MESSAGE);
+            UiDialog.info(this,"Lịch sử tín chỉ",sb.length()==0?"Chưa có lịch sử thay đổi.":sb.toString());
         });
+    }
+    private void buildBghDashboard(){
+        String[] kpiTitles={"Đăng ký","Đủ điều kiện","Đã duyệt","Đang thực tập","Hoàn thành","Tồn đọng"};
+        var kpiRow=new JPanel(new GridLayout(1,6,UiTheme.SP_1,0));kpiRow.setOpaque(false);
+        for(int i=0;i<6;i++){
+            var card=new RoundedPanel(new BorderLayout(0,4),UiTheme.SP_1+2);
+            var lbl=new JLabel(kpiTitles[i].toUpperCase());lbl.setFont(vn.quanlythuctap.client.ui.UiTheme.FONT_CAPTION);lbl.setForeground(UiTheme.TEXT_MUTED);
+            var val=new JLabel("0");val.setFont(UiTheme.FONT_TITLE);val.setForeground(i==5?UiTheme.WARNING:UiTheme.PRIMARY);
+            bghCounts[i]=val;card.add(lbl,BorderLayout.NORTH);card.add(val,BorderLayout.CENTER);kpiRow.add(card);
+        }
+        var title=new JLabel("Tổng quan điều hành thực tập (theo WF_CASES)");title.setFont(UiTheme.FONT_SUBTITLE);title.setForeground(UiTheme.TEXT_PRIMARY);
+        bghDashboard.add(title,BorderLayout.NORTH);
+        bghDashboard.add(kpiRow,BorderLayout.CENTER);
+        bghDashboard.add(bghChart,BorderLayout.SOUTH);
+        bghDashboard.setVisible(false);
+    }
+    private void refreshBghDashboard(){
+        boolean show="BAN_GIAM_HIEU".equals(actor.role())&&mode.getSelectedIndex()==0;
+        bghDashboard.setVisible(show);
+        if(!show){if(!isCreditPanelRole())centerSplit.setDividerLocation(0);return;}
+        int total=rows.size(),eligible=0,approved=0,active=0,done=0,pending=0;
+        var byStage=new LinkedHashMap<String,Integer>();
+        for(var r:rows){
+            String st=r.path("dossier").path("status").asText("");
+            String stage=r.path("process").path("values").path("stage").asText("");
+            String key=stage.isBlank()?st:stage;
+            byStage.merge(key,1,Integer::sum);
+            if(!"KHONG_DU_DIEU_KIEN".equals(stage))eligible++;
+            if(Set.of("CHO_TIEP_NHAN","DA_TIEP_NHAN","DANG_THUC_TAP","HOAN_THANH").contains(st))approved++;
+            if("DANG_THUC_TAP".equals(st))active++;
+            if("HOAN_THANH".equals(st)||"DA_GHI_NHAN".equals(stage))done++;
+            if(stage.startsWith("CHO_"))pending++;
+        }
+        int[] vals={total,eligible,approved,active,done,pending};
+        for(int i=0;i<6;i++)bghCounts[i].setText(String.valueOf(vals[i]));
+        bghChart.setData(byStage);
+        centerSplit.setDividerLocation(340);
     }
 }

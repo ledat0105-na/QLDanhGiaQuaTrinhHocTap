@@ -7,6 +7,12 @@ dependencies {
 }
 application { mainClass = 'vn.quanlythuctap.client.ClientMain' }
 
+tasks.register('studentRun', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.StudentClientMain'
+}
+
 tasks.register('vanbanRun', JavaExec) {
     dependsOn classes
     classpath = sourceSets.main.runtimeClasspath

@@ -103,21 +103,37 @@ final class AcademicCatalogWindow extends JDialog {
             table = new JTable(model);
             table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             table.setAutoCreateRowSorter(true);
+            UiTheme.styleTable(table, columns.length - 1);
             table.getColumnModel().getColumn(0).setMinWidth(0);
             table.getColumnModel().getColumn(0).setMaxWidth(0);
             table.getSelectionModel().addListSelectionListener(event -> updateActionLabels());
 
-            var top = new JPanel(new BorderLayout());
-            var actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+            setBackground(UiTheme.BG_APP);
+            setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+            UiTheme.styleSecondaryButton(refresh);
+            UiTheme.styleSecondaryButton(edit);
+            UiTheme.styleDangerButton(status);
+            UiTheme.stylePrimaryButton(save);
+            UiTheme.styleSecondaryButton(cancelEdit);
+            for (var tf : new JTextField[]{code, name, year, startDate, endDate, credits}) UiTheme.styleInput(tf);
+            UiTheme.styleCombo(faculty);
+
+            var top = new JPanel(new BorderLayout(0, 6));
+            top.setOpaque(false);
+            var actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            actions.setOpaque(false);
             actions.add(refresh);
             if (canEdit) {
                 actions.add(edit);
                 actions.add(status);
             }
             top.add(actions, BorderLayout.WEST);
+            message.setForeground(UiTheme.TEXT_SECONDARY);
             top.add(message, BorderLayout.SOUTH);
             add(top, BorderLayout.NORTH);
-            add(new JScrollPane(table), BorderLayout.CENTER);
+            var scroll = new JScrollPane(table);
+            UiTheme.styleScroll(scroll);
+            add(scroll, BorderLayout.CENTER);
             if (canEdit) add(createForm(), BorderLayout.SOUTH);
             refresh.addActionListener(event -> reload());
             edit.addActionListener(event -> beginEdit());
