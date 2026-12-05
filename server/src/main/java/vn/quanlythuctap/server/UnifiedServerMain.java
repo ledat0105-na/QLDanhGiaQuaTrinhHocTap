@@ -4,13 +4,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import vn.quanlythuctap.api.socket.ProtocolEnvelope;
 import vn.quanlythuctap.api.socket.TlsContextFactory;
 import vn.quanlythuctap.server.controller.InternshipController;
+import vn.quanlythuctap.server.model.AcademicCatalogStore;
+import vn.quanlythuctap.server.model.ClassRosterStore;
+import vn.quanlythuctap.server.model.CourseClassStore;
 import vn.quanlythuctap.server.model.DemoAcademicCatalogStore;
+import vn.quanlythuctap.server.model.DemoClassRosterStore;
+import vn.quanlythuctap.server.model.DemoCourseClassStore;
 import vn.quanlythuctap.server.model.DemoStore;
 import vn.quanlythuctap.server.model.DemoWorkflowScenario;
 import vn.quanlythuctap.server.model.DocumentService;
 import vn.quanlythuctap.server.model.GradeRepository;
 import vn.quanlythuctap.server.model.GradeService;
 import vn.quanlythuctap.server.model.MysqlAcademicCatalogStore;
+import vn.quanlythuctap.server.model.MysqlClassRosterStore;
+import vn.quanlythuctap.server.model.MysqlCourseClassStore;
 import vn.quanlythuctap.server.model.MysqlStore;
 import vn.quanlythuctap.server.model.WorkflowStore;
 import vn.quanlythuctap.server.monitoring.DbMonitor;
@@ -97,18 +104,29 @@ public final class UnifiedServerMain {
         String dbUser = null;
         String dbPass = null;
         WorkflowStore store;
+        AcademicCatalogStore catalogStore;
+        CourseClassStore courseClassStore;
+        ClassRosterStore classRosterStore;
         switch (mode) {
             case "demo" -> {
-                DemoStore demo = new DemoStore(new DemoAcademicCatalogStore());
+                DemoAcademicCatalogStore demoCatalog = new DemoAcademicCatalogStore();
+                DemoStore demo = new DemoStore(demoCatalog);
                 for (long student : new long[]{1, 3}) {
                     DemoWorkflowScenario.practicing(demo, student, 11);
                 }
+                DemoCourseClassStore demoClasses = new DemoCourseClassStore(demoCatalog, demo);
+                catalogStore = demoCatalog;
+                courseClassStore = demoClasses;
+                classRosterStore = new DemoClassRosterStore(demoClasses, demo);
                 store = demo;
             }
             case "mysql" -> {
                 dbUrl = env("DB_URL", "jdbc:mysql://127.0.0.1:3306/quan_ly_thuc_tap");
                 dbUser = env("DB_USER", "thuctap_app");
                 dbPass = env("DB_PASSWORD", "");
+                catalogStore = new MysqlAcademicCatalogStore(dbUrl, dbUser, dbPass);
+                courseClassStore = new MysqlCourseClassStore(dbUrl, dbUser, dbPass);
+                classRosterStore = new MysqlClassRosterStore(dbUrl, dbUser, dbPass);
                 store = new MysqlStore(dbUrl, dbUser, dbPass);
             }
             default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
@@ -121,7 +139,7 @@ public final class UnifiedServerMain {
         ClientSessionManager sessionManager = new ClientSessionManager();
         RequestDispatcher dispatcher = new RequestDispatcher(
                 coreController, documentService, gradeService, sessionManager, monitoring, new LoginRateLimiter()
-        );
+        ).withAcademicStores(catalogStore, courseClassStore, classRosterStore);
 
         UnifiedSocketServer server = new UnifiedSocketServer(
                 host, port, 200, 60_000, ProtocolEnvelope.DEFAULT_MAX_FRAME_BYTES,

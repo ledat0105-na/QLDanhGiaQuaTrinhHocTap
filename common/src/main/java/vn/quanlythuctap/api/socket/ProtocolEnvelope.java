@@ -3,6 +3,7 @@ package vn.quanlythuctap.api.socket;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -20,6 +21,8 @@ public final class ProtocolEnvelope {
     public static final int DEFAULT_MAX_FRAME_BYTES = 4 * 1024 * 1024; // 4 MB
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
+            .registerModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
 
     private ProtocolEnvelope() {}

@@ -136,3 +136,8 @@ tasks.register('phase91AcceptanceSmoke', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.Phase91AcceptanceSmoke'
 }
+tasks.register('academicSocketMigrationSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.AcademicSocketMigrationSmoke'
+}

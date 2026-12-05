@@ -16,6 +16,9 @@ import vn.quanlythuctap.api.socket.ProtocolEnvelope.ErrorCode;
 import vn.quanlythuctap.api.socket.ProtocolEnvelope.Request;
 import vn.quanlythuctap.api.socket.ProtocolEnvelope.Response;
 import vn.quanlythuctap.server.controller.InternshipController;
+import vn.quanlythuctap.server.model.AcademicCatalogStore;
+import vn.quanlythuctap.server.model.ClassRosterStore;
+import vn.quanlythuctap.server.model.CourseClassStore;
 import vn.quanlythuctap.server.model.DocumentService;
 import vn.quanlythuctap.server.model.GradeService;
 import vn.quanlythuctap.server.monitoring.DbMonitor;
@@ -41,7 +44,10 @@ public final class RequestDispatcher {
             "SUBMIT_DOSSIER", "DECIDE_DOSSIER", "CREATE_PLAN_ROUND", "CHANGE_PLAN_ROUND_STATUS",
             "SAVE_ELIGIBILITY",
             "DOC_CREATE", "DOC_SUBMIT", "DOC_SIGN", "DOC_CHECK_ADMIN", "DOC_RETURN", "DOC_STAMP", "DOC_ISSUE", "DOC_RECEIVE",
-            "GRADE_CONFIGURE", "GRADE_SAVE", "GRADE_SUBMIT"
+            "GRADE_CONFIGURE", "GRADE_SAVE", "GRADE_SUBMIT",
+            "CATALOG_CREATE", "CATALOG_UPDATE", "CATALOG_CHANGE_STATUS",
+            "COURSE_CLASS_CREATE", "COURSE_CLASS_UPDATE", "COURSE_CLASS_ASSIGN_TEACHER", "COURSE_CLASS_CHANGE_STATUS",
+            "CLASS_ROSTER_ADD", "CLASS_ROSTER_CHANGE_STATUS"
     );
 
     private record CachedResponse(Response response, long createdAtMs) {}
@@ -53,6 +59,7 @@ public final class RequestDispatcher {
     private final ClientSessionManager sessionManager;
     private final SocketEventListener events;
     private final LoginRateLimiter rateLimiter;
+    private volatile AcademicSocketHandlers academicHandlers;
 
     private final Map<String, CachedResponse> idempotencyCache = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -87,6 +94,15 @@ public final class RequestDispatcher {
         this.sessionManager = sessionManager;
         this.events = events == null ? SocketEventListener.NOOP : events;
         this.rateLimiter = rateLimiter == null ? new LoginRateLimiter() : rateLimiter;
+    }
+
+    public RequestDispatcher withAcademicStores(
+            AcademicCatalogStore catalogStore,
+            CourseClassStore courseClassStore,
+            ClassRosterStore classRosterStore
+    ) {
+        this.academicHandlers = new AcademicSocketHandlers(json, catalogStore, courseClassStore, classRosterStore);
+        return this;
     }
 
     public Response dispatch(String clientId, String remoteIp, Request request) {
@@ -299,6 +315,17 @@ public final class RequestDispatcher {
                         new TypeReference<List<DraftRow>>() {}
                 );
                 yield requireGrades().save(actor, reqLong(payload, "roundId"), reqLong(payload, "revision"), rows);
+            }
+
+            // Academic Catalog, Course Class & Class Roster actions
+            case "CATALOG_LIST", "CATALOG_CREATE", "CATALOG_UPDATE", "CATALOG_CHANGE_STATUS",
+                 "COURSE_CLASS_LIST", "TEACHER_LIST", "COURSE_CLASS_CREATE", "COURSE_CLASS_UPDATE",
+                 "COURSE_CLASS_ASSIGN_TEACHER", "COURSE_CLASS_CHANGE_STATUS",
+                 "CLASS_ROSTER_LIST", "CLASS_ROSTER_ADD", "CLASS_ROSTER_CHANGE_STATUS" -> {
+                if (academicHandlers == null) {
+                    throw new BusinessException("Dịch vụ Học vụ chưa được kích hoạt.");
+                }
+                yield academicHandlers.handle(actor, action, payload);
             }
 
             default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);

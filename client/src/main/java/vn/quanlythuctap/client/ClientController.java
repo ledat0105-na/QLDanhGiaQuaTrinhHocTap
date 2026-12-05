@@ -98,8 +98,8 @@ final class ClientController {
     }
 
     private void openAcademicCatalog() {
-        if (session == null) return;
-        new AcademicCatalogWindow(view, new AcademicCatalogApi(apiUrl), session).setVisible(true);
+        if (session == null || socketClient == null) return;
+        new AcademicCatalogWindow(view, new AcademicCatalogApi(socketClient), session).setVisible(true);
     }
 
     private void openWorkflow() {
@@ -423,7 +423,8 @@ final class ClientController {
     }
 
     private void openCourseClasses() {
-        var window = new CourseClassWindow(view, new AcademicCatalogApi(apiUrl), session);
+        if (session == null || socketClient == null) return;
+        var window = new CourseClassWindow(view, new AcademicCatalogApi(socketClient), session);
         window.setVisible(true);
     }
 

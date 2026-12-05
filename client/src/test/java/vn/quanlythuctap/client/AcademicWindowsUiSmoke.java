@@ -1,0 +1,139 @@
+package vn.quanlythuctap.client;
+
+import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope;
+import vn.quanlythuctap.api.socket.UnifiedSocketClient;
+import vn.quanlythuctap.server.controller.InternshipController;
+import vn.quanlythuctap.server.model.DemoAcademicCatalogStore;
+import vn.quanlythuctap.server.model.DemoClassRosterStore;
+import vn.quanlythuctap.server.model.DemoCourseClassStore;
+import vn.quanlythuctap.server.model.DemoStore;
+import vn.quanlythuctap.server.monitoring.MonitoringEngine;
+import vn.quanlythuctap.server.socket.ClientSessionManager;
+import vn.quanlythuctap.server.socket.RequestDispatcher;
+import vn.quanlythuctap.server.socket.UnifiedSocketServer;
+
+import javax.net.ServerSocketFactory;
+import javax.swing.JFrame;
+import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Window;
+import java.nio.file.Files;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Swing UI integration test for AcademicCatalogWindow, CourseClassWindow, and ClassRosterWindow
+ * backed exclusively by UnifiedSocketServer (no HTTP/Tomcat server running).
+ */
+public final class AcademicWindowsUiSmoke {
+    @FunctionalInterface private interface Condition { boolean check() throws Exception; }
+
+    public static void main(String[] args) throws Exception {
+        DemoAcademicCatalogStore catalog = new DemoAcademicCatalogStore();
+        DemoStore store = new DemoStore(catalog);
+        DemoCourseClassStore classes = new DemoCourseClassStore(catalog, store);
+        DemoClassRosterStore roster = new DemoClassRosterStore(classes, store);
+        MonitoringEngine monitoring = new MonitoringEngine(Files.createTempDirectory("ui-acad-").resolve("mon.log"));
+        ClientSessionManager sm = new ClientSessionManager();
+        RequestDispatcher dispatcher = new RequestDispatcher(new InternshipController(store), null, null, sm, monitoring)
+                .withAcademicStores(catalog, classes, roster);
+
+        try (UnifiedSocketServer server = new UnifiedSocketServer("127.0.0.1", 0, 20, 10_000,
+                ProtocolEnvelope.DEFAULT_MAX_FRAME_BYTES, ServerSocketFactory.getDefault(), sm, dispatcher, monitoring);
+             UnifiedSocketClient socket = new UnifiedSocketClient("127.0.0.1", server.port())) {
+
+            Session pdt = ProtocolEnvelope.mapper().treeToValue(
+                    socket.send("LOGIN", "", Map.of("username", "demo_pdt", "password", "Demo@12345")).payload(),
+                    Session.class);
+            AcademicCatalogApi api = new AcademicCatalogApi(socket);
+
+            JFrame owner = edt(() -> new JFrame("Owner"));
+            try {
+                // 1. AcademicCatalogWindow (modal JDialog: show via invokeLater so EDT isn't blocked on caller)
+                AtomicReference<AcademicCatalogWindow> catRef = new AtomicReference<>();
+                SwingUtilities.invokeLater(() -> {
+                    var w = new AcademicCatalogWindow(owner, api, pdt);
+                    catRef.set(w);
+                    w.setVisible(true);
+                });
+                waitFor(() -> catRef.get() != null && countTableRows(catRef.get()) > 0,
+                        "AcademicCatalogWindow did not load rows via Socket");
+                edt(() -> { catRef.get().dispose(); return null; });
+
+                // 2. CourseClassWindow
+                AtomicReference<CourseClassWindow> ccRef = new AtomicReference<>();
+                SwingUtilities.invokeLater(() -> {
+                    var w = new CourseClassWindow(owner, api, pdt);
+                    ccRef.set(w);
+                    w.setVisible(true);
+                });
+                waitFor(() -> ccRef.get() != null && countTableRows(ccRef.get()) > 0,
+                        "CourseClassWindow did not load rows via Socket");
+
+                // 3. ClassRosterWindow (from first class item)
+                var classList = api.listCourseClasses(pdt.token(), Map.of());
+                if (classList.isEmpty()) throw new AssertionError("Expected at least 1 demo course class");
+                AtomicReference<ClassRosterWindow> rosterRef = new AtomicReference<>();
+                SwingUtilities.invokeLater(() -> {
+                    var w = new ClassRosterWindow(ccRef.get(), api, pdt.token(), classList.get(0), true);
+                    rosterRef.set(w);
+                    w.setVisible(true);
+                });
+                waitFor(() -> rosterRef.get() != null && countTableRows(rosterRef.get()) > 0,
+                        "ClassRosterWindow did not load enrolled students via Socket");
+                edt(() -> {
+                    rosterRef.get().dispose();
+                    ccRef.get().dispose();
+                    return null;
+                });
+            } finally {
+                edt(() -> {
+                    for (Window w : Window.getWindows()) w.dispose();
+                    owner.dispose();
+                    return null;
+                });
+            }
+            System.out.println("PASS ACADEMIC WINDOWS UI SMOKE: AcademicCatalogWindow, CourseClassWindow, and ClassRosterWindow loaded via UnifiedSocketClient with zero HTTP server.");
+        } finally {
+            monitoring.close();
+        }
+    }
+
+    private static int countTableRows(Container root) {
+        JTable table = findTable(root);
+        return table == null ? -1 : table.getRowCount();
+    }
+
+    private static JTable findTable(Container root) {
+        for (Component c : root.getComponents()) {
+            if (c instanceof JTable t) return t;
+            if (c instanceof Container child) {
+                JTable found = findTable(child);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static <T> T edt(java.util.concurrent.Callable<T> task) throws Exception {
+        final Object[] box = new Object[1];
+        SwingUtilities.invokeAndWait(() -> {
+            try { box[0] = task.call(); } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        @SuppressWarnings("unchecked")
+        T res = (T) box[0];
+        return res;
+    }
+
+    private static void waitFor(Condition cond, String failureMsg) throws Exception {
+        long deadline = System.currentTimeMillis() + 8000L;
+        while (System.currentTimeMillis() < deadline) {
+            if (edt(cond::check)) return;
+            Thread.sleep(60);
+        }
+        throw new AssertionError(failureMsg);
+    }
+}
