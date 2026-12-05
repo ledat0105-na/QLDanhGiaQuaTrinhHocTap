@@ -178,13 +178,14 @@ public final class ServerControlCenterFrame extends JFrame {
         sidebar.add(Box.createVerticalGlue());
 
         JPanel infoCard = DarkTheme.card();
-        infoCard.setLayout(new GridLayout(0, 1, 4, 4));
+        infoCard.setLayout(new GridLayout(0, 1, 4, 6));
         infoCard.setAlignmentX(LEFT_ALIGNMENT);
-        infoCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 110));
-        infoCard.add(DarkTheme.label("Endpoint: " + endpointSummary, DarkTheme.FONT_BODY, DarkTheme.TEXT_PRIMARY));
+        infoCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 120));
+        infoCard.add(DarkTheme.label("Endpoint: " + endpointSummary, DarkTheme.FONT_MONO, DarkTheme.TEXT_PRIMARY));
         infoCard.add(DarkTheme.label("TLS: " + (tlsEnabled ? "ENABLED (Strict)" : "OFF (Dev)"),
-                DarkTheme.FONT_BODY, tlsEnabled ? DarkTheme.SUCCESS : DarkTheme.WARNING));
-        infoCard.add(DarkTheme.label("Store Mode: " + mode.toUpperCase(Locale.ROOT), DarkTheme.FONT_BODY, DarkTheme.TEXT_MUTED));
+                DarkTheme.FONT_MONO, tlsEnabled ? DarkTheme.SUCCESS : DarkTheme.WARNING));
+        infoCard.add(DarkTheme.label("Mode: " + mode.toUpperCase(Locale.ROOT), DarkTheme.FONT_MONO, DarkTheme.TEXT_MUTED));
+        sidebar.setPreferredSize(new Dimension(256, 0));
         sidebar.add(infoCard);
 
         return sidebar;
@@ -259,6 +260,7 @@ public final class ServerControlCenterFrame extends JFrame {
         toolbar.add(kickBtn);
 
         DarkTheme.styleTable(cTable);
+        setColumnWidths(cTable, 120, 140, 90, 130, 145, 175, 95, 110, 175, 145, 80);
         JPanel body = new JPanel(new BorderLayout(8, 8));
         body.setOpaque(false);
         body.add(toolbar, BorderLayout.NORTH);
@@ -298,6 +300,7 @@ public final class ServerControlCenterFrame extends JFrame {
         toolbar.add(dTypeFilter);
 
         DarkTheme.styleTable(dTable);
+        setColumnWidths(dTable, 95, 145, 120, 95, 100, 115, 110, 95, 240);
         JPanel body = new JPanel(new BorderLayout(8, 8));
         body.setOpaque(false);
         body.add(toolbar, BorderLayout.NORTH);
@@ -349,6 +352,7 @@ public final class ServerControlCenterFrame extends JFrame {
         toolbar.add(exportBtn);
 
         DarkTheme.styleTable(eTable);
+        setColumnWidths(eTable, 95, 95, 95, 110, 130, 140, 120, 130, 130, 120, 260);
         JPanel body = new JPanel(new BorderLayout(8, 8));
         body.setOpaque(false);
         body.add(toolbar, BorderLayout.NORTH);
@@ -618,6 +622,15 @@ public final class ServerControlCenterFrame extends JFrame {
         valueLabel.setForeground(accent);
         card.add(valueLabel, BorderLayout.CENTER);
         return card;
+    }
+
+    private static void setColumnWidths(JTable table, int... widths) {
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        for (int i = 0; i < widths.length && i < table.getColumnModel().getColumnCount(); i++) {
+            var col = table.getColumnModel().getColumn(i);
+            col.setPreferredWidth(widths[i]);
+            col.setMinWidth(Math.min(widths[i], 70));
+        }
     }
 
     private static DefaultTableModel readOnlyModel(String... columns) {

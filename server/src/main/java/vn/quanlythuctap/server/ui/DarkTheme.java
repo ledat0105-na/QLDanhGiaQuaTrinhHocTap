@@ -68,8 +68,12 @@ public final class DarkTheme {
         b.setFont(new Font("Segoe UI", Font.BOLD, 12));
         b.setForeground(TEXT_PRIMARY);
         b.setBackground(bg);
+        b.setOpaque(true);
         b.setFocusPainted(false);
-        b.setBorder(BorderFactory.createEmptyBorder(7, 14, 7, 14));
+        b.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(bg.equals(DANGER) ? DANGER : BORDER, 1, true),
+                BorderFactory.createEmptyBorder(8, 15, 8, 15)
+        ));
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return b;
     }
@@ -80,8 +84,8 @@ public final class DarkTheme {
         field.setCaretColor(TEXT_PRIMARY);
         field.setFont(FONT_BODY);
         field.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(BORDER),
-                BorderFactory.createEmptyBorder(5, 8, 5, 8)
+                BorderFactory.createLineBorder(BORDER, 1, true),
+                BorderFactory.createEmptyBorder(7, 10, 7, 10)
         ));
     }
 
@@ -89,15 +93,17 @@ public final class DarkTheme {
         combo.setBackground(BG_APP);
         combo.setForeground(TEXT_PRIMARY);
         combo.setFont(FONT_BODY);
+        combo.setPreferredSize(new java.awt.Dimension(Math.max(120, combo.getPreferredSize().width), 34));
     }
 
     public static void styleTable(JTable table) {
         table.setBackground(BG_CARD);
         table.setForeground(TEXT_PRIMARY);
         table.setFont(FONT_BODY);
-        table.setRowHeight(28);
+        table.setRowHeight(36);
         table.setGridColor(BORDER);
         table.setShowVerticalLines(false);
+        table.setIntercellSpacing(new java.awt.Dimension(0, 1));
         table.setSelectionBackground(new Color(14, 116, 144));
         table.setSelectionForeground(TEXT_PRIMARY);
         table.setFillsViewportHeight(true);
@@ -105,7 +111,8 @@ public final class DarkTheme {
         JTableHeader header = table.getTableHeader();
         header.setBackground(BG_APP);
         header.setForeground(TEXT_MUTED);
-        header.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        header.setFont(new Font("Segoe UI", Font.BOLD, 11));
+        header.setPreferredSize(new java.awt.Dimension(header.getPreferredSize().width, 36));
         header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER));
 
         table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
