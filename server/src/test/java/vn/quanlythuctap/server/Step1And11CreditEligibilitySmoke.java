@@ -80,8 +80,17 @@ public final class Step1And11CreditEligibilitySmoke {
                     Map.of("roundId", 1L, "organisationId", 1L, "position", "Dev", "description", "Test")),
                     "CAN_KIEM_TRA student must be rejected at Step 11");
 
-            // 3. Configure major threshold (110, not hardcoded 105)
-            pdtClient.send("WF_CREDIT_THRESHOLD_SAVE", pdt.token(),
+            // 3. Configure major threshold (110, not hardcoded 105): ONLY PHO_PHONG_DAO_TAO allowed
+            assertRejected(() -> pdtClient.send("WF_CREDIT_THRESHOLD_SAVE", pdt.token(),
+                    Map.of("major", "Công nghệ thông tin", "requiredCredits", 110)),
+                    "NHAN_VIEN_DAO_TAO must be rejected from configuring threshold");
+            assertRejected(() -> adminClient.send("WF_CREDIT_THRESHOLD_SAVE", admin.token(),
+                    Map.of("major", "Công nghệ thông tin", "requiredCredits", 110)),
+                    "QUAN_TRI must be rejected from configuring threshold");
+            assertRejected(() -> gvClient.send("WF_CREDIT_THRESHOLD_SAVE", gv.token(),
+                    Map.of("major", "Công nghệ thông tin", "requiredCredits", 110)),
+                    "GIAO_VU must be rejected from configuring threshold");
+            deputyClient.send("WF_CREDIT_THRESHOLD_SAVE", deputy.token(),
                     Map.of("major", "Công nghệ thông tin", "requiredCredits", 110));
 
             // 4. Negative credits rejected

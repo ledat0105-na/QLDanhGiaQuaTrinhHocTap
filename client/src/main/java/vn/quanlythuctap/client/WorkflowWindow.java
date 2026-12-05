@@ -220,6 +220,7 @@ final class WorkflowWindow extends JFrame {
         boolean isStaff="NHAN_VIEN_DAO_TAO".equals(actor.role());
         boolean isDeputy="PHO_PHONG_DAO_TAO".equals(actor.role());
         saveCreditsBtn.setVisible(isStaff);proposeCreditsBtn.setVisible(isStaff);
+        saveThresholdBtn.setVisible(isDeputy);thresholdInput.setEditable(isDeputy);
         verifyPassBtn.setVisible(isDeputy);verifyRejectBtn.setVisible(isDeputy);
         work(()->socket.send("WF_CREDIT_CLASS_VIEW",actor.token(),Map.of()).payload(),data->{
             var thr=new ArrayList<JsonNode>();data.path("thresholds").forEach(thr::add);creditThresholds=thr;

@@ -203,7 +203,7 @@ final class WorkflowSocketHandlers {
     }
 
     private Object saveCreditThreshold(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
+        requireRole(actor, "PHO_PHONG_DAO_TAO");
         String major = reqText(payload, "major", "Ngành đào tạo");
         if (payload == null || !payload.has("requiredCredits") || payload.get("requiredCredits").isNull()
                 || !payload.get("requiredCredits").canConvertToInt()) {

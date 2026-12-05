@@ -1237,8 +1237,8 @@ public final class MysqlStore implements WorkflowStore {
     public CreditThreshold saveCreditThreshold(long actorAccountId, String major, int requiredCredits)
             throws SQLException, BusinessException {
         var actor = activeActor(actorAccountId);
-        if (!java.util.Set.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO").contains(actor.role())) {
-            throw new BusinessException("Bạn không có quyền cấu hình ngưỡng tín chỉ.");
+        if (!"PHO_PHONG_DAO_TAO".equals(actor.role())) {
+            throw new BusinessException("Chỉ Phó phòng Đào tạo mới có quyền cấu hình ngưỡng tín chỉ.");
         }
         if (major == null || major.isBlank()) throw new BusinessException("Chọn ngành cần cấu hình ngưỡng tín chỉ.");
         if (requiredCredits <= 0 || requiredCredits > 500) {

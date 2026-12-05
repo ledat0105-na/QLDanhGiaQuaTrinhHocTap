@@ -759,7 +759,7 @@ public final class DemoStore implements WorkflowStore {
     @Override
     public synchronized CreditThreshold saveCreditThreshold(long actorAccountId, String major, int requiredCredits)
             throws BusinessException {
-        requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
+        requireRole(actorAccountId, "PHO_PHONG_DAO_TAO");
         if (major == null || major.isBlank()) throw new BusinessException("Chọn ngành cần cấu hình ngưỡng tín chỉ.");
         if (requiredCredits <= 0 || requiredCredits > 500) {
             throw new BusinessException("Ngưỡng tín chỉ yêu cầu phải từ 1 đến 500.");
