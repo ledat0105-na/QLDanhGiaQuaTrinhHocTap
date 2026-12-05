@@ -99,7 +99,7 @@ final class WorkflowSocketHandlers {
         String domain = switch (actor.role()) {
             case "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV" -> "CTSV";
             case "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO" -> "DAO_TAO";
-            default -> throw new BusinessException("Vai trò hiện tại không được xác minh hồ sơ.");
+            default -> throw new BusinessException("Vai trò hiện tại không có quyền xác minh hồ sơ.");
         };
         long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
         VerificationRequest req = json.treeToValue(payload, VerificationRequest.class);

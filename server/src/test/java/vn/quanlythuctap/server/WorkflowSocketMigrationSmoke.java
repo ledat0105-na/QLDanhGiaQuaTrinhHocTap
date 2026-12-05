@@ -164,6 +164,47 @@ public final class WorkflowSocketMigrationSmoke {
                     Map.of("dossierId", 1L, "comment", "")), "Blank comment validation");
             assertRejected(() -> pdtClient.send("WF_DOSSIER_VERIFY", pdt.token(),
                     Map.of("dossierId", 1L, "passed", false, "evidence", "check", "reason", "")), "Blank reason on failed verify");
+            assertRejected(() -> svClient.send("WF_DOSSIER_VERIFY", sv.token(),
+                    Map.of("dossierId", 1L, "passed", true, "evidence", "check")), "Student WF_DOSSIER_VERIFY");
+            assertRejected(() -> svClient.send("TRACKING_UNIT_CONFIRM", sv.token(),
+                    Map.of("dossierId", 1L, "note", "x")), "Student TRACKING_UNIT_CONFIRM");
+            assertRejected(() -> gvClient.send("TRACKING_FACULTY_REVIEW", gv.token(),
+                    Map.of("dossierId", 1L, "comment", "x")), "GV TRACKING_FACULTY_REVIEW");
+            assertRejected(() -> gvClient.send("WF_DOSSIER_PROCESS", gv.token(),
+                    Map.of("dossierId", -1L, "command", Map.of("action", "KIEM_TRA_VONG_1", "note", "n"))), "Negative dossierId");
+            assertRejected(() -> tkClient.send("TRACKING_FACULTY_APPROVE", tk.token(),
+                    Map.of("dossierId", 1L)), "Missing approve boolean");
+            assertRejected(() -> pdtClient.send("EVIDENCE_LIST", pdt.token(),
+                    Map.of("resource", "", "id", 1L)), "Blank evidence resource");
+
+            // 5b. Cross-session idempotency isolation (same requestId across two different sessions must NOT collide)
+            String sharedReqId = "shared-req-" + UUID.randomUUID();
+            Response pdtIdem = pdtClient.sendWithRequestId(sharedReqId, "WF_PRELIMINARY", pdt.token(), proposeCmd);
+            assertTrue(pdtIdem.success(), "PDT sharedReqId call failed");
+            Map<String, Object> ctsvPropose = Map.of(
+                    "studentId", student2Id,
+                    "command", Map.of("action", "DE_XUAT", "note", "CTSV đề xuất", "evidence", "asset:" + uploaded.id())
+            );
+            Response ctsvIdem = ctsvClient.sendWithRequestId(sharedReqId, "WF_PRELIMINARY", ctsv.token(), ctsvPropose);
+            assertTrue(ctsvIdem.success(), "CTSV sharedReqId call failed");
+            assertTrue(ctsvIdem.payload().path("transfers").size() > pdtIdem.payload().path("transfers").size(),
+                    "Idempotency cache must be isolated per session token");
+
+            // 5c. Logged-out / expired session rejection
+            try (UnifiedSocketClient tempClient = new UnifiedSocketClient("127.0.0.1", server.port())) {
+                Session tempSession = login(tempClient, "demo02");
+                assertTrue(tempClient.send("LOGOUT", tempSession.token(), null).success(), "Temp logout failed");
+                assertRejected(() -> tempClient.send("WF_CASES", tempSession.token(), null), "Logged-out token WF_CASES");
+            }
+
+            // 5d. Client disconnect & reconnect with same session token
+            String reconnectToken = pdt.token();
+            pdtClient.close();
+            try (UnifiedSocketClient reconnected = new UnifiedSocketClient("127.0.0.1", server.port())) {
+                Response afterReconnect = reconnected.send("WF_CANDIDATES", reconnectToken, null);
+                assertTrue(afterReconnect.success() && afterReconnect.payload().isArray(),
+                        "Reconnected client must reuse valid session token");
+            }
 
             // 6. Database SQLException handling (must return DATABASE_ERROR safely without crashing server)
             forceSqlError.set(true);
