@@ -122,6 +122,9 @@ final class AcademicCatalogWindow extends JDialog {
             top.setOpaque(false);
             var actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             actions.setOpaque(false);
+            var back = UiTheme.styleSecondaryButton(new JButton("\u2190 Quay lại"));
+            back.addActionListener(event -> AcademicCatalogWindow.this.dispose());
+            actions.add(back);
             actions.add(refresh);
             if (canEdit) {
                 actions.add(edit);

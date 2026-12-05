@@ -49,6 +49,7 @@ final class WorkflowWindow extends JFrame {
     private final JSplitPane centerSplit;
     private final PillBadge stageBadge=new PillBadge("Sẵn sàng",vn.quanlythuctap.client.ui.UiTheme.Tone.NEUTRAL);
     private final JComboBox<String> queueFilter=new JComboBox<>(new String[]{"Tất cả","Việc cần làm"});
+    private final JButton backBtn=new JButton("\u2190 Quay lại");
     private final JButton bellBtn=new JButton("Thông báo (0)");
     private final javax.swing.Timer notifyPoller;
     private final RoundedPanel bghDashboard=new RoundedPanel(new BorderLayout(0,UiTheme.SP_2),UiTheme.SP_2);
@@ -69,14 +70,17 @@ final class WorkflowWindow extends JFrame {
         getContentPane().setBackground(UiTheme.BG_APP);
         UiTheme.styleCombo(mode);UiTheme.styleCombo(queueFilter);UiTheme.styleCombo(targets);UiTheme.styleCombo(actions);
         UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);
+        UiTheme.styleSecondaryButton(backBtn);
         UiTheme.styleSecondaryButton(bellBtn);
         bellBtn.setVisible(socket!=null);
+        backBtn.addActionListener(e->dispose());
 
         var topHeader=new JPanel(new BorderLayout(12,0));
         topHeader.setBackground(UiTheme.BG_HEADER);
         topHeader.setBorder(BorderFactory.createEmptyBorder(12,16,12,16));
         var titleBox=new JPanel(new FlowLayout(FlowLayout.LEFT,10,0));
         titleBox.setOpaque(false);
+        titleBox.add(backBtn);
         titleBox.add(new JLabel(Icons.logo(28)));
         var winTitle=new JLabel("Quy trình & Bàn giao · "+actor.name());
         winTitle.setFont(UiTheme.FONT_SUBTITLE);winTitle.setForeground(Color.WHITE);

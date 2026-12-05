@@ -64,6 +64,9 @@ final class ClassRosterWindow extends JDialog {
 
         var actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         actions.setOpaque(false);
+        var back = UiTheme.styleSecondaryButton(new JButton("\u2190 Quay lại"));
+        back.addActionListener(event -> dispose());
+        actions.add(back);
         actions.add(refresh);
         if (canEdit) {
             actions.add(add);

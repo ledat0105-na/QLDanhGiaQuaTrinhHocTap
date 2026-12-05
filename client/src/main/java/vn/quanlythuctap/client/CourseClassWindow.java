@@ -110,6 +110,9 @@ final class CourseClassWindow extends JDialog {
     private JPanel createActions() {
         var panel = new JPanel(new BorderLayout(6, 6));
         var buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        var back = UiTheme.styleSecondaryButton(new JButton("\u2190 Quay lại"));
+        back.addActionListener(event -> dispose());
+        buttons.add(back);
         if (canEdit) {
             buttons.add(create);
             buttons.add(edit);

@@ -411,7 +411,9 @@ public final class StudentClientMain {
     // ---------------------------------------------------------------- C. đăng ký đợt
     private JPanel registerPage() {
         JPanel p = pageShell();
-        p.add(pageHeader("Đăng ký đợt thực tập", "Chọn đợt đang mở, đơn vị và mô tả công việc dự kiến."), BorderLayout.NORTH);
+        JButton back = UiTheme.styleSecondaryButton(new JButton("\u2190 Quay lại"));
+        back.addActionListener(e -> nav.select(P_OVERVIEW, true));
+        p.add(pageHeader("Đăng ký đợt thực tập", "Chọn đợt đang mở, đơn vị và mô tả công việc dự kiến.", back), BorderLayout.NORTH);
 
         notice.setBackground(Tone.WARNING.bg);
         notice.setBorder(new vn.quanlythuctap.client.ui.RoundedBorder(new Color(253, 230, 138), 1, 10,
@@ -502,8 +504,10 @@ public final class StudentClientMain {
 
         JPanel head = new JPanel(new BorderLayout());
         head.setOpaque(false);
+        JButton back = UiTheme.styleSecondaryButton(new JButton("\u2190 Quay lại"));
+        back.addActionListener(e -> nav.select(P_OVERVIEW, true));
         head.add(pageHeader("Đề cương thực tập", "Đề cương cần 3 chữ ký: Sinh viên, CTSV và Người hướng dẫn.",
-                load, create), BorderLayout.NORTH);
+                back, load, create), BorderLayout.NORTH);
         head.add(pick, BorderLayout.SOUTH);
 
         JPanel sigRow = new JPanel(new GridLayout(1, 3, UiTheme.SP_2, 0));
