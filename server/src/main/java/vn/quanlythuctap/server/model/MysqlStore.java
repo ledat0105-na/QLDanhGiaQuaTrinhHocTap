@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.time.LocalDateTime;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.InternshipRemote.*;
+import vn.quanlythuctap.server.monitoring.DbMonitor;
 
 public final class MysqlStore implements WorkflowStore {
     private final WorkflowPipeline pipeline;
@@ -71,7 +72,7 @@ public final class MysqlStore implements WorkflowStore {
     }
 
     private Connection open() throws SQLException {
-        return DriverManager.getConnection(url, user, password);
+        return DbMonitor.connect(url, user, password, "WorkflowStore");
     }
 
     private static PreparedStatement statement(Connection c, String sql, Object... args) throws SQLException {

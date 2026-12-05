@@ -1,0 +1,391 @@
+package vn.quanlythuctap.server.socket;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.api.ConflictException;
+import vn.quanlythuctap.api.DocumentTypes.Draft;
+import vn.quanlythuctap.api.GradeTypes.Component;
+import vn.quanlythuctap.api.GradeTypes.DraftRow;
+import vn.quanlythuctap.api.InternshipRemote.EligibilityDraft;
+import vn.quanlythuctap.api.InternshipRemote.RoundDraft;
+import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope.ErrorCode;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope.Request;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope.Response;
+import vn.quanlythuctap.server.controller.InternshipController;
+import vn.quanlythuctap.server.model.DocumentService;
+import vn.quanlythuctap.server.model.GradeService;
+import vn.quanlythuctap.server.monitoring.DbMonitor;
+
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Central request router for the Unified Socket Gateway.
+ * Enforces protocol version, authentication, server-side RBAC, idempotency for mutating requests,
+ * and emits monitoring events.
+ */
+public final class RequestDispatcher {
+    private static final int MAX_IDEMPOTENCY_ENTRIES = 2000;
+    private static final long IDEMPOTENCY_TTL_MS = 5 * 60 * 1000L;
+
+    private static final Set<String> MUTATING_ACTIONS = Set.of(
+            "SUBMIT_DOSSIER", "DECIDE_DOSSIER", "CREATE_PLAN_ROUND", "CHANGE_PLAN_ROUND_STATUS",
+            "SAVE_ELIGIBILITY",
+            "DOC_CREATE", "DOC_SUBMIT", "DOC_SIGN", "DOC_CHECK_ADMIN", "DOC_RETURN", "DOC_STAMP", "DOC_ISSUE", "DOC_RECEIVE",
+            "GRADE_CONFIGURE", "GRADE_SAVE", "GRADE_SUBMIT"
+    );
+
+    private record CachedResponse(Response response, long createdAtMs) {}
+
+    private final ObjectMapper json = ProtocolEnvelope.mapper();
+    private final InternshipController authAndCore;
+    private final DocumentService documentService;
+    private final GradeService gradeService;
+    private final ClientSessionManager sessionManager;
+    private final SocketEventListener events;
+    private final LoginRateLimiter rateLimiter;
+
+    private final Map<String, CachedResponse> idempotencyCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CachedResponse> eldest) {
+                    return size() > MAX_IDEMPOTENCY_ENTRIES;
+                }
+            }
+    );
+
+    public RequestDispatcher(
+            InternshipController authAndCore,
+            DocumentService documentService,
+            GradeService gradeService,
+            ClientSessionManager sessionManager,
+            SocketEventListener events
+    ) {
+        this(authAndCore, documentService, gradeService, sessionManager, events, new LoginRateLimiter());
+    }
+
+    public RequestDispatcher(
+            InternshipController authAndCore,
+            DocumentService documentService,
+            GradeService gradeService,
+            ClientSessionManager sessionManager,
+            SocketEventListener events,
+            LoginRateLimiter rateLimiter
+    ) {
+        this.authAndCore = authAndCore;
+        this.documentService = documentService;
+        this.gradeService = gradeService;
+        this.sessionManager = sessionManager;
+        this.events = events == null ? SocketEventListener.NOOP : events;
+        this.rateLimiter = rateLimiter == null ? new LoginRateLimiter() : rateLimiter;
+    }
+
+    public Response dispatch(String clientId, String remoteIp, Request request) {
+        long startNs = System.nanoTime();
+        String reqId = (request != null && request.requestId() != null && !request.requestId().isBlank())
+                ? request.requestId() : "-";
+        String action = (request != null && request.action() != null) ? request.action().trim() : "";
+
+        if (request == null || action.isEmpty()) {
+            return finish(clientId, reqId, "INVALID", 0, null, startNs,
+                    Response.error(reqId, ErrorCode.INVALID_REQUEST, "Yêu cầu không hợp lệ hoặc thiếu action."));
+        }
+        events.onRequestReceived(clientId, reqId, action, remoteIp);
+        if (!ProtocolEnvelope.PROTOCOL_VERSION.equals(request.protocolVersion())) {
+            events.onSecurityEvent(clientId, remoteIp, null,
+                    "Sai phiên bản giao thức: " + request.protocolVersion(), ErrorCode.UNSUPPORTED_VERSION.name());
+            return finish(clientId, reqId, action, 0, null, startNs,
+                    Response.error(reqId, ErrorCode.UNSUPPORTED_VERSION,
+                            "Phiên bản giao thức không được hỗ trợ: " + request.protocolVersion()));
+        }
+
+        if ("PING".equals(action)) {
+            return finish(clientId, reqId, action, 0, null, startNs,
+                    Response.ok(reqId, Map.of("pong", true, "serverTime", Instant.now().toString())));
+        }
+
+        String token = request.sessionToken() == null ? "" : request.sessionToken().trim();
+        JsonNode payload = request.payload() == null ? json.createObjectNode() : request.payload();
+
+        if ("LOGIN".equals(action)) {
+            return handleLogin(clientId, remoteIp, reqId, payload, startNs);
+        }
+
+        // Idempotency check for mutating actions
+        String idemKey = token + "|" + action + "|" + reqId;
+        if (MUTATING_ACTIONS.contains(action)) {
+            CachedResponse cached = idempotencyCache.get(idemKey);
+            if (cached != null && (System.currentTimeMillis() - cached.createdAtMs()) < IDEMPOTENCY_TTL_MS) {
+                return finish(clientId, reqId, action, 0, null, startNs, cached.response());
+            }
+        }
+
+        Session actor = null;
+        DbMonitor.setRequestId(reqId);
+        try {
+            actor = authAndCore.currentSession(token);
+            Object result = routeAuthenticated(clientId, remoteIp, actor, token, action, payload);
+            Response resp = Response.ok(reqId, result);
+            if (MUTATING_ACTIONS.contains(action)) {
+                idempotencyCache.put(idemKey, new CachedResponse(resp, System.currentTimeMillis()));
+            }
+            return finish(clientId, reqId, action, actor.accountId(), actor.name(), startNs, resp);
+        } catch (ConflictException e) {
+            return finish(clientId, reqId, action, actorId(actor), actorName(actor), startNs,
+                    Response.error(reqId, ErrorCode.CONFLICT, e.getMessage()));
+        } catch (BusinessException e) {
+            ErrorCode code = classifyBusinessError(e.getMessage());
+            if (code == ErrorCode.UNAUTHORIZED || code == ErrorCode.FORBIDDEN) {
+                events.onSecurityEvent(clientId, remoteIp, actorName(actor), e.getMessage(), code.name());
+            }
+            return finish(clientId, reqId, action, actorId(actor), actorName(actor), startNs,
+                    Response.error(reqId, code, e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return finish(clientId, reqId, action, actorId(actor), actorName(actor), startNs,
+                    Response.error(reqId, ErrorCode.VALIDATION_ERROR,
+                            e.getMessage() == null ? "Dữ liệu đầu vào không hợp lệ." : e.getMessage()));
+        } catch (SQLException e) {
+            events.onServerError(clientId, reqId, actorName(actor), "Database", ErrorCode.DATABASE_ERROR.name(),
+                    "Lỗi truy vấn cơ sở dữ liệu.", e);
+            return finish(clientId, reqId, action, actorId(actor), actorName(actor), startNs,
+                    Response.error(reqId, ErrorCode.DATABASE_ERROR, "Lỗi xử lý dữ liệu trên server."));
+        } catch (Exception e) {
+            events.onServerError(clientId, reqId, actorName(actor), "Dispatcher", ErrorCode.INTERNAL_ERROR.name(),
+                    "Lỗi hệ thống nội bộ.", e);
+            return finish(clientId, reqId, action, actorId(actor), actorName(actor), startNs,
+                    Response.error(reqId, ErrorCode.INTERNAL_ERROR, "Không xử lý được yêu cầu trên server."));
+        } finally {
+            DbMonitor.clearRequestId();
+        }
+    }
+
+    private Response handleLogin(String clientId, String remoteIp, String reqId, JsonNode payload, long startNs) {
+        String username = text(payload, "username");
+        if (rateLimiter.isBlocked(remoteIp, username)) {
+            events.onSecurityEvent(clientId, remoteIp, username,
+                    "Tạm khóa đăng nhập do thử sai nhiều lần.", ErrorCode.RATE_LIMITED.name());
+            return finish(clientId, reqId, "LOGIN", 0, username, startNs,
+                    Response.error(reqId, ErrorCode.RATE_LIMITED,
+                            "Bạn đã đăng nhập sai quá số lần quy định. Vui lòng thử lại sau ít phút."));
+        }
+        String passwordStr = text(payload, "password");
+        char[] password = passwordStr == null ? new char[0] : passwordStr.toCharArray();
+        try {
+            Session session = authAndCore.login(username, password);
+            rateLimiter.recordSuccess(remoteIp, username);
+            sessionManager.bindAuthenticatedUser(clientId, username, session);
+            events.onUserAuthenticated(clientId, remoteIp, session.accountId(), username, session.role());
+            return finish(clientId, reqId, "LOGIN", session.accountId(), username, startNs,
+                    Response.ok(reqId, session));
+        } catch (BusinessException e) {
+            rateLimiter.recordFailure(remoteIp, username);
+            events.onSecurityEvent(clientId, remoteIp, username, "Đăng nhập thất bại: " + e.getMessage(),
+                    ErrorCode.UNAUTHORIZED.name());
+            return finish(clientId, reqId, "LOGIN", 0, username, startNs,
+                    Response.error(reqId, ErrorCode.UNAUTHORIZED, e.getMessage()));
+        } catch (Exception e) {
+            events.onServerError(clientId, reqId, username, "Auth", ErrorCode.INTERNAL_ERROR.name(),
+                    "Lỗi xác thực tài khoản.", e);
+            return finish(clientId, reqId, "LOGIN", 0, username, startNs,
+                    Response.error(reqId, ErrorCode.INTERNAL_ERROR, "Không thể xác thực tài khoản lúc này."));
+        } finally {
+            java.util.Arrays.fill(password, '\0');
+        }
+    }
+
+    private Object routeAuthenticated(
+            String clientId,
+            String remoteIp,
+            Session actor,
+            String token,
+            String action,
+            JsonNode payload
+    ) throws Exception {
+        return switch (action) {
+            case "ME" -> actor;
+            case "LOGOUT" -> {
+                authAndCore.logout(token);
+                sessionManager.clearAuthentication(clientId);
+                events.onUserLogout(clientId, remoteIp, actor.accountId(), actor.name());
+                yield Map.of("loggedOut", true);
+            }
+            // Core Internship / RMI-equivalent actions
+            case "ROUNDS" -> authAndCore.rounds(token);
+            case "ORGANISATIONS" -> authAndCore.organisations(token);
+            case "DOSSIERS" -> authAndCore.dossiers(token);
+            case "SUBMIT_DOSSIER" -> {
+                authAndCore.submit(
+                        token,
+                        reqLong(payload, "roundId"),
+                        optLong(payload, "organisationId", 0L),
+                        text(payload, "position"),
+                        text(payload, "description")
+                );
+                yield Map.of("submitted", true);
+            }
+            case "DECIDE_DOSSIER" -> {
+                authAndCore.decide(
+                        token,
+                        reqLong(payload, "dossierId"),
+                        reqBool(payload, "approve"),
+                        text(payload, "reason")
+                );
+                yield Map.of("decided", true);
+            }
+            case "PLAN_ROUNDS" -> authAndCore.planRounds(token);
+            case "DEPARTMENTS" -> authAndCore.departments(token);
+            case "STUDENTS" -> authAndCore.students(token, reqLong(payload, "departmentId"));
+            case "ELIGIBILITY" -> authAndCore.eligibility(token, reqLong(payload, "roundId"));
+            case "CREATE_PLAN_ROUND" -> authAndCore.createPlanRound(
+                    token,
+                    json.treeToValue(payload, RoundDraft.class)
+            );
+            case "CHANGE_PLAN_ROUND_STATUS" -> authAndCore.changePlanRoundStatus(
+                    token,
+                    reqLong(payload, "roundId"),
+                    text(payload, "status")
+            );
+            case "SAVE_ELIGIBILITY" -> authAndCore.saveEligibility(
+                    token,
+                    reqLong(payload, "roundId"),
+                    json.treeToValue(payload.get("draft") != null ? payload.get("draft") : payload, EligibilityDraft.class)
+            );
+
+            // Document (VB-01..03) actions
+            case "DOC_DOSSIERS" -> requireDocs().dossiers(actor);
+            case "DOC_TEMPLATES" -> requireDocs().templates();
+            case "DOC_VERSIONS" -> requireDocs().versions(actor, reqLong(payload, "dossierId"));
+            case "DOC_CREATE" -> requireDocs().create(
+                    actor,
+                    reqLong(payload, "dossierId"),
+                    json.treeToValue(payload.get("draft") != null ? payload.get("draft") : payload, Draft.class)
+            );
+            case "DOC_SUBMIT", "DOC_SIGN", "DOC_CHECK_ADMIN", "DOC_RETURN", "DOC_STAMP", "DOC_ISSUE", "DOC_RECEIVE" -> {
+                String docAction = action.substring("DOC_".length());
+                yield requireDocs().act(
+                        actor,
+                        reqLong(payload, "dossierId"),
+                        text(payload, "type"),
+                        reqInt(payload, "revision"),
+                        docAction,
+                        text(payload, "detail")
+                );
+            }
+
+            // Grade (HAI-01..03) actions
+            case "GRADE_GROUPS" -> requireGrades().groups(actor);
+            case "GRADE_VIEW" -> requireGrades().view(actor, reqLong(payload, "roundId"));
+            case "GRADE_PREVIEW" -> requireGrades().preview(actor, reqLong(payload, "roundId"));
+            case "GRADE_SUBMIT" -> requireGrades().submit(actor, reqLong(payload, "roundId"), reqLong(payload, "revision"));
+            case "GRADE_CONFIGURE" -> {
+                List<Component> components = json.convertValue(
+                        payload.get("components"),
+                        new TypeReference<List<Component>>() {}
+                );
+                yield requireGrades().configure(actor, reqLong(payload, "roundId"), reqLong(payload, "revision"), components);
+            }
+            case "GRADE_SAVE" -> {
+                List<DraftRow> rows = json.convertValue(
+                        payload.get("rows"),
+                        new TypeReference<List<DraftRow>>() {}
+                );
+                yield requireGrades().save(actor, reqLong(payload, "roundId"), reqLong(payload, "revision"), rows);
+            }
+
+            default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
+        };
+    }
+
+    private DocumentService requireDocs() throws BusinessException {
+        if (documentService == null) throw new BusinessException("Dịch vụ Văn bản chưa được kích hoạt.");
+        return documentService;
+    }
+
+    private GradeService requireGrades() throws BusinessException {
+        if (gradeService == null) throw new BusinessException("Dịch vụ Nhập điểm chưa được kích hoạt.");
+        return gradeService;
+    }
+
+    private Response finish(
+            String clientId,
+            String reqId,
+            String action,
+            long accountId,
+            String username,
+            long startNs,
+            Response response
+    ) {
+        long durationMs = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+        if ("UNSUPPORTED_ACTION".equals(response.errorCode()) ||
+                (response.message() != null && response.message().startsWith("UNSUPPORTED_ACTION:"))) {
+            String raw = response.message().replace("UNSUPPORTED_ACTION:", "");
+            response = Response.error(reqId, ErrorCode.UNSUPPORTED_ACTION, "Action không được hỗ trợ: " + raw);
+        }
+        sessionManager.recordRequest(clientId, action, reqId, durationMs, response.success(),
+                response.success() ? "OK" : response.errorCode());
+        events.onRequestCompleted(clientId, reqId, action, accountId, username, durationMs,
+                response.success(), response.errorCode());
+        return response;
+    }
+
+    private static ErrorCode classifyBusinessError(String message) {
+        if (message == null) return ErrorCode.VALIDATION_ERROR;
+        if (message.startsWith("UNSUPPORTED_ACTION:")) return ErrorCode.UNSUPPORTED_ACTION;
+        String lower = message.toLowerCase();
+        if (lower.contains("đăng nhập") || lower.contains("phiên") || lower.contains("hết hạn")) {
+            return ErrorCode.UNAUTHORIZED;
+        }
+        if (lower.contains("chỉ dành cho") || lower.contains("không có quyền") || lower.contains("quyền")) {
+            return ErrorCode.FORBIDDEN;
+        }
+        return ErrorCode.VALIDATION_ERROR;
+    }
+
+    private static long actorId(Session actor) {
+        return actor == null ? 0L : actor.accountId();
+    }
+
+    private static String actorName(Session actor) {
+        return actor == null ? null : actor.name();
+    }
+
+    private static String text(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) return "";
+        return node.get(field).asText("");
+    }
+
+    private static long reqLong(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) {
+            throw new IllegalArgumentException("Thiếu trường số bắt buộc: " + field);
+        }
+        return node.get(field).asLong();
+    }
+
+    private static long optLong(JsonNode node, String field, long fallback) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) return fallback;
+        return node.get(field).asLong(fallback);
+    }
+
+    private static int reqInt(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) {
+            throw new IllegalArgumentException("Thiếu trường số nguyên bắt buộc: " + field);
+        }
+        return node.get(field).asInt();
+    }
+
+    private static boolean reqBool(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) {
+            throw new IllegalArgumentException("Thiếu trường boolean bắt buộc: " + field);
+        }
+        return node.get(field).asBoolean();
+    }
+}

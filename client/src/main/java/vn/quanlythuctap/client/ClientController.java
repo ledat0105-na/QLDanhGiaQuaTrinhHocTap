@@ -7,11 +7,12 @@ import vn.quanlythuctap.api.InternshipRemote.Dossier;
 import vn.quanlythuctap.api.InternshipRemote.Organisation;
 import vn.quanlythuctap.api.InternshipRemote.Round;
 import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.socket.UnifiedSocketClient;
+import vn.quanlythuctap.api.socket.UnifiedSocketClient.ConnectionState;
 
 import javax.swing.*;
 import java.awt.*;
 import java.rmi.RemoteException;
-import java.rmi.registry.LocateRegistry;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.time.LocalDate;
@@ -33,18 +34,18 @@ final class ClientController {
     private record RoundAction(String label, String status, String successMessage) { }
 
     private final InternshipView view;
-    private final String host;
-    private final int port;
+    private final ClientConfig config;
     private final String apiUrl;
+    private UnifiedSocketClient socketClient;
     private InternshipRemote remote;
     private Session session;
     private boolean updatingPdtOptions;
 
-    ClientController(InternshipView view, String host, int port, String apiUrl) {
+    ClientController(InternshipView view, ClientConfig config) {
         this.view = view;
-        this.host = host;
-        this.port = port;
-        this.apiUrl = apiUrl;
+        this.config = config;
+        this.apiUrl = config.apiUrl();
+        updateConnectionBadge(ConnectionState.DISCONNECTED);
         view.login.addActionListener(e -> signIn());
         view.logout.addActionListener(e -> signOut());
         view.refresh.addActionListener(e -> refresh());
@@ -112,8 +113,12 @@ final class ClientController {
         view.password.setText("");
         work(() -> {
             try {
-                var registry = LocateRegistry.getRegistry(host, port);
-                var service = (InternshipRemote) registry.lookup(InternshipRemote.NAME);
+                if (socketClient == null) {
+                    socketClient = config.createSocketClient();
+                    socketClient.setStateListener(state -> SwingUtilities.invokeLater(() -> updateConnectionBadge(state)));
+                }
+                socketClient.connect();
+                var service = new UnifiedRemoteAdapter(socketClient);
                 return new Login(service, service.login(username, password));
             } finally {
                 Arrays.fill(password, '\0');
@@ -131,7 +136,11 @@ final class ClientController {
 
     private void signOut() {
         work(() -> {
-            remote.logout(session.token());
+            if (remote != null && session != null) remote.logout(session.token());
+            if (socketClient != null) {
+                socketClient.close();
+                socketClient = null;
+            }
             return null;
         }, result -> {
             session = null;
@@ -139,6 +148,19 @@ final class ClientController {
             view.showLogin();
             showInfo("Đã đăng xuất.");
         });
+    }
+
+    private void updateConnectionBadge(ConnectionState state) {
+        String envTag = "[" + config.environment().name() + (config.tlsEnabled() ? " · TLS" : " · TCP") + "] ";
+        switch (state) {
+            case CONNECTED -> view.setConnectionStatus(envTag + "Đã kết nối (" + config.serverHost() + ":" + config.serverPort() + ")", new Color(22, 163, 74));
+            case CONNECTING -> view.setConnectionStatus(envTag + "Đang kết nối...", new Color(217, 119, 6));
+            case RECONNECTING -> {
+                view.setConnectionStatus(envTag + "Mất kết nối, đang thử kết nối lại...", new Color(217, 119, 6));
+                view.status.setText("Cảnh báo: Mất kết nối tới server, đang tự động kết nối lại...");
+            }
+            case DISCONNECTED -> view.setConnectionStatus(envTag + "Chưa kết nối", new Color(100, 116, 139));
+        }
     }
 
     private void refresh() {
@@ -494,7 +516,8 @@ final class ClientController {
                     } else {
                         System.getLogger(ClientController.class.getName()).log(System.Logger.Level.ERROR,
                                 "Client request failed", cause);
-                        showError("Lỗi kết nối hoặc xử lý. Kiểm tra server RMI tại " + host + ":" + port + ".");
+                        showError("Lỗi kết nối hoặc xử lý. Kiểm tra Socket Server tại "
+                                + config.serverHost() + ":" + config.serverPort() + ".");
                         if (cause instanceof RemoteException) {
                             session = null;
                             remote = null;

@@ -32,6 +32,7 @@ final class InternshipView extends JFrame {
     final JPanel cards = new JPanel(layout);
     final JLabel account = new JLabel();
     final JLabel status = new JLabel(" ");
+    final JLabel connectionStatus = new JLabel("Chưa kết nối");
     final JTabbedPane sessionTabs = new JTabbedPane();
     final JComboBox<DepartmentSummary> roundDepartment = new JComboBox<>();
     final JComboBox<PlanRound> eligibilityRound = new JComboBox<>();
@@ -183,8 +184,12 @@ final class InternshipView extends JFrame {
         cards.add(loginPanel, "login");
         cards.add(screen, "dossiers");
         add(cards);
-        status.setBorder(BorderFactory.createEmptyBorder(6, 12, 7, 12));
-        add(status, BorderLayout.SOUTH);
+        var footer = new JPanel(new BorderLayout(8, 0));
+        footer.setBorder(BorderFactory.createEmptyBorder(6, 12, 7, 12));
+        connectionStatus.setFont(connectionStatus.getFont().deriveFont(Font.BOLD));
+        footer.add(status, BorderLayout.CENTER);
+        footer.add(connectionStatus, BorderLayout.EAST);
+        add(footer, BorderLayout.SOUTH);
         getRootPane().setDefaultButton(login);
         pack();
         setLocationRelativeTo(null);
@@ -209,6 +214,11 @@ final class InternshipView extends JFrame {
         layout.show(cards, "login");
         getRootPane().setDefaultButton(login);
         username.requestFocusInWindow();
+    }
+
+    void setConnectionStatus(String text, Color color) {
+        connectionStatus.setText(text);
+        connectionStatus.setForeground(color);
     }
 
     void showRows(Dossier[] rows) {

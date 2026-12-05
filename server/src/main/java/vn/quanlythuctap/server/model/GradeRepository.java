@@ -5,6 +5,7 @@ import java.sql.*;
 import java.util.*;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.GradeTypes.Sheet;
+import vn.quanlythuctap.server.monitoring.DbMonitor;
 
 /** Atomic grading aggregate per round/advisor, with optimistic revision checks in the service. */
 public final class GradeRepository {
@@ -17,13 +18,13 @@ public final class GradeRepository {
     }
     public synchronized Sheet read(long round, long advisor) throws Exception {
         if (url == null) return memory.getOrDefault(round + ":" + advisor, Sheet.empty());
-        try (Connection c = DriverManager.getConnection(url, user, password)) { return read(c, round, advisor); }
+        try (Connection c = DbMonitor.connect(url, user, password, "GradeRepo")) { return read(c, round, advisor); }
     }
     public synchronized Sheet change(long round, long advisor, Change change) throws Exception {
         if (url == null) {
             Sheet next = change.apply(read(round, advisor)); memory.put(round + ":" + advisor, next); return next;
         }
-        try (Connection c = DriverManager.getConnection(url, user, password)) {
+        try (Connection c = DbMonitor.connect(url, user, password, "GradeRepo")) {
             c.setAutoCommit(false);
             try {
                 // The parent lock also serializes creation when no aggregate row exists yet.

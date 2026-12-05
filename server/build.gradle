@@ -105,3 +105,29 @@ tasks.register('trackingPolicySmoke', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.theodoi.TrackingPolicySmoke'
 }
+tasks.register('unifiedSocketSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.UnifiedSocketSmoke'
+}
+tasks.register('unifiedServer', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.UnifiedServerMain'
+}
+tasks.register('installUnifiedServerDist', Sync) {
+    dependsOn jar
+    into layout.buildDirectory.dir('install/unified-server/lib')
+    from jar.archiveFile
+    from configurations.runtimeClasspath
+}
+tasks.register('productionReadinessSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.ProductionReadinessSmoke'
+}
+tasks.register('phase9HardeningSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.Phase9HardeningSmoke'
+}

@@ -4,3 +4,10 @@
 *.iml
 .env
 **/data/workflow-files/
+logs/
+*.p12
+*.jks
+*.pem
+*.key
+config/client.properties
+deployment/linux/server.env

@@ -6,6 +6,7 @@ import java.sql.*;
 import java.util.*;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.DocumentTypes.Version;
+import vn.quanlythuctap.server.monitoring.DbMonitor;
 
 /** Atomic aggregate per dossier. MySQL locks the parent, including first creation. */
 public final class DocumentRepository {
@@ -23,7 +24,7 @@ public final class DocumentRepository {
     }
     public synchronized List<Version> read(long dossier) throws SQLException {
         if (url == null) return memory.getOrDefault(dossier, List.of());
-        try (Connection c = DriverManager.getConnection(url, user, password)) { return read(c, dossier); }
+        try (Connection c = DbMonitor.connect(url, user, password, "DocumentRepo")) { return read(c, dossier); }
     }
     public synchronized List<Version> change(long dossier, Change change) throws SQLException, BusinessException {
         if (url == null) {
@@ -32,7 +33,7 @@ public final class DocumentRepository {
             audit(null,dossier,old,next);
             memory.put(dossier, next); return next;
         }
-        try (Connection c = DriverManager.getConnection(url, user, password)) {
+        try (Connection c = DbMonitor.connect(url, user, password, "DocumentRepo")) {
             c.setAutoCommit(false);
             try {
                 try (PreparedStatement p = c.prepareStatement("SELECT id_ho_so FROM ho_so_thuc_tap WHERE id_ho_so=? FOR UPDATE")) {

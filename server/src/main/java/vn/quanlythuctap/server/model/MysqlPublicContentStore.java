@@ -1,5 +1,7 @@
 package vn.quanlythuctap.server.model;
 
+import vn.quanlythuctap.server.monitoring.DbMonitor;
+
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -21,7 +23,7 @@ public final class MysqlPublicContentStore implements PublicContentStore {
         this.password = password;
     }
 
-    private Connection open() throws SQLException { return DriverManager.getConnection(url, user, password); }
+    private Connection open() throws SQLException { return DbMonitor.connect(url, user, password, "PublicContent"); }
 
     private void ensureTables() throws SQLException {
         if (initialized) return;
