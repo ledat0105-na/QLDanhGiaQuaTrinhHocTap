@@ -52,6 +52,7 @@ final class ClientController {
         view.notificationsBtn.addActionListener(e -> openNotifications());
         view.catalog.addActionListener(e -> openAcademicCatalog());
         view.courseClasses.addActionListener(e -> openCourseClasses());
+        view.accountsBtn.addActionListener(e -> openAccountManagement());
         view.workflow.addActionListener(e -> openWorkflow());
         view.submit.addActionListener(e -> openSubmission());
         view.approve.addActionListener(e -> decide(true));
@@ -502,6 +503,12 @@ final class ClientController {
     private void openCourseClasses() {
         if (session == null || socketClient == null || !InternshipView.canViewCourseClasses(session.role())) return;
         var window = new CourseClassWindow(view, new AcademicCatalogApi(socketClient), session);
+        window.setVisible(true);
+    }
+
+    private void openAccountManagement() {
+        if (session == null || socketClient == null || !InternshipView.canViewCatalog(session.role())) return;
+        var window = new AccountManagementWindow(view, new AcademicCatalogApi(socketClient), session);
         window.setVisible(true);
     }
 

@@ -16,6 +16,7 @@ final class InternshipView extends JFrame {
     final JButton notificationsBtn = new JButton("Thông báo (0)");
     final JButton catalog = new JButton("Danh mục học vụ");
     final JButton courseClasses = new JButton("Lớp học phần");
+    final JButton accountsBtn = new JButton("Tài khoản & SV");
     final JButton workflow = new JButton("Quy trình & bàn giao");
     final JButton submit = new JButton("Nộp hồ sơ");
     final JButton approve = new JButton("Duyệt");
@@ -131,6 +132,7 @@ final class InternshipView extends JFrame {
         notificationsBtn.setVisible(false);
         UiTheme.styleSecondaryButton(catalog);
         UiTheme.styleSecondaryButton(courseClasses);
+        UiTheme.styleSecondaryButton(accountsBtn);
         UiTheme.stylePrimaryButton(workflow);
         UiTheme.stylePrimaryButton(submit);
         UiTheme.styleSuccessButton(approve);
@@ -152,7 +154,7 @@ final class InternshipView extends JFrame {
 
         var actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         actions.setOpaque(false);
-        for (var item : new JComponent[]{notificationsBtn, refresh, catalog, courseClasses, workflow, submit, approve, reject, logout})
+        for (var item : new JComponent[]{notificationsBtn, refresh, catalog, courseClasses, accountsBtn, workflow, submit, approve, reject, logout})
             actions.add(item);
         headerBar.add(actions, BorderLayout.EAST);
         screen.add(headerBar, BorderLayout.NORTH);
@@ -297,6 +299,7 @@ final class InternshipView extends JFrame {
         reject.setVisible(session.facultyHead());
         catalog.setVisible(canViewCatalog(role));
         courseClasses.setVisible(canViewCourseClasses(role));
+        accountsBtn.setVisible(canViewCatalog(role));
         workflow.setVisible(canViewWorkflow(role));
         createRound.setVisible(canCreateRound(role));
 
@@ -328,6 +331,7 @@ final class InternshipView extends JFrame {
         reject.setVisible(false);
         catalog.setVisible(false);
         courseClasses.setVisible(false);
+        accountsBtn.setVisible(false);
         workflow.setVisible(false);
         createRound.setVisible(false);
         dossierFilterBar.setVisible(false);

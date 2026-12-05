@@ -95,6 +95,35 @@ final class AcademicCatalogApi {
         ));
     }
 
+    List<JsonNode> listAccounts(String token) throws IOException {
+        return toList(send("ACCOUNT_LIST", token, Map.of()));
+    }
+
+    JsonNode saveAccount(Long id, String token, Map<String, Object> values) throws IOException {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (values != null) payload.putAll(values);
+        if (id != null) payload.put("id", id);
+        return send(id == null ? "ACCOUNT_CREATE" : "ACCOUNT_UPDATE", token, payload);
+    }
+
+    List<JsonNode> listStudents(String token, String query, Long facultyId) throws IOException {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (query != null && !query.isBlank()) payload.put("q", query.trim());
+        if (facultyId != null && facultyId > 0) payload.put("facultyId", facultyId);
+        return toList(send("STUDENT_LIST", token, payload));
+    }
+
+    JsonNode saveStudent(Long id, String token, Map<String, Object> values) throws IOException {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (values != null) payload.putAll(values);
+        if (id != null) payload.put("id", id);
+        return send(id == null ? "STUDENT_CREATE" : "STUDENT_UPDATE", token, payload);
+    }
+
+    List<JsonNode> listManagedOrganisations(String token) throws IOException {
+        return toList(send("MANAGED_ORGANISATIONS", token, Map.of()));
+    }
+
     private JsonNode send(String action, String token, Object payload) throws IOException {
         try {
             Response response = socket.send(action, token, payload);

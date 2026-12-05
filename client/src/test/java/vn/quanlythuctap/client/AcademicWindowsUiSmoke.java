@@ -39,7 +39,8 @@ public final class AcademicWindowsUiSmoke {
         MonitoringEngine monitoring = new MonitoringEngine(Files.createTempDirectory("ui-acad-").resolve("mon.log"));
         ClientSessionManager sm = new ClientSessionManager();
         RequestDispatcher dispatcher = new RequestDispatcher(new InternshipController(store), null, null, sm, monitoring)
-                .withAcademicStores(catalog, classes, roster);
+                .withAcademicStores(catalog, classes, roster)
+                .withWorkflowServices(store, null, null, null, null);
 
         try (UnifiedSocketServer server = new UnifiedSocketServer("127.0.0.1", 0, 20, 10_000,
                 ProtocolEnvelope.DEFAULT_MAX_FRAME_BYTES, ServerSocketFactory.getDefault(), sm, dispatcher, monitoring);
@@ -89,6 +90,50 @@ public final class AcademicWindowsUiSmoke {
                     ccRef.get().dispose();
                     return null;
                 });
+
+                // 4. AccountManagementWindow + ACCOUNT_CREATE / STUDENT_CREATE via demo_admin
+                Session admin = ProtocolEnvelope.mapper().treeToValue(
+                        socket.send("LOGIN", "", Map.of("username", "demo_admin", "password", "Demo@12345")).payload(),
+                        Session.class);
+                api.saveAccount(null, admin.token(), Map.of(
+                        "username", "staff_ui_test",
+                        "password", "Demo@12345",
+                        "fullName", "Nhân viên tạo từ UI",
+                        "email", "staff.ui@truong.edu.vn",
+                        "role", "NHAN_VIEN_DAO_TAO"
+                ));
+                Session createdStaff = ProtocolEnvelope.mapper().treeToValue(
+                        socket.send("LOGIN", "", Map.of("username", "staff_ui_test", "password", "Demo@12345")).payload(),
+                        Session.class);
+                if (!"NHAN_VIEN_DAO_TAO".equals(createdStaff.role())) {
+                    throw new AssertionError("Created staff account failed login role check.");
+                }
+                long facultyId = api.list("khoa", admin.token()).get(0).path("id").asLong();
+                api.saveStudent(null, admin.token(), Map.of(
+                        "username", "sv_ui_test",
+                        "password", "Demo@12345",
+                        "fullName", "Sinh viên tạo từ UI",
+                        "email", "sv.ui@truong.edu.vn",
+                        "studentCode", "SV99999",
+                        "facultyId", facultyId,
+                        "className", "KTPM99",
+                        "major", "Kỹ thuật phần mềm",
+                        "birthDate", "2004-05-10",
+                        "studyStatus", "DANG_HOC"
+                ));
+                if (api.listStudents(admin.token(), "SV99999", null).size() != 1) {
+                    throw new AssertionError("Created student SV99999 not found in STUDENT_LIST.");
+                }
+                AtomicReference<AccountManagementWindow> accRef = new AtomicReference<>();
+                SwingUtilities.invokeLater(() -> {
+                    var w = new AccountManagementWindow(owner, api, admin);
+                    accRef.set(w);
+                    w.setVisible(true);
+                });
+                waitFor(() -> accRef.get() != null && accRef.get().isVisible(), "AccountManagementWindow did not appear");
+                var accWin = accRef.get();
+                waitFor(() -> countTableRows(accWin) >= 15, "AccountManagementWindow failed to load accounts");
+                edt(() -> { accWin.dispose(); return null; });
             } finally {
                 edt(() -> {
                     for (Window w : Window.getWindows()) w.dispose();

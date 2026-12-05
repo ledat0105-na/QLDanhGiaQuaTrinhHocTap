@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.server.controller.WorkflowApiController.VerificationRequest;
+import vn.quanlythuctap.server.model.Passwords;
 import vn.quanlythuctap.server.model.WorkflowEvidence;
 import vn.quanlythuctap.server.model.WorkflowExtensions;
 import vn.quanlythuctap.server.model.WorkflowFlow;
@@ -12,10 +13,15 @@ import vn.quanlythuctap.server.model.WorkflowPipeline;
 import vn.quanlythuctap.server.model.WorkflowPipeline.Command;
 import vn.quanlythuctap.server.model.WorkflowProcessService;
 import vn.quanlythuctap.server.model.WorkflowStore;
+import vn.quanlythuctap.server.model.WorkflowStore.AccountDraft;
+import vn.quanlythuctap.server.model.WorkflowStore.StudentDraft;
+import vn.quanlythuctap.server.model.WorkflowStore.StudentProfile;
 import vn.quanlythuctap.server.model.WorkflowStore.VerificationDraft;
 import vn.quanlythuctap.server.theodoi.TrackingStore;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -103,6 +109,16 @@ final class WorkflowSocketHandlers {
             case "TRACKING_FACULTY_REVIEW" -> trackingFacultyReview(actor, payload);
             case "TRACKING_FACULTY_APPROVE" -> trackingFacultyApprove(actor, payload);
             case "TRACKING_ACADEMIC_RECORD" -> trackingAcademicRecord(actor, payload);
+            case "ACCOUNT_LIST" -> { requireRole(actor, "QUAN_TRI"); yield store.listManagedAccounts(); }
+            case "ACCOUNT_CREATE" -> createAccount(actor, payload);
+            case "ACCOUNT_UPDATE" -> updateAccount(actor, payload);
+            case "STUDENT_LIST" -> listStudents(actor, payload);
+            case "STUDENT_CREATE" -> createStudent(actor, payload);
+            case "STUDENT_UPDATE" -> updateStudent(actor, payload);
+            case "MANAGED_ORGANISATIONS" -> {
+                requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+                yield store.listManagedOrganisations();
+            }
             default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
         };
     }
@@ -308,6 +324,149 @@ final class WorkflowSocketHandlers {
         var items = store.listNotifications(actor.accountId());
         long unread = items.stream().filter(n -> !n.read()).count();
         return Map.of("unreadCount", unread, "items", items);
+    }
+
+    private static final Set<String> ALL_ROLES = Set.of(
+            "SINH_VIEN", "GIAO_VU", "PHO_KHOA", "TRUONG_KHOA", "NHAN_VIEN_DAO_TAO",
+            "PHO_PHONG_DAO_TAO", "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV", "HANH_CHINH", "BAN_GIAM_HIEU",
+            "GIANG_VIEN_HUONG_DAN", "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP",
+            "NGUOI_HUONG_DAN", "QUAN_TRI"
+    );
+    private static final Set<String> FACULTY_SCOPED_ROLES = Set.of(
+            "SINH_VIEN", "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU"
+    );
+    private static final Set<String> UNIT_SCOPED_ROLES = Set.of(
+            "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN"
+    );
+
+    private Object createAccount(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "QUAN_TRI");
+        AccountDraft raw = json.treeToValue(payload, AccountDraft.class);
+        AccountDraft clean = validateAndCleanAccount(raw, true, "HOAT_DONG");
+        return store.createManagedAccount(clean);
+    }
+
+    private Object updateAccount(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "QUAN_TRI");
+        long id = reqPositiveLong(payload, "id", "Mã tài khoản");
+        AccountDraft raw = json.treeToValue(payload, AccountDraft.class);
+        String status = raw == null || blank(raw.status()) ? "HOAT_DONG" : raw.status().trim();
+        if (!List.of("HOAT_DONG", "BI_KHOA").contains(status)) {
+            throw new IllegalArgumentException("Trạng thái tài khoản không hợp lệ.");
+        }
+        if (actor.accountId() == id && "BI_KHOA".equals(status)) {
+            throw new BusinessException("Không thể tự khóa tài khoản đang đăng nhập.");
+        }
+        AccountDraft clean = validateAndCleanAccount(raw, false, status);
+        return store.updateManagedAccount(id, clean);
+    }
+
+    private Object listStudents(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        String q = optText(payload, "q");
+        long requestedFaculty = payload != null && payload.has("facultyId") && !payload.get("facultyId").isNull()
+                ? payload.get("facultyId").asLong(0L) : 0L;
+        long faculty = store.scopedFaculty(actor.accountId(), requestedFaculty);
+        return store.listStudentProfiles(q, faculty <= 0 ? null : faculty);
+    }
+
+    private Object createStudent(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        StudentDraft raw = json.treeToValue(payload, StudentDraft.class);
+        StudentDraft clean = validateAndCleanStudent(raw, true);
+        store.requireFacultyScope(actor.accountId(), clean.facultyId());
+        return store.createStudentProfile(clean);
+    }
+
+    private Object updateStudent(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
+        long id = reqPositiveLong(payload, "id", "Mã sinh viên");
+        StudentDraft raw = json.treeToValue(payload, StudentDraft.class);
+        StudentDraft clean = validateAndCleanStudent(raw, false);
+        StudentProfile old = store.listStudentProfiles("", null).stream()
+                .filter(s -> s.id() == id)
+                .findFirst()
+                .orElseThrow(() -> new BusinessException("Không tìm thấy sinh viên."));
+        store.requireFacultyScope(actor.accountId(), old.facultyId());
+        store.requireFacultyScope(actor.accountId(), clean.facultyId());
+        return store.updateStudentProfile(id, clean);
+    }
+
+    private AccountDraft validateAndCleanAccount(AccountDraft d, boolean creating, String status) throws Exception {
+        if (d == null || blank(d.username()) || blank(d.fullName()) || blank(d.email()) || blank(d.role())) {
+            throw new IllegalArgumentException("Thiếu tên đăng nhập, họ tên, email hoặc vai trò.");
+        }
+        String username = d.username().trim();
+        String fullName = d.fullName().trim();
+        String email = d.email().trim();
+        String role = d.role().trim();
+        if (username.length() > 100 || fullName.length() > 150 || email.length() > 200) {
+            throw new IllegalArgumentException("Độ dài tên đăng nhập, họ tên hoặc email vượt giới hạn.");
+        }
+        if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            throw new IllegalArgumentException("Email không đúng định dạng.");
+        }
+        if (!ALL_ROLES.contains(role)) {
+            throw new IllegalArgumentException("Vai trò không hợp lệ.");
+        }
+        if (FACULTY_SCOPED_ROLES.contains(role) && d.facultyId() == null) {
+            throw new IllegalArgumentException("Vai trò này cần được gắn phạm vi Khoa.");
+        }
+        if (UNIT_SCOPED_ROLES.contains(role) && d.internshipUnitId() == null) {
+            throw new IllegalArgumentException("Vai trò này cần được gắn phạm vi đơn vị thực tập.");
+        }
+        if (d.facultyId() != null && d.internshipUnitId() != null) {
+            throw new IllegalArgumentException("Một vai trò chỉ được gắn một phạm vi.");
+        }
+        if (creating || !blank(d.password())) {
+            Passwords.validate(d.password() == null ? null : d.password().toCharArray());
+        }
+        if (d.facultyId() != null && store.listDepartments().stream().noneMatch(f -> f.id() == d.facultyId())) {
+            throw new IllegalArgumentException("Phạm vi khoa không tồn tại hoặc đã ngừng hoạt động.");
+        }
+        if (d.internshipUnitId() != null && store.listManagedOrganisations().stream()
+                .noneMatch(u -> u.id() == d.internshipUnitId() && "HOAT_DONG".equals(u.status()))) {
+            throw new IllegalArgumentException("Phạm vi đơn vị thực tập không tồn tại hoặc đã ngừng hoạt động.");
+        }
+        return new AccountDraft(username, d.password(), fullName, email, role, d.facultyId(), d.internshipUnitId(), status);
+    }
+
+    private StudentDraft validateAndCleanStudent(StudentDraft d, boolean creating) throws Exception {
+        if (d == null || blank(d.fullName()) || blank(d.email()) || blank(d.studentCode())
+                || blank(d.className()) || blank(d.major()) || d.facultyId() <= 0 || d.birthDate() == null) {
+            throw new IllegalArgumentException("Thiếu họ tên, email, mã sinh viên, khoa, lớp, ngành hoặc ngày sinh.");
+        }
+        String studentCode = d.studentCode().trim();
+        String className = d.className().trim();
+        String major = d.major().trim();
+        String fullName = d.fullName().trim();
+        String email = d.email().trim();
+        String username = d.username() == null ? "" : d.username().trim();
+        String studyStatus = blank(d.studyStatus()) ? "DANG_HOC" : d.studyStatus().trim();
+        if (studentCode.length() > 30 || className.length() > 50 || major.length() > 100
+                || fullName.length() > 150 || email.length() > 200) {
+            throw new IllegalArgumentException("Thông tin sinh viên vượt quá giới hạn độ dài.");
+        }
+        if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            throw new IllegalArgumentException("Email không đúng định dạng.");
+        }
+        if (d.birthDate().isAfter(LocalDate.now())) {
+            throw new IllegalArgumentException("Ngày sinh không thể ở tương lai.");
+        }
+        if (!List.of("DANG_HOC", "BAO_LUU", "THOI_HOC", "DA_TOT_NGHIEP").contains(studyStatus)) {
+            throw new IllegalArgumentException("Trạng thái học tập không hợp lệ.");
+        }
+        if (creating && (username.isEmpty() || username.length() > 100)) {
+            throw new IllegalArgumentException("Tên đăng nhập sinh viên không hợp lệ.");
+        }
+        if (creating || !blank(d.password())) {
+            Passwords.validate(d.password() == null ? null : d.password().toCharArray());
+        }
+        if (store.listDepartments().stream().noneMatch(f -> f.id() == d.facultyId())) {
+            throw new IllegalArgumentException("Khoa không tồn tại hoặc đã ngừng hoạt động.");
+        }
+        return new StudentDraft(username, d.password(), fullName, email, studentCode,
+                d.facultyId(), className, major, d.birthDate(), studyStatus);
     }
 
     private Command parseCommand(JsonNode payload) throws Exception {

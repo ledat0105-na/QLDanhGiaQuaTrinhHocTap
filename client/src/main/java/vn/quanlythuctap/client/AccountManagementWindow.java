@@ -1,0 +1,623 @@
+package vn.quanlythuctap.client;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import vn.quanlythuctap.api.InternshipRemote.Session;
+
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
+import java.awt.*;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
+
+final class AccountManagementWindow extends JDialog {
+    private static final List<RoleChoice> ROLE_CHOICES = List.of(
+            new RoleChoice("NHAN_VIEN_DAO_TAO", "Nhân viên phòng đào tạo"),
+            new RoleChoice("PHO_PHONG_DAO_TAO", "Phó phòng đào tạo"),
+            new RoleChoice("NHAN_VIEN_CTSV", "Nhân viên công tác sinh viên"),
+            new RoleChoice("PHO_PHONG_CTSV", "Phó phòng công tác sinh viên"),
+            new RoleChoice("GIAO_VU", "Giáo vụ khoa"),
+            new RoleChoice("TRUONG_KHOA", "Trưởng khoa"),
+            new RoleChoice("PHO_KHOA", "Phó khoa"),
+            new RoleChoice("GIANG_VIEN_HUONG_DAN", "Giảng viên hướng dẫn"),
+            new RoleChoice("HANH_CHINH", "Hành chính / Văn thư"),
+            new RoleChoice("BAN_GIAM_HIEU", "Ban giám hiệu"),
+            new RoleChoice("DON_VI_THUC_TAP", "Đơn vị thực tập"),
+            new RoleChoice("NGUOI_TIEP_NHAN", "Người tiếp nhận tại đơn vị"),
+            new RoleChoice("NGUOI_QUAN_LY_THUC_TAP", "Quản lý thực tập tại đơn vị"),
+            new RoleChoice("NGUOI_HUONG_DAN", "Người hướng dẫn tại đơn vị"),
+            new RoleChoice("QUAN_TRI", "Quản trị viên"),
+            new RoleChoice("SINH_VIEN", "Sinh viên")
+    );
+    private static final Set<String> FACULTY_ROLES = Set.of("SINH_VIEN", "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU");
+    private static final Set<String> UNIT_ROLES = Set.of(
+            "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN"
+    );
+
+    private record RoleChoice(String code, String label) {
+        @Override
+        public String toString() {
+            return label + " (" + code + ")";
+        }
+    }
+
+    private record RefItem(long id, String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private final AcademicCatalogApi api;
+    private final String token;
+    private final boolean isAdmin;
+    private final JTabbedPane tabs = new JTabbedPane();
+
+    private final DefaultTableModel accountModel = new DefaultTableModel(
+            new String[]{"ID", "Tên đăng nhập", "Họ tên", "Email", "Vai trò", "Phạm vi", "Trạng thái"}, 0) {
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
+    private final JTable accountTable = new JTable(accountModel);
+    private final JTextField accountSearch = new JTextField(18);
+    private final JButton accountRefresh = new JButton("Làm mới");
+    private final JButton accountCreate = new JButton("Thêm tài khoản");
+    private final JButton accountEdit = new JButton("Sửa tài khoản");
+    private final JLabel accountStatus = new JLabel("Đang tải danh sách tài khoản...");
+
+    private final DefaultTableModel studentModel = new DefaultTableModel(
+            new String[]{"ID", "MSSV", "Họ tên", "Khoa", "Lớp", "Ngành", "Ngày sinh", "Email", "Tài khoản", "Học tập", "TK"}, 0) {
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
+    private final JTable studentTable = new JTable(studentModel);
+    private final JComboBox<RefItem> studentFacultyFilter = new JComboBox<>();
+    private final JTextField studentSearch = new JTextField(18);
+    private final JButton studentRefresh = new JButton("Lọc / Làm mới");
+    private final JButton studentCreate = new JButton("Thêm sinh viên");
+    private final JButton studentEdit = new JButton("Sửa sinh viên");
+    private final JLabel studentStatus = new JLabel("Đang tải danh sách sinh viên...");
+
+    private List<JsonNode> accounts = List.of();
+    private List<JsonNode> students = List.of();
+    private List<RefItem> activeFaculties = List.of();
+    private List<RefItem> activeUnits = List.of();
+
+    AccountManagementWindow(Frame owner, AcademicCatalogApi api, Session session) {
+        super(owner, "Quản lý tài khoản & Sinh viên", ModalityType.APPLICATION_MODAL);
+        UiTheme.installGlobalDefaults();
+        this.api = api;
+        this.token = session.token();
+        this.isAdmin = "QUAN_TRI".equals(session.role());
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        setLayout(new BorderLayout(8, 8));
+        getContentPane().setBackground(UiTheme.BG_APP);
+        setMinimumSize(new Dimension(1080, 640));
+
+        if (isAdmin) {
+            tabs.addTab("Tài khoản nhân viên / hệ thống", buildAccountPanel());
+        }
+        tabs.addTab("Sinh viên (Khoa / Lớp / Tài khoản)", buildStudentPanel());
+        tabs.addChangeListener(e -> reloadSelectedTab());
+        add(tabs, BorderLayout.CENTER);
+
+        pack();
+        setSize(1140, 680);
+        setLocationRelativeTo(owner);
+        reloadSelectedTab();
+    }
+
+    private JPanel buildAccountPanel() {
+        var panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBackground(UiTheme.BG_APP);
+        panel.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+
+        UiTheme.styleInput(accountSearch);
+        UiTheme.styleSecondaryButton(accountRefresh);
+        UiTheme.stylePrimaryButton(accountCreate);
+        UiTheme.styleSecondaryButton(accountEdit);
+
+        var top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        top.setOpaque(false);
+        top.add(new JLabel("Tìm nhanh:"));
+        top.add(accountSearch);
+        top.add(accountRefresh);
+        panel.add(top, BorderLayout.NORTH);
+
+        accountTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        accountTable.setAutoCreateRowSorter(true);
+        UiTheme.styleTable(accountTable, 6);
+        hideIdColumn(accountTable);
+        var scroll = new JScrollPane(accountTable);
+        UiTheme.styleScroll(scroll);
+        panel.add(scroll, BorderLayout.CENTER);
+
+        var bottom = new JPanel(new BorderLayout(8, 6));
+        bottom.setOpaque(false);
+        var btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        btns.setOpaque(false);
+        btns.add(accountCreate);
+        btns.add(accountEdit);
+        bottom.add(btns, BorderLayout.WEST);
+        accountStatus.setForeground(UiTheme.TEXT_SECONDARY);
+        bottom.add(accountStatus, BorderLayout.EAST);
+        panel.add(bottom, BorderLayout.SOUTH);
+
+        accountSearch.addActionListener(e -> renderAccounts());
+        accountRefresh.addActionListener(e -> reloadAccounts());
+        accountCreate.addActionListener(e -> openAccountDialog(null));
+        accountEdit.addActionListener(e -> {
+            JsonNode selected = selectedItem(accountTable, accounts);
+            if (selected != null) openAccountDialog(selected);
+        });
+        accountTable.getSelectionModel().addListSelectionListener(e ->
+                accountEdit.setEnabled(accountTable.getSelectedRow() >= 0));
+        accountEdit.setEnabled(false);
+        return panel;
+    }
+
+    private JPanel buildStudentPanel() {
+        var panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBackground(UiTheme.BG_APP);
+        panel.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+
+        UiTheme.styleCombo(studentFacultyFilter);
+        UiTheme.styleInput(studentSearch);
+        UiTheme.styleSecondaryButton(studentRefresh);
+        UiTheme.stylePrimaryButton(studentCreate);
+        UiTheme.styleSecondaryButton(studentEdit);
+
+        var top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        top.setOpaque(false);
+        top.add(new JLabel("Khoa:"));
+        top.add(studentFacultyFilter);
+        top.add(new JLabel("Từ khóa (MSSV / Tên / Lớp):"));
+        top.add(studentSearch);
+        top.add(studentRefresh);
+        panel.add(top, BorderLayout.NORTH);
+
+        studentTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        studentTable.setAutoCreateRowSorter(true);
+        UiTheme.styleTable(studentTable, 10);
+        hideIdColumn(studentTable);
+        var scroll = new JScrollPane(studentTable);
+        UiTheme.styleScroll(scroll);
+        panel.add(scroll, BorderLayout.CENTER);
+
+        var bottom = new JPanel(new BorderLayout(8, 6));
+        bottom.setOpaque(false);
+        var btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        btns.setOpaque(false);
+        btns.add(studentCreate);
+        btns.add(studentEdit);
+        bottom.add(btns, BorderLayout.WEST);
+        studentStatus.setForeground(UiTheme.TEXT_SECONDARY);
+        bottom.add(studentStatus, BorderLayout.EAST);
+        panel.add(bottom, BorderLayout.SOUTH);
+
+        studentSearch.addActionListener(e -> reloadStudents());
+        studentRefresh.addActionListener(e -> reloadStudents());
+        studentCreate.addActionListener(e -> openStudentDialog(null));
+        studentEdit.addActionListener(e -> {
+            JsonNode selected = selectedItem(studentTable, students);
+            if (selected != null) openStudentDialog(selected);
+        });
+        studentTable.getSelectionModel().addListSelectionListener(e ->
+                studentEdit.setEnabled(studentTable.getSelectedRow() >= 0));
+        studentEdit.setEnabled(false);
+        return panel;
+    }
+
+    private void reloadSelectedTab() {
+        if (isAdmin && tabs.getSelectedIndex() == 0) {
+            reloadAccounts();
+        } else {
+            reloadStudents();
+        }
+    }
+
+    private void reloadAccounts() {
+        accountStatus.setText("Đang tải tài khoản...");
+        setAccountButtonsEnabled(false);
+        new SwingWorker<AccountSnapshot, Void>() {
+            @Override
+            protected AccountSnapshot doInBackground() throws Exception {
+                var refs = loadRefs();
+                var list = api.listAccounts(token);
+                return new AccountSnapshot(refs.faculties, refs.units, list);
+            }
+
+            @Override
+            protected void done() {
+                setAccountButtonsEnabled(true);
+                try {
+                    var data = get();
+                    activeFaculties = data.faculties;
+                    activeUnits = data.units;
+                    accounts = data.accounts;
+                    renderAccounts();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    accountStatus.setText("Lỗi tải tài khoản: " + rootMessage(ex));
+                }
+            }
+        }.execute();
+    }
+
+    private void renderAccounts() {
+        String q = accountSearch.getText().trim().toLowerCase(Locale.ROOT);
+        Map<Long, String> facMap = new HashMap<>();
+        for (RefItem f : activeFaculties) facMap.put(f.id(), f.label());
+        Map<Long, String> unitMap = new HashMap<>();
+        for (RefItem u : activeUnits) unitMap.put(u.id(), u.label());
+
+        accountModel.setRowCount(0);
+        for (JsonNode row : accounts) {
+            String username = text(row, "username");
+            String fullName = text(row, "fullName");
+            String email = text(row, "email");
+            String role = text(row, "role");
+            if (!q.isBlank() && !(username + " " + fullName + " " + email + " " + role)
+                    .toLowerCase(Locale.ROOT).contains(q)) {
+                continue;
+            }
+            String scope = "-";
+            if (row.has("facultyId") && !row.get("facultyId").isNull()) {
+                long fid = row.get("facultyId").asLong(0);
+                scope = facMap.getOrDefault(fid, "Khoa #" + fid);
+            } else if (row.has("internshipUnitId") && !row.get("internshipUnitId").isNull()) {
+                long uid = row.get("internshipUnitId").asLong(0);
+                scope = unitMap.getOrDefault(uid, "Đơn vị #" + uid);
+            }
+            accountModel.addRow(new Object[]{
+                    row.path("id").asLong(),
+                    username,
+                    fullName,
+                    email,
+                    role,
+                    scope,
+                    text(row, "status")
+            });
+        }
+        accountEdit.setEnabled(accountTable.getSelectedRow() >= 0);
+        accountStatus.setText("Hiển thị " + accountModel.getRowCount() + " / " + accounts.size() + " tài khoản.");
+    }
+
+    private void reloadStudents() {
+        studentStatus.setText("Đang tải sinh viên...");
+        setStudentButtonsEnabled(false);
+        RefItem selectedFac = (RefItem) studentFacultyFilter.getSelectedItem();
+        Long filterFacultyId = selectedFac != null && selectedFac.id() > 0 ? selectedFac.id() : null;
+        String query = studentSearch.getText().trim();
+        new SwingWorker<StudentSnapshot, Void>() {
+            @Override
+            protected StudentSnapshot doInBackground() throws Exception {
+                var refs = loadRefs();
+                var list = api.listStudents(token, query, filterFacultyId);
+                return new StudentSnapshot(refs.faculties, refs.units, list);
+            }
+
+            @Override
+            protected void done() {
+                setStudentButtonsEnabled(true);
+                try {
+                    var data = get();
+                    activeFaculties = data.faculties;
+                    activeUnits = data.units;
+                    refreshStudentFacultyFilter(filterFacultyId);
+                    students = data.students;
+                    renderStudents();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    studentStatus.setText("Lỗi tải sinh viên: " + rootMessage(ex));
+                }
+            }
+        }.execute();
+    }
+
+    private void refreshStudentFacultyFilter(Long keepId) {
+        studentFacultyFilter.removeAllItems();
+        studentFacultyFilter.addItem(new RefItem(0, "Tất cả các khoa"));
+        int selectedIndex = 0;
+        for (int i = 0; i < activeFaculties.size(); i++) {
+            RefItem item = activeFaculties.get(i);
+            studentFacultyFilter.addItem(item);
+            if (keepId != null && item.id() == keepId) {
+                selectedIndex = i + 1;
+            }
+        }
+        studentFacultyFilter.setSelectedIndex(selectedIndex);
+    }
+
+    private void renderStudents() {
+        studentModel.setRowCount(0);
+        for (JsonNode row : students) {
+            studentModel.addRow(new Object[]{
+                    row.path("id").asLong(),
+                    text(row, "studentCode"),
+                    text(row, "fullName"),
+                    text(row, "facultyName"),
+                    text(row, "className"),
+                    text(row, "major"),
+                    text(row, "birthDate"),
+                    text(row, "email"),
+                    text(row, "username"),
+                    text(row, "studyStatus"),
+                    text(row, "accountStatus")
+            });
+        }
+        studentEdit.setEnabled(studentTable.getSelectedRow() >= 0);
+        studentStatus.setText("Tổng " + students.size() + " sinh viên.");
+    }
+
+    private void openAccountDialog(JsonNode existing) {
+        boolean creating = existing == null;
+        var usernameField = new JTextField(creating ? "" : text(existing, "username"), 22);
+        var passwordField = new JPasswordField(22);
+        var fullNameField = new JTextField(creating ? "" : text(existing, "fullName"), 22);
+        var emailField = new JTextField(creating ? "" : text(existing, "email"), 22);
+
+        var roleCombo = new JComboBox<>(ROLE_CHOICES.toArray(RoleChoice[]::new));
+        if (!creating) {
+            String currentRole = text(existing, "role");
+            for (int i = 0; i < ROLE_CHOICES.size(); i++) {
+                if (ROLE_CHOICES.get(i).code().equals(currentRole)) {
+                    roleCombo.setSelectedIndex(i);
+                    break;
+                }
+            }
+        }
+
+        var facultyCombo = new JComboBox<RefItem>();
+        for (RefItem f : activeFaculties) facultyCombo.addItem(f);
+        if (!creating && existing.has("facultyId") && !existing.get("facultyId").isNull()) {
+            selectRefItem(facultyCombo, existing.get("facultyId").asLong());
+        }
+
+        var unitCombo = new JComboBox<RefItem>();
+        for (RefItem u : activeUnits) unitCombo.addItem(u);
+        if (!creating && existing.has("internshipUnitId") && !existing.get("internshipUnitId").isNull()) {
+            selectRefItem(unitCombo, existing.get("internshipUnitId").asLong());
+        }
+
+        var statusCombo = new JComboBox<>(new String[]{"HOAT_DONG", "BI_KHOA"});
+        if (!creating) statusCombo.setSelectedItem(text(existing, "status"));
+
+        Runnable syncScope = () -> {
+            RoleChoice selected = (RoleChoice) roleCombo.getSelectedItem();
+            String code = selected == null ? "" : selected.code();
+            facultyCombo.setEnabled(FACULTY_ROLES.contains(code));
+            unitCombo.setEnabled(UNIT_ROLES.contains(code));
+        };
+        roleCombo.addActionListener(e -> syncScope.run());
+        syncScope.run();
+
+        var form = new JPanel(new GridLayout(0, 2, 8, 8));
+        form.add(new JLabel("Tên đăng nhập:"));
+        form.add(usernameField);
+        form.add(new JLabel(creating ? "Mật khẩu (tối thiểu 8 ký tự, Hoa/thường/số):" : "Mật khẩu mới (để trống nếu giữ nguyên):"));
+        form.add(passwordField);
+        form.add(new JLabel("Họ và tên:"));
+        form.add(fullNameField);
+        form.add(new JLabel("Email:"));
+        form.add(emailField);
+        form.add(new JLabel("Vai trò:"));
+        form.add(roleCombo);
+        form.add(new JLabel("Phạm vi Khoa (nếu vai trò thuộc Khoa/SV):"));
+        form.add(facultyCombo);
+        form.add(new JLabel("Phạm vi Đơn vị thực tập (nếu thuộc Đơn vị):"));
+        form.add(unitCombo);
+        if (!creating) {
+            form.add(new JLabel("Trạng thái:"));
+            form.add(statusCombo);
+        }
+
+        int choice = JOptionPane.showConfirmDialog(
+                this, form, creating ? "Thêm tài khoản mới" : "Cập nhật tài khoản",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (choice != JOptionPane.OK_OPTION) return;
+
+        RoleChoice selectedRole = (RoleChoice) roleCombo.getSelectedItem();
+        String roleCode = selectedRole == null ? "" : selectedRole.code();
+        Long facultyId = FACULTY_ROLES.contains(roleCode) && facultyCombo.getSelectedItem() != null
+                ? ((RefItem) facultyCombo.getSelectedItem()).id() : null;
+        Long unitId = UNIT_ROLES.contains(roleCode) && unitCombo.getSelectedItem() != null
+                ? ((RefItem) unitCombo.getSelectedItem()).id() : null;
+
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("username", usernameField.getText().trim());
+        values.put("password", new String(passwordField.getPassword()));
+        values.put("fullName", fullNameField.getText().trim());
+        values.put("email", emailField.getText().trim());
+        values.put("role", roleCode);
+        values.put("facultyId", facultyId);
+        values.put("internshipUnitId", unitId);
+        if (!creating) {
+            values.put("status", statusCombo.getSelectedItem());
+        }
+
+        Long id = creating ? null : existing.path("id").asLong();
+        saveAsync(() -> api.saveAccount(id, token, values), this::reloadAccounts, accountStatus);
+    }
+
+    private void openStudentDialog(JsonNode existing) {
+        boolean creating = existing == null;
+        var usernameField = new JTextField(creating ? "" : text(existing, "username"), 22);
+        usernameField.setEnabled(creating);
+        var passwordField = new JPasswordField(22);
+        var fullNameField = new JTextField(creating ? "" : text(existing, "fullName"), 22);
+        var emailField = new JTextField(creating ? "" : text(existing, "email"), 22);
+        var codeField = new JTextField(creating ? "" : text(existing, "studentCode"), 22);
+        var facultyCombo = new JComboBox<RefItem>();
+        for (RefItem f : activeFaculties) facultyCombo.addItem(f);
+        if (!creating) selectRefItem(facultyCombo, existing.path("facultyId").asLong());
+        var classField = new JTextField(creating ? "" : text(existing, "className"), 22);
+        var majorField = new JTextField(creating ? "" : text(existing, "major"), 22);
+        var birthField = new JTextField(creating ? "2004-01-01" : text(existing, "birthDate"), 22);
+        var studyCombo = new JComboBox<>(new String[]{"DANG_HOC", "BAO_LUU", "THOI_HOC", "DA_TOT_NGHIEP"});
+        if (!creating) studyCombo.setSelectedItem(text(existing, "studyStatus"));
+
+        var form = new JPanel(new GridLayout(0, 2, 8, 8));
+        form.add(new JLabel("Tên đăng nhập:"));
+        form.add(usernameField);
+        form.add(new JLabel(creating ? "Mật khẩu (tối thiểu 8 ký tự, Hoa/thường/số):" : "Mật khẩu mới (để trống nếu giữ nguyên):"));
+        form.add(passwordField);
+        form.add(new JLabel("Mã sinh viên (MSSV):"));
+        form.add(codeField);
+        form.add(new JLabel("Họ và tên:"));
+        form.add(fullNameField);
+        form.add(new JLabel("Email:"));
+        form.add(emailField);
+        form.add(new JLabel("Khoa:"));
+        form.add(facultyCombo);
+        form.add(new JLabel("Lớp hành chính (VD: CTK04):"));
+        form.add(classField);
+        form.add(new JLabel("Ngành học:"));
+        form.add(majorField);
+        form.add(new JLabel("Ngày sinh (yyyy-MM-dd):"));
+        form.add(birthField);
+        form.add(new JLabel("Trạng thái học tập:"));
+        form.add(studyCombo);
+
+        int choice = JOptionPane.showConfirmDialog(
+                this, form, creating ? "Thêm sinh viên mới" : "Cập nhật thông tin sinh viên",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (choice != JOptionPane.OK_OPTION) return;
+
+        LocalDate birthDate;
+        try {
+            birthDate = LocalDate.parse(birthField.getText().trim());
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Ngày sinh phải đúng định dạng yyyy-MM-dd (ví dụ 2004-09-15).",
+                    "Dữ liệu không hợp lệ", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        RefItem selectedFaculty = (RefItem) facultyCombo.getSelectedItem();
+        if (selectedFaculty == null) {
+            JOptionPane.showMessageDialog(this, "Chưa có Khoa hoạt động để gán cho sinh viên.",
+                    "Thiếu Khoa", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("username", usernameField.getText().trim());
+        values.put("password", new String(passwordField.getPassword()));
+        values.put("fullName", fullNameField.getText().trim());
+        values.put("email", emailField.getText().trim());
+        values.put("studentCode", codeField.getText().trim());
+        values.put("facultyId", selectedFaculty.id());
+        values.put("className", classField.getText().trim());
+        values.put("major", majorField.getText().trim());
+        values.put("birthDate", birthDate.toString());
+        values.put("studyStatus", studyCombo.getSelectedItem());
+
+        Long id = creating ? null : existing.path("id").asLong();
+        saveAsync(() -> api.saveStudent(id, token, values), this::reloadStudents, studentStatus);
+    }
+
+    private void saveAsync(ThrowingTask action, Runnable onSuccess, JLabel statusLabel) {
+        statusLabel.setText("Đang lưu...");
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                action.run();
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    onSuccess.run();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    String msg = rootMessage(ex);
+                    statusLabel.setText("Lỗi: " + msg);
+                    JOptionPane.showMessageDialog(AccountManagementWindow.this, msg,
+                            "Không thể lưu", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
+    private Refs loadRefs() throws Exception {
+        var faculties = new ArrayList<RefItem>();
+        for (JsonNode f : api.list("khoa", token)) {
+            if ("HOAT_DONG".equals(text(f, "status"))) {
+                faculties.add(new RefItem(f.path("id").asLong(), text(f, "code") + " - " + text(f, "name")));
+            }
+        }
+        var units = new ArrayList<RefItem>();
+        for (JsonNode u : api.listManagedOrganisations(token)) {
+            if ("HOAT_DONG".equals(text(u, "status"))) {
+                units.add(new RefItem(u.path("id").asLong(), text(u, "name")));
+            }
+        }
+        return new Refs(faculties, units);
+    }
+
+    private static void selectRefItem(JComboBox<RefItem> combo, long id) {
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            if (combo.getItemAt(i).id() == id) {
+                combo.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
+    private JsonNode selectedItem(JTable table, List<JsonNode> items) {
+        int viewRow = table.getSelectedRow();
+        if (viewRow < 0) return null;
+        int modelRow = table.convertRowIndexToModel(viewRow);
+        long id = ((Number) table.getModel().getValueAt(modelRow, 0)).longValue();
+        for (JsonNode item : items) {
+            if (item.path("id").asLong() == id) return item;
+        }
+        return null;
+    }
+
+    private static void hideIdColumn(JTable table) {
+        table.getColumnModel().getColumn(0).setMinWidth(0);
+        table.getColumnModel().getColumn(0).setMaxWidth(0);
+    }
+
+    private void setAccountButtonsEnabled(boolean enabled) {
+        accountRefresh.setEnabled(enabled);
+        accountCreate.setEnabled(enabled);
+        accountEdit.setEnabled(enabled && accountTable.getSelectedRow() >= 0);
+    }
+
+    private void setStudentButtonsEnabled(boolean enabled) {
+        studentRefresh.setEnabled(enabled);
+        studentCreate.setEnabled(enabled);
+        studentEdit.setEnabled(enabled && studentTable.getSelectedRow() >= 0);
+    }
+
+    private static String text(JsonNode node, String field) {
+        return node == null || node.path(field).isMissingNode() || node.path(field).isNull()
+                ? "" : node.path(field).asText("");
+    }
+
+    private static String rootMessage(Throwable ex) {
+        Throwable cur = ex;
+        while (cur.getCause() != null) cur = cur.getCause();
+        return cur.getMessage() == null ? cur.toString() : cur.getMessage();
+    }
+
+    private record Refs(List<RefItem> faculties, List<RefItem> units) {}
+    private record AccountSnapshot(List<RefItem> faculties, List<RefItem> units, List<JsonNode> accounts) {}
+    private record StudentSnapshot(List<RefItem> faculties, List<RefItem> units, List<JsonNode> students) {}
+
+    @FunctionalInterface
+    private interface ThrowingTask {
+        void run() throws Exception;
+    }
+}

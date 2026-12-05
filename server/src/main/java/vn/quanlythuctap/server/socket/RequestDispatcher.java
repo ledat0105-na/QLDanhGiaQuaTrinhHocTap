@@ -57,7 +57,8 @@ public final class RequestDispatcher {
             "WF_DOSSIER_ADJUST", "WF_DOSSIER_VERIFY", "WF_DOSSIER_FACULTY_REVIEW",
             "WF_CREDIT_THRESHOLD_SAVE", "WF_CREDIT_SAVE", "WF_CREDIT_VERIFY", "WF_CREDIT_PROPOSE",
             "NOTIFICATIONS_READ",
-            "TRACKING_UNIT_CONFIRM", "TRACKING_FACULTY_REVIEW", "TRACKING_FACULTY_APPROVE", "TRACKING_ACADEMIC_RECORD"
+            "TRACKING_UNIT_CONFIRM", "TRACKING_FACULTY_REVIEW", "TRACKING_FACULTY_APPROVE", "TRACKING_ACADEMIC_RECORD",
+            "ACCOUNT_CREATE", "ACCOUNT_UPDATE", "STUDENT_CREATE", "STUDENT_UPDATE"
     );
 
     private record CachedResponse(Response response, long createdAtMs) {}
@@ -360,7 +361,10 @@ public final class RequestDispatcher {
                  "WF_STUDENT_SUBMISSION_CHECK",
                  "NOTIFICATIONS_LIST", "NOTIFICATIONS_READ",
                  "TRACKING_UNIT_CONFIRM", "TRACKING_FACULTY_REVIEW",
-                 "TRACKING_FACULTY_APPROVE", "TRACKING_ACADEMIC_RECORD" -> {
+                 "TRACKING_FACULTY_APPROVE", "TRACKING_ACADEMIC_RECORD",
+                 "ACCOUNT_LIST", "ACCOUNT_CREATE", "ACCOUNT_UPDATE",
+                 "STUDENT_LIST", "STUDENT_CREATE", "STUDENT_UPDATE",
+                 "MANAGED_ORGANISATIONS" -> {
                 if (workflowHandlers == null) {
                     throw new BusinessException("Dịch vụ Quy trình bàn giao chưa được kích hoạt.");
                 }
