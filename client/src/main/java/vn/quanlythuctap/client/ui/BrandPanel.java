@@ -35,11 +35,13 @@ public class BrandPanel extends JPanel {
         add(sub);
         add(Box.createVerticalStrut(UiTheme.SP_4));
         for (String bullet : bullets) {
-            JLabel l = new JLabel(bullet, Icons.checkCircle(18, new Color(255, 255, 255, 60)), JLabel.LEFT);
+            JLabel l = new JLabel("<html><body style='width:340px'>" + bullet + "</body></html>",
+                    Icons.checkCircle(18, new Color(255, 255, 255, 70)), JLabel.LEFT);
             l.setIconTextGap(10);
             l.setFont(UiTheme.FONT_BODY);
             l.setForeground(new Color(226, 232, 240));
             l.setAlignmentX(LEFT_ALIGNMENT);
+            l.setMaximumSize(new Dimension(420, 44));
             add(l);
             add(Box.createVerticalStrut(UiTheme.SP_1 + 2));
         }

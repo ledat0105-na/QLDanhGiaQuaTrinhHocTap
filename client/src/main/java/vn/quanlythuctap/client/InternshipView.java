@@ -131,10 +131,14 @@ final class InternshipView extends JFrame {
         screen.setBackground(UiTheme.BG_APP);
         var headerBar = new JPanel(new BorderLayout(12, 6));
         headerBar.setBackground(UiTheme.BG_HEADER);
-        headerBar.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+        headerBar.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
+        var brandLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        brandLeft.setOpaque(false);
+        brandLeft.add(new JLabel(vn.quanlythuctap.client.ui.Icons.logo(28)));
         account.setFont(UiTheme.FONT_SUBTITLE);
         account.setForeground(Color.WHITE);
-        headerBar.add(account, BorderLayout.WEST);
+        brandLeft.add(account);
+        headerBar.add(brandLeft, BorderLayout.WEST);
 
         var actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         actions.setOpaque(false);
@@ -144,37 +148,45 @@ final class InternshipView extends JFrame {
         screen.add(headerBar, BorderLayout.NORTH);
 
         dossierPage.setBackground(UiTheme.BG_APP);
-        dossierPage.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        dossierPage.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
         UiTheme.styleTable(table, 5);
         var dossierScroll = new JScrollPane(table);
         UiTheme.styleScroll(dossierScroll);
-        dossierPage.add(dossierScroll);
+        var dossierCard = new vn.quanlythuctap.client.ui.RoundedPanel(new BorderLayout(0, UiTheme.SP_1), UiTheme.SP_2);
+        var dossierTitle = new JLabel("Danh sách hồ sơ thực tập");
+        dossierTitle.setFont(UiTheme.FONT_SUBTITLE);
+        dossierTitle.setForeground(UiTheme.TEXT_PRIMARY);
+        dossierCard.add(dossierTitle, BorderLayout.NORTH);
+        dossierCard.add(dossierScroll, BorderLayout.CENTER);
+        dossierPage.add(dossierCard, BorderLayout.CENTER);
 
         roundPage.setBackground(UiTheme.BG_APP);
-        roundPage.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        roundPage.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
         UiTheme.styleSecondaryButton(refreshRounds);
         UiTheme.stylePrimaryButton(createRound);
         UiTheme.styleSecondaryButton(previousRoundPage);
         UiTheme.styleSecondaryButton(nextRoundPage);
         var roundActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-        roundActions.setBackground(UiTheme.BG_APP);
+        roundActions.setOpaque(false);
         for (var item : new JButton[]{refreshRounds, createRound})
             roundActions.add(item);
-        roundPage.add(roundActions, BorderLayout.NORTH);
         roundTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         roundTable.setAutoCreateRowSorter(true);
         UiTheme.styleTable(roundTable, 5);
         var roundScroll = new JScrollPane(roundTable);
         UiTheme.styleScroll(roundScroll);
-        roundPage.add(roundScroll, BorderLayout.CENTER);
-        var roundPaging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 6));
-        roundPaging.setBackground(UiTheme.BG_APP);
+        var roundPaging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
+        roundPaging.setOpaque(false);
         roundPaging.add(previousRoundPage);
         roundPaging.add(roundPageInfo);
         roundPaging.add(nextRoundPage);
-        roundPage.add(roundPaging, BorderLayout.SOUTH);
+        var roundCard = new vn.quanlythuctap.client.ui.RoundedPanel(new BorderLayout(0, UiTheme.SP_1), UiTheme.SP_2);
+        roundCard.add(roundActions, BorderLayout.NORTH);
+        roundCard.add(roundScroll, BorderLayout.CENTER);
+        roundCard.add(roundPaging, BorderLayout.SOUTH);
+        roundPage.add(roundCard, BorderLayout.CENTER);
         previousRoundPage.addActionListener(event -> setRoundPage(roundPageIndex - 1));
         nextRoundPage.addActionListener(event -> setRoundPage(roundPageIndex + 1));
 
@@ -302,6 +314,8 @@ final class InternshipView extends JFrame {
     void setConnectionStatus(String text, Color color) {
         connectionStatus.setText(text);
         connectionStatus.setForeground(color);
+        connectionStatus.setIcon(vn.quanlythuctap.client.ui.Icons.dot(10, color));
+        connectionStatus.setIconTextGap(8);
     }
 
     void showRows(Dossier[] rows) {

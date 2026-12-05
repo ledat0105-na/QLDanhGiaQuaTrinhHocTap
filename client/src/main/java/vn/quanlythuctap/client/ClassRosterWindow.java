@@ -94,10 +94,14 @@ final class ClassRosterWindow extends JDialog {
         JsonNode course = courseClass.path("course");
         var title = new JLabel(courseClass.path("code").asText() + " — "
                 + course.path("code").asText() + " " + course.path("name").asText());
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 16f));
+        title.setFont(UiTheme.FONT_SUBTITLE);
+        title.setForeground(Color.WHITE);
         updateClassSummary(courseClass.path("siSo").asInt());
+        classSummary.setForeground(new Color(203, 213, 225));
+        classSummary.setFont(UiTheme.FONT_SMALL);
         var panel = new JPanel(new GridLayout(0, 1, 4, 4));
-        panel.setBorder(BorderFactory.createEmptyBorder(10, 12, 6, 12));
+        panel.setBackground(UiTheme.BG_HEADER);
+        panel.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
         panel.add(title);
         panel.add(classSummary);
         return panel;
