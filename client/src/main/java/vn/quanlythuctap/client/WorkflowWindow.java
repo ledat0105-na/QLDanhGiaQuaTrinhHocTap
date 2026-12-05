@@ -31,6 +31,8 @@ final class WorkflowWindow extends JFrame {
     private final JComboBox<Entry> targets=new JComboBox<>();
     private final JComboBox<Action> actions=new JComboBox<>();
     private final JTextArea history=new JTextArea(22,80);
+    private final JPanel historyTimeline=new JPanel();
+    private final JScrollPane historyScroll=new JScrollPane(historyTimeline);
     private final JLabel message=new JLabel(" ");
     private final JButton execute=new JButton("Thực hiện"),refresh=new JButton("Tải lại"),upload=new JButton("Tải minh chứng");
     private final JPanel creditPanel=new JPanel(new BorderLayout(6,6));
@@ -98,9 +100,12 @@ final class WorkflowWindow extends JFrame {
 
         history.setEditable(false);history.setFont(UiTheme.FONT_BODY);history.setBackground(UiTheme.BG_CARD);
         history.setBorder(BorderFactory.createEmptyBorder(12,14,12,14));
+        historyTimeline.setLayout(new BoxLayout(historyTimeline,BoxLayout.Y_AXIS));
+        historyTimeline.setBackground(UiTheme.BG_APP);
+        historyTimeline.setBorder(BorderFactory.createEmptyBorder(8,8,8,8));
         buildCreditPanel();
         buildBghDashboard();
-        var historyScroll=new JScrollPane(history);UiTheme.styleScroll(historyScroll);
+        UiTheme.styleScroll(historyScroll);
         var historyCard=new RoundedPanel(new BorderLayout(0,UiTheme.SP_1),UiTheme.SP_2);
         var historyTitle=new JLabel("Lịch sử bàn giao & xử lý quy trình");
         historyTitle.setFont(UiTheme.FONT_SUBTITLE);historyTitle.setForeground(UiTheme.TEXT_PRIMARY);
@@ -228,7 +233,9 @@ final class WorkflowWindow extends JFrame {
         boolean hideUploadForPdtPrelim=mode.getSelectedIndex()==1&&Set.of("NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO").contains(actor.role());
         upload.setVisible(mode.getSelectedIndex()!=2&&id()!=0&&!hideUploadForPdtPrelim);
         if(i<0||i>=visibleRows.size()){
-            history.setText(queueFilter.getSelectedIndex()==1?"Không còn việc nào cần bạn xử lý ở mục này.":"");
+            String emptyMsg=queueFilter.getSelectedIndex()==1?"Không còn việc nào cần bạn xử lý ở mục này.":"Chưa chọn hồ sơ / sinh viên.";
+            history.setText(emptyMsg);
+            renderTimeline(List.of(),emptyMsg);
             stageBadge.setText(queueFilter.getSelectedIndex()==1?"Đã xong hết":"Chưa chọn");
             stageBadge.setTone(queueFilter.getSelectedIndex()==1?vn.quanlythuctap.client.ui.UiTheme.Tone.SUCCESS:vn.quanlythuctap.client.ui.UiTheme.Tone.NEUTRAL);
             actions.setVisible(false);execute.setVisible(false);execute.setEnabled(false);return;
@@ -239,7 +246,9 @@ final class WorkflowWindow extends JFrame {
         StringBuilder text=new StringBuilder(targets.getSelectedItem()+"\n"+stage+"\n");
         String waitingOn="";
         var transfers=row.path("process").path("transfers");
+        var events=new ArrayList<JsonNode>();
         for(var event:transfers){
+            events.add(event);
             text.append("\n").append(event.path("at").asText()).append(" · ").append(event.path("senderName").asText()).append(" → ");
             var recips=new StringBuilder();
             for(var r:event.path("recipients")){text.append(r.path("name").asText()).append("; ");if(recips.length()>0)recips.append(", ");recips.append(r.path("role").asText());}
@@ -247,6 +256,7 @@ final class WorkflowWindow extends JFrame {
             text.append("\n").append(event.path("note").asText());
         }
         history.setText(text.toString());history.setCaretPosition(0);
+        renderTimeline(events,null);
         String badgeText=avail.isEmpty()&&!waitingOn.isBlank()?"Đang chờ: "+waitingOn:(stage.isBlank()?row.path("dossier").path("status").asText("Sẵn sàng"):stage);
         stageBadge.setText(badgeText);stageBadge.setTone(avail.isEmpty()&&!waitingOn.isBlank()?vn.quanlythuctap.client.ui.UiTheme.Tone.WARNING:UiTheme.toneOf(badgeText));
         boolean hasActions=actions.getItemCount()>0;
@@ -562,16 +572,62 @@ final class WorkflowWindow extends JFrame {
     private void openNotificationsDialog(){
         if(socket==null)return;
         work(()->socket.send("NOTIFICATIONS_LIST",actor.token(),null).payload(),res->{
-            var sb=new StringBuilder();
+            var items=new ArrayList<UiDialog.NotificationItem>();
             for(var item:res.path("items")){
-                sb.append(item.path("read").asBoolean()?"[Đã đọc] ":"[MỚI] ")
-                  .append(item.path("title").asText()).append("\n")
-                  .append("  ").append(item.path("message").asText()).append("\n\n");
+                items.add(new UiDialog.NotificationItem(
+                        item.path("title").asText(),
+                        item.path("message").asText(),
+                        formatTime(item.path("createdAt").asText()),
+                        item.path("read").asBoolean()));
             }
-            UiDialog.info(this,"Thông báo bàn giao",sb.length()==0?"Hiện chưa có thông báo mới.":sb.toString());
+            UiDialog.notifications(this,"Thông báo bàn giao",items);
             if(res.path("unreadCount").asInt(0)>0){
                 work(()->socket.send("NOTIFICATIONS_READ",actor.token(),Map.of()).payload(),r->refreshNotifications());
             }
         });
+    }
+    private void renderTimeline(List<JsonNode> events,String emptyMsg){
+        historyTimeline.removeAll();
+        if(events.isEmpty()){
+            var card=new RoundedPanel(new BorderLayout(),UiTheme.SP_2);
+            var lbl=new JLabel(emptyMsg!=null?emptyMsg:"Chưa có lịch sử bàn giao cho mục này.");
+            lbl.setForeground(UiTheme.TEXT_MUTED);lbl.setFont(UiTheme.FONT_BODY);
+            card.add(lbl,BorderLayout.CENTER);
+            card.setAlignmentX(Component.LEFT_ALIGNMENT);
+            historyTimeline.add(card);
+        }else{
+            for(int idx=events.size()-1;idx>=0;idx--){
+                var ev=events.get(idx);
+                var card=new RoundedPanel(new BorderLayout(0,6),UiTheme.SP_2);
+                if(idx==events.size()-1)card.fill(new Color(239,246,255));
+                var top=new JPanel(new BorderLayout(8,0));top.setOpaque(false);
+                var recips=new StringBuilder();
+                for(var r:ev.path("recipients")){if(recips.length()>0)recips.append(", ");recips.append(r.path("name").asText());}
+                var who=new JLabel(ev.path("senderName").asText()+"  \u2192  "+recips);
+                who.setFont(UiTheme.FONT_BOLD);who.setForeground(UiTheme.TEXT_PRIMARY);
+                who.setIcon(idx==events.size()-1?Icons.checkCircle(16,UiTheme.PRIMARY):Icons.dot(10,UiTheme.TEXT_MUTED));
+                who.setIconTextGap(8);
+                var timeLbl=new JLabel(formatTime(ev.path("at").asText()));
+                timeLbl.setFont(UiTheme.FONT_SMALL);timeLbl.setForeground(UiTheme.TEXT_MUTED);
+                top.add(who,BorderLayout.CENTER);top.add(timeLbl,BorderLayout.EAST);
+                String noteText=ev.path("note").asText("");
+                var note=new JLabel("<html><body style='width:680px'>"+(noteText.isBlank()?"Đã chuyển bước xử lý.":noteText.replace("&","&amp;").replace("<","&lt;"))+"</body></html>");
+                note.setFont(UiTheme.FONT_BODY);note.setForeground(UiTheme.TEXT_SECONDARY);
+                card.add(top,BorderLayout.NORTH);card.add(note,BorderLayout.CENTER);
+                card.setAlignmentX(Component.LEFT_ALIGNMENT);
+                card.setMaximumSize(new Dimension(Integer.MAX_VALUE,110));
+                historyTimeline.add(card);
+                historyTimeline.add(Box.createVerticalStrut(6));
+            }
+        }
+        historyTimeline.revalidate();historyTimeline.repaint();
+        SwingUtilities.invokeLater(()->historyScroll.getVerticalScrollBar().setValue(0));
+    }
+    private static String formatTime(String iso){
+        if(iso==null||iso.isBlank())return "";
+        try{
+            var dt=java.time.LocalDateTime.parse(iso.length()>19?iso.substring(0,19):iso);
+            return dt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+        }catch(Exception e){return iso;}
     }
 }

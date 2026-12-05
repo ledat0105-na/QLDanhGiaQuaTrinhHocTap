@@ -678,14 +678,21 @@ public final class StudentClientMain {
         if (session == null) return;
         String token = session.token();
         async(() -> socket.send("NOTIFICATIONS_LIST", token, null).payload(), res -> {
-            StringBuilder sb = new StringBuilder();
+            var items = new ArrayList<UiDialog.NotificationItem>();
             for (JsonNode item : res.path("items")) {
-                sb.append(item.path("read").asBoolean() ? "[Đã đọc] " : "[MỚI] ")
-                        .append(item.path("title").asText()).append("\n  ")
-                        .append(item.path("message").asText()).append("\n\n");
+                String rawTime = item.path("createdAt").asText("");
+                String niceTime = rawTime;
+                try {
+                    var dt = java.time.LocalDateTime.parse(rawTime.length() > 19 ? rawTime.substring(0, 19) : rawTime);
+                    niceTime = dt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+                } catch (Exception ignored) {}
+                items.add(new UiDialog.NotificationItem(
+                        item.path("title").asText(),
+                        item.path("message").asText(),
+                        niceTime,
+                        item.path("read").asBoolean()));
             }
-            UiDialog.info(frame, "Thông báo tiến độ hồ sơ",
-                    sb.length() == 0 ? "Hiện chưa có thông báo mới." : sb.toString());
+            UiDialog.notifications(frame, "Thông báo tiến độ hồ sơ", items);
             if (res.path("unreadCount").asInt(0) > 0) {
                 async(() -> socket.send("NOTIFICATIONS_READ", token, Map.of()).payload(),
                         r -> refreshStudentNotifications());

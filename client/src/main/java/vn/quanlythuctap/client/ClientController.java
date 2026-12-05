@@ -335,14 +335,15 @@ final class ClientController {
     private void openNotifications() {
         if (socketClient == null || session == null) return;
         work(() -> socketClient.send("NOTIFICATIONS_LIST", session.token(), null).payload(), res -> {
-            var sb = new StringBuilder();
+            var items = new ArrayList<vn.quanlythuctap.client.ui.UiDialog.NotificationItem>();
             for (var item : res.path("items")) {
-                sb.append(item.path("read").asBoolean() ? "[Đã đọc] " : "[MỚI] ")
-                        .append(item.path("title").asText()).append("\n  ")
-                        .append(item.path("message").asText()).append("\n\n");
+                items.add(new vn.quanlythuctap.client.ui.UiDialog.NotificationItem(
+                        item.path("title").asText(),
+                        item.path("message").asText(),
+                        displayDateTime(item.path("createdAt").asText()),
+                        item.path("read").asBoolean()));
             }
-            vn.quanlythuctap.client.ui.UiDialog.info(view, "Thông báo bàn giao",
-                    sb.length() == 0 ? "Hiện chưa có thông báo mới." : sb.toString());
+            vn.quanlythuctap.client.ui.UiDialog.notifications(view, "Thông báo bàn giao", items);
             if (res.path("unreadCount").asInt(0) > 0) {
                 work(() -> socketClient.send("NOTIFICATIONS_READ", session.token(), java.util.Map.of()).payload(),
                         r -> refreshNotifications());

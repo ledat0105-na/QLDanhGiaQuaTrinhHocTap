@@ -4,22 +4,29 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dialog;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.awt.Window;
 import java.awt.event.KeyEvent;
+import java.util.List;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 /** Replaces the raw JOptionPane with a titled dialog that uses the standard button kinds. */
 public final class UiDialog {
+    public record NotificationItem(String title, String message, String time, boolean read) {}
     private UiDialog() {}
 
     public static void info(Component parent, String title, String message) {
@@ -42,6 +49,67 @@ public final class UiDialog {
     /** Shows arbitrary content (for example a form) and returns true when the user accepts. */
     public static boolean form(Component parent, String title, JComponent content, String okText) {
         return show(parent, title, null, content, okText, "Hủy", false);
+    }
+
+    /** Shows a modern card list of handoff notifications instead of plain text. */
+    public static void notifications(Component parent, String title, List<NotificationItem> items) {
+        JPanel list = new JPanel();
+        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
+        list.setBackground(UiTheme.BG_APP);
+        list.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        if (items == null || items.isEmpty()) {
+            RoundedPanel empty = new RoundedPanel(new BorderLayout(0, 8), UiTheme.SP_3);
+            JLabel icon = new JLabel(Icons.info(32, UiTheme.TEXT_MUTED), JLabel.CENTER);
+            JLabel lbl = new JLabel("Hiện chưa có thông báo nào.", JLabel.CENTER);
+            lbl.setFont(UiTheme.FONT_BODY);
+            lbl.setForeground(UiTheme.TEXT_MUTED);
+            empty.add(icon, BorderLayout.CENTER);
+            empty.add(lbl, BorderLayout.SOUTH);
+            empty.setAlignmentX(Component.LEFT_ALIGNMENT);
+            list.add(empty);
+        } else {
+            for (NotificationItem item : items) {
+                RoundedPanel card = new RoundedPanel(new BorderLayout(0, 6), UiTheme.SP_2);
+                if (!item.read()) card.fill(new Color(239, 246, 255));
+                JPanel top = new JPanel(new BorderLayout(8, 0));
+                top.setOpaque(false);
+                JLabel t = new JLabel("<html><body style='width:340px'>" + escape(item.title()) + "</body></html>");
+                t.setFont(UiTheme.FONT_BOLD);
+                t.setForeground(UiTheme.TEXT_PRIMARY);
+                PillBadge badge = new PillBadge(item.read() ? "Đã đọc" : "MỚI",
+                        item.read() ? UiTheme.Tone.NEUTRAL : UiTheme.Tone.WARNING);
+                top.add(t, BorderLayout.CENTER);
+                top.add(badge, BorderLayout.EAST);
+
+                JLabel msg = new JLabel("<html><body style='width:410px'>" + escape(item.message()) + "</body></html>");
+                msg.setFont(UiTheme.FONT_BODY);
+                msg.setForeground(UiTheme.TEXT_SECONDARY);
+
+                JPanel bottom = new JPanel(new BorderLayout());
+                bottom.setOpaque(false);
+                if (item.time() != null && !item.time().isBlank()) {
+                    JLabel time = UiTheme.caption(item.time());
+                    bottom.add(time, BorderLayout.EAST);
+                }
+
+                card.add(top, BorderLayout.NORTH);
+                card.add(msg, BorderLayout.CENTER);
+                card.add(bottom, BorderLayout.SOUTH);
+                card.setAlignmentX(Component.LEFT_ALIGNMENT);
+                card.setMaximumSize(new Dimension(500, 140));
+                list.add(card);
+                list.add(Box.createVerticalStrut(8));
+            }
+        }
+        JScrollPane scroll = new JScrollPane(list);
+        UiTheme.styleScroll(scroll);
+        scroll.setPreferredSize(new Dimension(520, Math.min(420, Math.max(150, (items == null ? 1 : items.size()) * 115))));
+        show(parent, title, Icons.info(28, UiTheme.PRIMARY), scroll, "Đóng", null, false);
+    }
+
+    private static String escape(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private static JComponent body(String message) {
