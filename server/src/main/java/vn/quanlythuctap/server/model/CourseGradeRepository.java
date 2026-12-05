@@ -2,9 +2,9 @@ package vn.quanlythuctap.server.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.server.monitoring.DbMonitor;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -38,7 +38,7 @@ public final class CourseGradeRepository {
 
     public synchronized CourseGradeService.Sheet read(long classId) throws SQLException {
         if (url == null) return memory.get(classId);
-        try (Connection connection = DriverManager.getConnection(url, user, password);
+        try (Connection connection = DbMonitor.connect(url, user, password, "CourseGradeRepo");
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT payload FROM bang_diem_hoc_phan WHERE id_lop_hoc_phan=?")) {
             statement.setLong(1, classId);
@@ -51,7 +51,7 @@ public final class CourseGradeRepository {
     public synchronized List<CourseGradeService.Sheet> list() throws SQLException {
         if (url == null) return List.copyOf(memory.values());
         List<CourseGradeService.Sheet> result = new ArrayList<>();
-        try (Connection connection = DriverManager.getConnection(url, user, password);
+        try (Connection connection = DbMonitor.connect(url, user, password, "CourseGradeRepo");
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT payload FROM bang_diem_hoc_phan ORDER BY id_lop_hoc_phan");
              ResultSet rows = statement.executeQuery()) {
@@ -74,7 +74,7 @@ public final class CourseGradeRepository {
                             LocalDateTime.now(), saved));
             return saved;
         }
-        try (Connection connection = DriverManager.getConnection(url, user, password)) {
+        try (Connection connection = DbMonitor.connect(url, user, password, "CourseGradeRepo")) {
             connection.setAutoCommit(false);
             try {
                 try (PreparedStatement lockClass = connection.prepareStatement(
@@ -136,7 +136,7 @@ public final class CourseGradeRepository {
     public synchronized List<History> history(long classId) throws SQLException {
         if (url == null) return List.copyOf(memoryHistory.getOrDefault(classId, List.of()));
         List<History> result = new ArrayList<>();
-        try (Connection connection = DriverManager.getConnection(url, user, password);
+        try (Connection connection = DbMonitor.connect(url, user, password, "CourseGradeRepo");
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT id_lich_su,phien_ban,hanh_dong,id_nguoi_thuc_hien,thoi_gian,du_lieu_json FROM lich_su_bang_diem_hoc_phan WHERE id_lop_hoc_phan=? ORDER BY id_lich_su DESC LIMIT 200")) {
             statement.setLong(1, classId);

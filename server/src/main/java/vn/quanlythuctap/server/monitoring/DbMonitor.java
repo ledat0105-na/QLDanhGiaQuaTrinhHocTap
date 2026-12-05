@@ -50,7 +50,16 @@ public final class DbMonitor {
         REQUEST_ID.remove();
     }
 
+    @FunctionalInterface
+    public interface SqlOpener {
+        Connection open() throws SQLException;
+    }
+
     public static Connection connect(String url, String user, String password, String module) throws SQLException {
+        return connectWith(() -> DriverManager.getConnection(url, user, password), module);
+    }
+
+    public static Connection connectWith(SqlOpener opener, String module) throws SQLException {
         long startNs = System.nanoTime();
         Semaphore sem = poolPermits;
         boolean acquired = false;
@@ -68,7 +77,7 @@ public final class DbMonitor {
             throw ex;
         }
         try {
-            Connection raw = DriverManager.getConnection(url, user, password);
+            Connection raw = opener.open();
             return wrapConnection(raw, module, sem);
         } catch (SQLException e) {
             sem.release();

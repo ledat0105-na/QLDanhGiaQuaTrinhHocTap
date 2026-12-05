@@ -5,6 +5,7 @@ import java.sql.*;
 import java.time.LocalDateTime;
 import java.util.*;
 import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.server.monitoring.DbMonitor;
 
 /** Persisted hand-offs; writes lock the student/dossier and share existing JDBC transactions. */
 public final class WorkflowPipeline {
@@ -39,7 +40,7 @@ public final class WorkflowPipeline {
     public synchronized void memory(String key,State state){memory.put(key,state);}
     public State read(String key)throws SQLException {
         if(url==null)return memory(key);
-        try(var c=DriverManager.getConnection(url,user,password)){return read(c,key);}
+        try(var c=DbMonitor.connect(url,user,password,"WorkflowPipeline")){return read(c,key);}
     }
     public State read(Connection c,String key)throws SQLException {
         if(c==null)return memory(key);
@@ -55,7 +56,7 @@ public final class WorkflowPipeline {
     }
     public synchronized State change(String key,Work work)throws SQLException,BusinessException {
         if(url==null){var next=work.apply(null,memory(key));memory(key,next);return next;}
-        try(var c=DriverManager.getConnection(url,user,password)) {
+        try(var c=DbMonitor.connect(url,user,password,"WorkflowPipeline")) {
             c.setAutoCommit(false);
             try {
                 boolean student=key.startsWith("student:");long id=Long.parseLong(key.substring(key.indexOf(':')+1));

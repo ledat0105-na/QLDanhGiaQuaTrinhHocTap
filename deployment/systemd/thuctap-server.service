@@ -8,6 +8,7 @@ Type=simple
 User=thuctap
 Group=thuctap
 WorkingDirectory=/opt/thuctap
+Environment=APP_ENV=PRODUCTION
 EnvironmentFile=/etc/thuctap/server.env
 ExecStart=/usr/bin/java $JAVA_OPTS -cp "/opt/thuctap/lib/*" vn.quanlythuctap.server.UnifiedServerMain
 Restart=on-failure

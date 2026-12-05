@@ -25,12 +25,53 @@ import javax.net.ServerSocketFactory;
 import javax.swing.SwingUtilities;
 import java.awt.GraphicsEnvironment;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 
 /**
  * Unified TCP/TLS Socket Server entry point for VPS (headless) and Desktop (with Server Control Center).
  */
 public final class UnifiedServerMain {
+    public enum AppEnv {
+        DEVELOPMENT,
+        TEST,
+        PRODUCTION;
+
+        public static AppEnv parse(String raw) {
+            if (raw == null || raw.isBlank()) return DEVELOPMENT;
+            return switch (raw.trim().toUpperCase(Locale.ROOT)) {
+                case "PROD", "PRODUCTION" -> PRODUCTION;
+                case "TEST", "STAGING" -> TEST;
+                case "DEV", "DEVELOPMENT" -> DEVELOPMENT;
+                default -> throw new IllegalArgumentException("APP_ENV không hợp lệ (chỉ nhận DEVELOPMENT, TEST, PRODUCTION): " + raw);
+            };
+        }
+    }
+
+    public static ServerSocketFactory resolveServerSocketFactory(
+            AppEnv appEnv,
+            boolean tlsEnabled,
+            String keystorePath,
+            char[] keystorePassword,
+            String keystoreType
+    ) throws Exception {
+        if (appEnv == AppEnv.PRODUCTION && !tlsEnabled) {
+            throw new IllegalStateException(
+                    "Môi trường PRODUCTION bắt buộc TLS_ENABLED=true. Từ chối khởi động plaintext TCP.");
+        }
+        if (!tlsEnabled) {
+            return ServerSocketFactory.getDefault();
+        }
+        if (keystorePath == null || keystorePath.isBlank()) {
+            throw new IllegalArgumentException("TLS_ENABLED=true nhưng chưa cấu hình TLS_KEYSTORE.");
+        }
+        return TlsContextFactory.createServerSocketFactory(
+                Path.of(keystorePath.trim()),
+                keystorePassword == null ? new char[0] : keystorePassword,
+                keystoreType
+        );
+    }
+
     public static void main(String[] args) throws Exception {
         String host = args.length > 0 ? args[0] : env("SERVER_HOST", "0.0.0.0");
         int port = Integer.parseInt(args.length > 1 ? args[1] : env("SERVER_PORT", "9443"));
@@ -38,9 +79,16 @@ public final class UnifiedServerMain {
             throw new IllegalArgumentException("Cổng Server phải từ 1 đến 65535.");
         }
 
+        AppEnv appEnv = AppEnv.parse(firstNonBlank(System.getProperty("app.env"), System.getenv("APP_ENV"), "DEVELOPMENT"));
         String mode = env("INTERNSHIP_MODE", "demo");
-        boolean tlsEnabled = Boolean.parseBoolean(env("TLS_ENABLED", "false"));
+        String tlsDefault = appEnv == AppEnv.PRODUCTION ? "true" : "false";
+        boolean tlsEnabled = Boolean.parseBoolean(firstNonBlank(System.getProperty("tls.enabled"), System.getenv("TLS_ENABLED"), tlsDefault));
         boolean headless = Boolean.parseBoolean(env("SERVER_HEADLESS", "false")) || GraphicsEnvironment.isHeadless();
+
+        String ksPath = firstNonBlank(System.getProperty("tls.keystore"), System.getenv("TLS_KEYSTORE"), "");
+        String ksPass = firstNonBlank(System.getProperty("tls.keystore.password"), System.getenv("TLS_KEYSTORE_PASSWORD"), "");
+        String ksType = firstNonBlank(System.getProperty("tls.keystore.type"), System.getenv("TLS_KEYSTORE_TYPE"), "PKCS12");
+        ServerSocketFactory ssf = resolveServerSocketFactory(appEnv, tlsEnabled, ksPath, ksPass.toCharArray(), ksType);
 
         MonitoringEngine monitoring = new MonitoringEngine(Path.of(env("MONITORING_LOG", "logs/monitoring-events.log")));
         DbMonitor.bindEngine(monitoring);
@@ -66,17 +114,6 @@ public final class UnifiedServerMain {
             default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
         }
 
-        ServerSocketFactory ssf = ServerSocketFactory.getDefault();
-        if (tlsEnabled) {
-            String ksPath = env("TLS_KEYSTORE", "");
-            String ksPass = env("TLS_KEYSTORE_PASSWORD", "");
-            String ksType = env("TLS_KEYSTORE_TYPE", "PKCS12");
-            if (ksPath.isBlank()) {
-                throw new IllegalArgumentException("TLS_ENABLED=true nhưng chưa cấu hình TLS_KEYSTORE.");
-            }
-            ssf = TlsContextFactory.createServerSocketFactory(Path.of(ksPath), ksPass.toCharArray(), ksType);
-        }
-
         InternshipController coreController = new InternshipController(store);
         DocumentService documentService = new DocumentService(store, store.documents());
         GradeService gradeService = new GradeService(store, new GradeRepository(new ObjectMapper(), dbUrl, dbUser, dbPass));
@@ -97,8 +134,8 @@ public final class UnifiedServerMain {
         }));
 
         String endpoint = host + ":" + server.port();
-        System.out.printf("Unified Socket Gateway sẵn sàng tại %s · tls=%s · mode=%s · headless=%s%n",
-                endpoint, tlsEnabled, mode, headless);
+        System.out.printf("Unified Socket Gateway sẵn sàng tại %s · env=%s · tls=%s · mode=%s · headless=%s%n",
+                endpoint, appEnv, tlsEnabled, mode, headless);
 
         if (!headless) {
             SwingUtilities.invokeLater(() -> {
@@ -113,5 +150,12 @@ public final class UnifiedServerMain {
     private static String env(String name, String fallback) {
         String value = System.getenv(name);
         return (value == null || value.isBlank()) ? fallback : value.trim();
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) return v.trim();
+        }
+        return "";
     }
 }
