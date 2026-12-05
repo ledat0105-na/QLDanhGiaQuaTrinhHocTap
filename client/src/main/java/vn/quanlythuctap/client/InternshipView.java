@@ -34,6 +34,9 @@ final class InternshipView extends JFrame {
     final JLabel status = new JLabel(" ");
     final JLabel connectionStatus = new JLabel("Chưa kết nối");
     final JTabbedPane sessionTabs = new JTabbedPane();
+    private final JPanel dossierPage = new JPanel(new BorderLayout(6, 6));
+    private final JPanel roundPage = new JPanel(new BorderLayout(6, 6));
+    private final JPanel eligibilityPage = new JPanel(new BorderLayout(6, 6));
     final JComboBox<DepartmentSummary> roundDepartment = new JComboBox<>();
     final JComboBox<PlanRound> eligibilityRound = new JComboBox<>();
     final JComboBox<StudentSummary> eligibilityStudent = new JComboBox<>();
@@ -118,7 +121,6 @@ final class InternshipView extends JFrame {
         loginPanel.add(loginCard, cardConstraints);
 
         var screen = new JPanel(new BorderLayout(6, 6));
-        var dossierPage = new JPanel(new BorderLayout(6, 6));
         var actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
         for (var item : new JComponent[]{account, refresh, catalog, courseClasses, workflow, submit, approve, reject, logout})
             actions.add(item);
@@ -127,7 +129,6 @@ final class InternshipView extends JFrame {
         table.setAutoCreateRowSorter(true);
         dossierPage.add(new JScrollPane(table));
 
-        var roundPage = new JPanel(new BorderLayout(6, 6));
         var roundActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
         for (var item : new JButton[]{refreshRounds, createRound})
             roundActions.add(item);
@@ -143,7 +144,6 @@ final class InternshipView extends JFrame {
         previousRoundPage.addActionListener(event -> setRoundPage(roundPageIndex - 1));
         nextRoundPage.addActionListener(event -> setRoundPage(roundPageIndex + 1));
 
-        var eligibilityPage = new JPanel(new BorderLayout(6, 6));
         var eligibilitySelection = new JPanel(new GridLayout(2, 2, 8, 6));
         eligibilitySelection.setBorder(BorderFactory.createEmptyBorder(8, 8, 4, 8));
         eligibilitySelection.add(new JLabel("Đợt thực tập"));
@@ -177,8 +177,6 @@ final class InternshipView extends JFrame {
         eligibilityPage.add(eligibilitySplit, BorderLayout.CENTER);
 
         sessionTabs.addTab("Hồ sơ", dossierPage);
-        sessionTabs.addTab("Đợt thực tập", roundPage);
-        sessionTabs.addTab("Xét điều kiện", eligibilityPage);
         screen.add(sessionTabs, BorderLayout.CENTER);
 
         cards.add(loginPanel, "login");
@@ -196,21 +194,46 @@ final class InternshipView extends JFrame {
     }
 
     void showSession(Session session) {
-        account.setText(session.name() + " — " + roleName(session.role()));
+        String role = session.role();
+        account.setText(session.name() + " — " + roleName(role));
         submit.setVisible(session.student());
         approve.setVisible(session.facultyHead());
         reject.setVisible(session.facultyHead());
-        catalog.setVisible(true);
-        courseClasses.setVisible(List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI",
-                "GIANG_VIEN_HUONG_DAN").contains(session.role()));
-        status.setText("Tác vụ theo vai trò nằm trong Quy trình & bàn giao.");
+        catalog.setVisible(canViewCatalog(role));
+        courseClasses.setVisible(canViewCourseClasses(role));
+        workflow.setVisible(canViewWorkflow(role));
+        createRound.setVisible(canCreateRound(role));
+
+        sessionTabs.removeAll();
+        sessionTabs.addTab("Hồ sơ", dossierPage);
+        if (canViewRoundsTab(role)) {
+            sessionTabs.addTab("Đợt thực tập", roundPage);
+        }
+        if (canViewEligibilityTab(role)) {
+            sessionTabs.addTab("Xét điều kiện", eligibilityPage);
+        }
+        sessionTabs.setSelectedIndex(0);
+
+        status.setText("HANH_CHINH".equals(role)
+                ? "Tài khoản Hành chính: sử dụng phân hệ Văn bản để đóng dấu và phát hành."
+                : "Tác vụ theo vai trò nằm trong Quy trình & bàn giao.");
         layout.show(cards, "dossiers");
         getRootPane().setDefaultButton(null);
     }
 
     void showLogin() {
+        account.setText("");
         showRows(new Dossier[0]);
         clearWorkflowData();
+        sessionTabs.removeAll();
+        sessionTabs.addTab("Hồ sơ", dossierPage);
+        submit.setVisible(false);
+        approve.setVisible(false);
+        reject.setVisible(false);
+        catalog.setVisible(false);
+        courseClasses.setVisible(false);
+        workflow.setVisible(false);
+        createRound.setVisible(false);
         layout.show(cards, "login");
         getRootPane().setDefaultButton(login);
         username.requestFocusInWindow();
@@ -355,7 +378,36 @@ final class InternshipView extends JFrame {
     }
 
     static boolean isPdt(String role) {
-        return "NHAN_VIEN_DAO_TAO".equals(role) || "PHO_PHONG_DAO_TAO".equals(role) || "GIAO_VU".equals(role);
+        return "NHAN_VIEN_DAO_TAO".equals(role) || "PHO_PHONG_DAO_TAO".equals(role);
+    }
+
+    static boolean isAcademicPlanner(String role) {
+        return "GIAO_VU".equals(role);
+    }
+
+    static boolean canViewRoundsTab(String role) {
+        return List.of("GIAO_VU", "TRUONG_KHOA", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI").contains(role);
+    }
+
+    static boolean canCreateRound(String role) {
+        return "GIAO_VU".equals(role) || "QUAN_TRI".equals(role);
+    }
+
+    static boolean canViewEligibilityTab(String role) {
+        return "NHAN_VIEN_DAO_TAO".equals(role) || "PHO_PHONG_DAO_TAO".equals(role) || "QUAN_TRI".equals(role);
+    }
+
+    static boolean canViewCatalog(String role) {
+        return List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI").contains(role);
+    }
+
+    static boolean canViewCourseClasses(String role) {
+        return List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI",
+                "GIANG_VIEN_HUONG_DAN").contains(role);
+    }
+
+    static boolean canViewWorkflow(String role) {
+        return role != null && !role.isBlank() && !"HANH_CHINH".equals(role);
     }
 
     private static JPanel passwordInput(JPasswordField field) {

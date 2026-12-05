@@ -98,12 +98,12 @@ final class ClientController {
     }
 
     private void openAcademicCatalog() {
-        if (session == null || socketClient == null) return;
+        if (session == null || socketClient == null || !InternshipView.canViewCatalog(session.role())) return;
         new AcademicCatalogWindow(view, new AcademicCatalogApi(socketClient), session).setVisible(true);
     }
 
     private void openWorkflow() {
-        if (session == null) return;
+        if (session == null || !InternshipView.canViewWorkflow(session.role())) return;
         new WorkflowWindow(session, apiUrl).setVisible(true);
     }
 
@@ -128,7 +128,7 @@ final class ClientController {
             session = login.session;
             view.showSession(session);
             showInfo("Đăng nhập thành công. Xin chào " + session.name() + ".");
-            if (InternshipView.isPdt(session.role()) || session.facultyHead() || "QUAN_TRI".equals(session.role()))
+            if (InternshipView.canViewRoundsTab(session.role()))
                 refreshPdtCatalog();
             refresh();
         });
@@ -167,30 +167,38 @@ final class ClientController {
         work(() -> remote.dossiers(session.token()), rows -> {
             view.showRows(rows);
             if (!session.student() && !session.facultyHead()) {
-                view.status.setText(InternshipView.isPdt(session.role())
-                        ? "Phòng Đào tạo: tạo đợt, gửi duyệt và xét điều kiện trong các tab bên cạnh Hồ sơ."
-                        : "Đang đăng nhập với vai trò " + session.role()
-                                + ". Tài khoản này chỉ có quyền xem hồ sơ trong bản hiện tại.");
+                String role = session.role();
+                if (InternshipView.canViewEligibilityTab(role)) {
+                    view.status.setText("Phòng Đào tạo: theo dõi đợt và xét điều kiện trong các tab bên cạnh Hồ sơ.");
+                } else if (InternshipView.isAcademicPlanner(role)) {
+                    view.status.setText("Giáo vụ Khoa: tạo, gửi duyệt và quản lý đợt trong tab Đợt thực tập.");
+                } else if ("HANH_CHINH".equals(role)) {
+                    view.status.setText("Tài khoản Hành chính: sử dụng phân hệ Văn bản để đóng dấu và phát hành.");
+                } else {
+                    view.status.setText("Đang đăng nhập với vai trò " + role + ".");
+                }
             }
         });
     }
 
     private void refreshPdtCatalog() {
-        if (remote == null || session == null) return;
-        boolean pdt = InternshipView.isPdt(session.role()) || "QUAN_TRI".equals(session.role());
-        work(() -> new PdtCatalog(pdt ? remote.departments(session.token()) : new DepartmentSummary[0],
+        if (remote == null || session == null || !InternshipView.canViewRoundsTab(session.role())) return;
+        String role = session.role();
+        boolean loadDepartments = InternshipView.canViewEligibilityTab(role) || InternshipView.canCreateRound(role);
+        boolean loadEligibility = InternshipView.canViewEligibilityTab(role);
+        work(() -> new PdtCatalog(loadDepartments ? remote.departments(session.token()) : new DepartmentSummary[0],
                         remote.planRounds(session.token())), catalog -> {
             updatingPdtOptions = true;
             view.showDepartments(catalog.departments());
             view.showPlanRounds(catalog.rounds());
             updatingPdtOptions = false;
-            if (pdt) refreshEligibility();
+            if (loadEligibility) refreshEligibility();
         });
     }
 
     private void refreshEligibility() {
         if (remote == null || session == null || updatingPdtOptions ||
-                !(InternshipView.isPdt(session.role()) || "QUAN_TRI".equals(session.role()))) return;
+                !InternshipView.canViewEligibilityTab(session.role())) return;
         PlanRound round = view.selectedEligibilityRound();
         if (round == null) {
             view.showStudents(new StudentSummary[0]);
@@ -423,7 +431,7 @@ final class ClientController {
     }
 
     private void openCourseClasses() {
-        if (session == null || socketClient == null) return;
+        if (session == null || socketClient == null || !InternshipView.canViewCourseClasses(session.role())) return;
         var window = new CourseClassWindow(view, new AcademicCatalogApi(socketClient), session);
         window.setVisible(true);
     }

@@ -74,7 +74,7 @@ public final class UnifiedSocketServer implements AutoCloseable {
         this.listener.bind(new InetSocketAddress(host, port), 64);
 
         this.workers = new ThreadPoolExecutor(
-                8, 64, 60L, TimeUnit.SECONDS,
+                32, 64, 60L, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(128),
                 r -> {
                     Thread t = new Thread(r, "unified-socket-worker");
@@ -82,6 +82,7 @@ public final class UnifiedSocketServer implements AutoCloseable {
                     return t;
                 }
         );
+        this.workers.allowCoreThreadTimeOut(true);
         this.acceptor = new Thread(this::acceptLoop, "unified-socket-acceptor");
         this.acceptor.setDaemon(true);
         this.acceptor.start();

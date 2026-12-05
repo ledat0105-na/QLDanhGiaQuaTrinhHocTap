@@ -36,3 +36,15 @@ tasks.register('academicWindowsUiSmoke', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.client.AcademicWindowsUiSmoke'
 }
+
+tasks.register('demo15Accounts', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.MultiAccountDemoRunner'
+}
+
+tasks.register('roleUiRbacSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.RoleUiRbacSmoke'
+}
