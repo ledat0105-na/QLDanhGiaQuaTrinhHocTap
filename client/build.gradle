@@ -48,3 +48,9 @@ tasks.register('roleUiRbacSmoke', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.client.RoleUiRbacSmoke'
 }
+
+tasks.register('workflowWindowSocketUiSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.WorkflowWindowSocketUiSmoke'
+}

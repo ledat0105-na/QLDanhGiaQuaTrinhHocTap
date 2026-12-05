@@ -19,6 +19,9 @@ import vn.quanlythuctap.server.model.MysqlAcademicCatalogStore;
 import vn.quanlythuctap.server.model.MysqlClassRosterStore;
 import vn.quanlythuctap.server.model.MysqlCourseClassStore;
 import vn.quanlythuctap.server.model.MysqlStore;
+import vn.quanlythuctap.server.model.WorkflowEvidence;
+import vn.quanlythuctap.server.model.WorkflowExtensions;
+import vn.quanlythuctap.server.model.WorkflowProcessService;
 import vn.quanlythuctap.server.model.WorkflowStore;
 import vn.quanlythuctap.server.monitoring.DbMonitor;
 import vn.quanlythuctap.server.monitoring.MonitoringEngine;
@@ -26,6 +29,8 @@ import vn.quanlythuctap.server.socket.ClientSessionManager;
 import vn.quanlythuctap.server.socket.LoginRateLimiter;
 import vn.quanlythuctap.server.socket.RequestDispatcher;
 import vn.quanlythuctap.server.socket.UnifiedSocketServer;
+import vn.quanlythuctap.server.theodoi.TrackingConfig;
+import vn.quanlythuctap.server.theodoi.TrackingStore;
 import vn.quanlythuctap.server.ui.ServerControlCenterFrame;
 
 import javax.net.ServerSocketFactory;
@@ -135,11 +140,16 @@ public final class UnifiedServerMain {
         InternshipController coreController = new InternshipController(store);
         DocumentService documentService = new DocumentService(store, store.documents());
         GradeService gradeService = new GradeService(store, new GradeRepository(new ObjectMapper(), dbUrl, dbUser, dbPass));
+        TrackingStore trackingStore = TrackingConfig.create(mode, store, dbUrl, dbUser, dbPass);
+        WorkflowProcessService workflowProcess = new WorkflowProcessService(store, store.documents(), trackingStore);
+        WorkflowExtensions workflowExtensions = new WorkflowExtensions(store, workflowProcess);
+        WorkflowEvidence workflowEvidence = new WorkflowEvidence(store, workflowProcess);
 
         ClientSessionManager sessionManager = new ClientSessionManager();
         RequestDispatcher dispatcher = new RequestDispatcher(
                 coreController, documentService, gradeService, sessionManager, monitoring, new LoginRateLimiter()
-        ).withAcademicStores(catalogStore, courseClassStore, classRosterStore);
+        ).withAcademicStores(catalogStore, courseClassStore, classRosterStore)
+         .withWorkflowServices(store, workflowProcess, workflowExtensions, workflowEvidence, trackingStore);
 
         UnifiedSocketServer server = new UnifiedSocketServer(
                 host, port, 200, 60_000, ProtocolEnvelope.DEFAULT_MAX_FRAME_BYTES,

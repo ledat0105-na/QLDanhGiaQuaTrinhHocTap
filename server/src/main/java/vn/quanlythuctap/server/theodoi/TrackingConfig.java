@@ -19,4 +19,18 @@ public class TrackingConfig {
             default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
         };
     }
+
+    public static TrackingStore create(
+            String mode,
+            WorkflowStore workflowStore,
+            String jdbcUrl,
+            String jdbcUser,
+            String jdbcPassword
+    ) {
+        return switch (mode) {
+            case "demo" -> new DemoTrackingDao(workflowStore);
+            case "mysql" -> new MysqlTrackingDao(jdbcUrl, jdbcUser, jdbcPassword);
+            default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
+        };
+    }
 }

@@ -21,7 +21,12 @@ import vn.quanlythuctap.server.model.ClassRosterStore;
 import vn.quanlythuctap.server.model.CourseClassStore;
 import vn.quanlythuctap.server.model.DocumentService;
 import vn.quanlythuctap.server.model.GradeService;
+import vn.quanlythuctap.server.model.WorkflowEvidence;
+import vn.quanlythuctap.server.model.WorkflowExtensions;
+import vn.quanlythuctap.server.model.WorkflowProcessService;
+import vn.quanlythuctap.server.model.WorkflowStore;
 import vn.quanlythuctap.server.monitoring.DbMonitor;
+import vn.quanlythuctap.server.theodoi.TrackingStore;
 
 import java.sql.SQLException;
 import java.time.Instant;
@@ -47,7 +52,10 @@ public final class RequestDispatcher {
             "GRADE_CONFIGURE", "GRADE_SAVE", "GRADE_SUBMIT",
             "CATALOG_CREATE", "CATALOG_UPDATE", "CATALOG_CHANGE_STATUS",
             "COURSE_CLASS_CREATE", "COURSE_CLASS_UPDATE", "COURSE_CLASS_ASSIGN_TEACHER", "COURSE_CLASS_CHANGE_STATUS",
-            "CLASS_ROSTER_ADD", "CLASS_ROSTER_CHANGE_STATUS"
+            "CLASS_ROSTER_ADD", "CLASS_ROSTER_CHANGE_STATUS",
+            "WF_PRELIMINARY", "WF_PLAN_STEP", "WF_DOSSIER_PROCESS", "WF_FINAL_REPORT", "WF_FINAL_CHECKLIST",
+            "WF_DOSSIER_ADJUST", "WF_DOSSIER_VERIFY", "WF_DOSSIER_FACULTY_REVIEW",
+            "TRACKING_UNIT_CONFIRM", "TRACKING_FACULTY_REVIEW", "TRACKING_FACULTY_APPROVE", "TRACKING_ACADEMIC_RECORD"
     );
 
     private record CachedResponse(Response response, long createdAtMs) {}
@@ -60,6 +68,7 @@ public final class RequestDispatcher {
     private final SocketEventListener events;
     private final LoginRateLimiter rateLimiter;
     private volatile AcademicSocketHandlers academicHandlers;
+    private volatile WorkflowSocketHandlers workflowHandlers;
 
     private final Map<String, CachedResponse> idempotencyCache = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -102,6 +111,17 @@ public final class RequestDispatcher {
             ClassRosterStore classRosterStore
     ) {
         this.academicHandlers = new AcademicSocketHandlers(json, catalogStore, courseClassStore, classRosterStore);
+        return this;
+    }
+
+    public RequestDispatcher withWorkflowServices(
+            WorkflowStore store,
+            WorkflowProcessService process,
+            WorkflowExtensions extensions,
+            WorkflowEvidence evidence,
+            TrackingStore tracking
+    ) {
+        this.workflowHandlers = new WorkflowSocketHandlers(json, store, process, extensions, evidence, tracking);
         return this;
     }
 
@@ -326,6 +346,19 @@ public final class RequestDispatcher {
                     throw new BusinessException("Dịch vụ Học vụ chưa được kích hoạt.");
                 }
                 yield academicHandlers.handle(actor, action, payload);
+            }
+
+            // WorkflowWindow JSON actions (Phase 10.3A)
+            case "WF_CASES", "WF_CANDIDATES", "WF_ROUNDS", "EVIDENCE_LIST",
+                 "WF_PRELIMINARY", "WF_PLAN_STEP", "WF_DOSSIER_PROCESS",
+                 "WF_FINAL_REPORT", "WF_FINAL_CHECKLIST", "WF_DOSSIER_ADJUST",
+                 "WF_DOSSIER_VERIFY", "WF_DOSSIER_FACULTY_REVIEW",
+                 "TRACKING_UNIT_CONFIRM", "TRACKING_FACULTY_REVIEW",
+                 "TRACKING_FACULTY_APPROVE", "TRACKING_ACADEMIC_RECORD" -> {
+                if (workflowHandlers == null) {
+                    throw new BusinessException("Dịch vụ Quy trình bàn giao chưa được kích hoạt.");
+                }
+                yield workflowHandlers.handle(actor, action, payload);
             }
 
             default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);

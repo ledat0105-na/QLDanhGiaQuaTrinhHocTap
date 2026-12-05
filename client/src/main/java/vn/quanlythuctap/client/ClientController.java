@@ -103,8 +103,8 @@ final class ClientController {
     }
 
     private void openWorkflow() {
-        if (session == null || !InternshipView.canViewWorkflow(session.role())) return;
-        new WorkflowWindow(session, apiUrl).setVisible(true);
+        if (session == null || socketClient == null || !InternshipView.canViewWorkflow(session.role())) return;
+        new WorkflowWindow(session, socketClient, apiUrl).setVisible(true);
     }
 
     private void signIn() {

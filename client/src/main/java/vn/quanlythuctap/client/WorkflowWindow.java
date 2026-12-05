@@ -10,11 +10,13 @@ import java.util.*;
 import java.util.List;
 import javax.swing.*;
 import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.socket.UnifiedSocketClient;
 
 final class WorkflowWindow extends JFrame {
     record Entry(long id,String name){public String toString(){return name;}}
     record Action(String code,String label){public String toString(){return label;}}
     private final Session actor;
+    private final UnifiedSocketClient socket;
     private final String base;
     private final ObjectMapper json=new ObjectMapper();
     private final HttpClient http=HttpClient.newHttpClient();
@@ -25,8 +27,13 @@ final class WorkflowWindow extends JFrame {
     private final JLabel message=new JLabel(" ");
     private final JButton execute=new JButton("Thực hiện"),refresh=new JButton("Tải lại"),upload=new JButton("Tải minh chứng");
     private List<JsonNode> rows=List.of();
+
     WorkflowWindow(Session actor,String base){
-        super("Quy trình thực tập · "+actor.name());this.actor=actor;this.base=base.replaceAll("/$","");
+        this(actor,null,base);
+    }
+
+    WorkflowWindow(Session actor,UnifiedSocketClient socket,String base){
+        super("Quy trình thực tập · "+actor.name());this.actor=actor;this.socket=socket;this.base=base.replaceAll("/$","");
         JPanel bar=new JPanel(new FlowLayout(FlowLayout.LEFT));for(var c:new JComponent[]{mode,targets,refresh,actions,execute,upload})bar.add(c);
         add(bar,BorderLayout.NORTH);history.setEditable(false);add(new JScrollPane(history));add(message,BorderLayout.SOUTH);setSize(1100,650);setLocationRelativeTo(null);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());load();
@@ -35,7 +42,18 @@ final class WorkflowWindow extends JFrame {
     long id(){return targets.getSelectedItem()==null?0:((Entry)targets.getSelectedItem()).id();}
     String resource(){return mode.getSelectedIndex()==1?"sinh-vien":"ho-so";}
     void add(String code,String label){actions.addItem(new Action(code,label));}
-    void load(){String path=collection();work(()->call("GET",path,null),data->{var list=new ArrayList<JsonNode>();data.forEach(list::add);rows=list;targets.removeAllItems();for(var r:rows){var d=r.has("dossier")?r.path("dossier"):r.has("student")?r.path("student"):r;targets.addItem(new Entry(d.has("studentId")&&!d.has("id")?d.path("studentId").asLong():d.path("id").asLong(),d.has("studentName")?d.path("studentCode").asText()+" · "+d.path("studentName").asText():d.has("fullName")?d.path("studentCode").asText()+" · "+d.path("fullName").asText():d.path("name").asText()));}select();});}
+    void load(){
+        String path=collection();
+        String socketAction=mode.getSelectedIndex()==0?"WF_CASES":mode.getSelectedIndex()==1?"WF_CANDIDATES":"WF_ROUNDS";
+        work(()->socket!=null?socket.send(socketAction,actor.token(),null).payload():call("GET",path,null),data->{
+            var list=new ArrayList<JsonNode>();data.forEach(list::add);rows=list;targets.removeAllItems();
+            for(var r:rows){
+                var d=r.has("dossier")?r.path("dossier"):r.has("student")?r.path("student"):r;
+                targets.addItem(new Entry(d.has("studentId")&&!d.has("id")?d.path("studentId").asLong():d.path("id").asLong(),d.has("studentName")?d.path("studentCode").asText()+" · "+d.path("studentName").asText():d.has("fullName")?d.path("studentCode").asText()+" · "+d.path("fullName").asText():d.path("name").asText()));
+            }
+            select();
+        });
+    }
     void select(){
         actions.removeAllItems();int i=targets.getSelectedIndex();if(i<0||i>=rows.size())return;var row=rows.get(i);String role=actor.role(),stage=row.path("process").path("values").path("stage").asText();
         StringBuilder text=new StringBuilder(targets.getSelectedItem()+"\n"+stage+"\n");for(var event:row.path("process").path("transfers")){text.append("\n").append(event.path("at").asText()).append(" · ").append(event.path("senderName").asText()).append(" → ");for(var r:event.path("recipients"))text.append(r.path("name").asText()).append("; ");text.append("\n").append(event.path("note").asText());}history.setText(text.toString());history.setCaretPosition(0);
@@ -69,7 +87,14 @@ final class WorkflowWindow extends JFrame {
         }execute.setEnabled(actions.getItemCount()>0);
     }
     void perform(){var action=(Action)actions.getSelectedItem();if(action==null)return;long targetId=id();String collection=collection();
-        work(()->{var data=new ArrayList<JsonNode>();if(mode.getSelectedIndex()!=2)call("GET","/api/minh-chung/"+resource()+"/"+targetId,null).forEach(data::add);return data;},assets->{
+        work(()->{
+            var data=new ArrayList<JsonNode>();
+            if(mode.getSelectedIndex()!=2){
+                JsonNode evNode=socket!=null?socket.send("EVIDENCE_LIST",actor.token(),Map.of("resource",resource(),"id",targetId)).payload():call("GET","/api/minh-chung/"+resource()+"/"+targetId,null);
+                evNode.forEach(data::add);
+            }
+            return data;
+        },assets->{
             JTextArea note=new JTextArea(4,40);JTextField deadline=new JTextField();JComboBox<String> evidence=new JComboBox<>();evidence.addItem("Chọn minh chứng");assets.forEach(a->evidence.addItem(a.path("filename").asText()+" · bản "+a.path("version").asInt()));
             String[] results=action.code().equals("DE_NGHI_DIEU_CHINH")?new String[]{"DOI_DON_VI","DOI_PHU_TRACH","GIA_HAN","TAM_DUNG","TIEP_TUC","BIEN_BAN"}:action.code().contains("NGOAI_LE")?new String[]{"KIEM_TRA_LAI","KHONG_DAT"}:new String[]{"DAT","CAN_BO_SUNG","KHONG_DAT","CHO_NGOAI_LE"};
             JComboBox<String> result=new JComboBox<>(results);JCheckBox school=new JCheckBox("Quy chế yêu cầu BGH phê duyệt");
@@ -82,17 +107,57 @@ final class WorkflowWindow extends JFrame {
             if(note.getText().isBlank()){JOptionPane.showMessageDialog(this,"Cần ghi căn cứ xử lý.");return;}
             Map<String,Object> body=new LinkedHashMap<>();body.put("action",action.code());body.put("note",note.getText());body.put("evidence",evidence.getSelectedIndex()>0?"asset:"+assets.get(evidence.getSelectedIndex()-1).path("id").asText():"Hồ sơ kế hoạch");body.put("result",result.getSelectedItem());body.put("deadline",deadline.getText().isBlank()?null:deadline.getText());body.put("checklist",checks.getSelectedValuesList());body.put("data",Map.of("organisationId",unit.getText(),"managerId",manager.getText(),"instructorId",instructor.getText(),"requiresBGH",Boolean.toString(school.isSelected())));
             String path=collection+"/"+targetId,code=action.code();
-            if(mode.getSelectedIndex()==2){path+="/ke-hoach";if(Set.of("GUI_DUYET_DOT","PHE_DUYET_DOT","MO_DANG_KY").contains(code)){path="/api/rounds/"+targetId+"/status";body=Map.of("status",code.equals("GUI_DUYET_DOT")?"CHO_PHE_DUYET":code.equals("PHE_DUYET_DOT")?"DA_PHE_DUYET":"MO_DANG_KY");}}
-            else if(mode.getSelectedIndex()==0){
-                if(code.equals("VERIFY")){path="/api/dossiers/"+targetId+"/verification";body.put("passed",result.getSelectedItem().equals("DAT"));body.put("reason",note.getText());}
-                else if(code.equals("REPORT"))path+="/bao-cao";
-                else if(code.equals("FINAL_CHECK"))path+="/kiem-tra-cuoi-ky";
-                else if(code.equals("REVIEW")){path="/api/dossiers/"+targetId+"/faculty-review";body=Map.of("comment",note.getText());}
-                else if(code.equals("APPROVE")||code.equals("REJECT")){path="/api/dossiers/"+targetId+"/decision";body=Map.of("approve",code.equals("APPROVE"),"reason",note.getText());}
-                else if(Set.of("FINAL_REVIEW","FINAL_APPROVE","FINAL_RETURN","UNIT_CONFIRM","RECORD").contains(code)){path="/api/tracking/dossiers/"+targetId+"/result/"+(code.equals("FINAL_REVIEW")?"faculty-review":code.equals("RECORD")?"academic-record":code.equals("UNIT_CONFIRM")?"unit-confirm":"faculty-approve");body=code.equals("FINAL_REVIEW")?Map.of("comment",note.getText()):code.equals("RECORD")?Map.of("note",note.getText()):code.equals("UNIT_CONFIRM")?Map.of("note",body.get("evidence")):Map.of("approve",code.equals("FINAL_APPROVE"),"reason",note.getText());}
-                else if(!Set.of("KIEM_TRA_VONG_1","KIEM_TRA_VONG_2","TRA_BO_SUNG","XU_LY_NGOAI_LE","TRA_HO_SO_CUOI_KY").contains(code))path+="/dieu-chinh";
+            String sockAction;
+            Map<String,Object> sockPayload=new LinkedHashMap<>();
+            if(mode.getSelectedIndex()==2){
+                path+="/ke-hoach";
+                if(Set.of("GUI_DUYET_DOT","PHE_DUYET_DOT","MO_DANG_KY").contains(code)){
+                    path="/api/rounds/"+targetId+"/status";
+                    String st=code.equals("GUI_DUYET_DOT")?"CHO_PHE_DUYET":code.equals("PHE_DUYET_DOT")?"DA_PHE_DUYET":"MO_DANG_KY";
+                    body=Map.of("status",st);
+                    sockAction="CHANGE_PLAN_ROUND_STATUS";
+                    sockPayload.put("roundId",targetId);sockPayload.put("status",st);
+                }else{
+                    sockAction="WF_PLAN_STEP";
+                    sockPayload.put("roundId",targetId);sockPayload.put("command",body);
+                }
+            }else if(mode.getSelectedIndex()==1){
+                sockAction="WF_PRELIMINARY";
+                sockPayload.put("studentId",targetId);sockPayload.put("command",body);
+            }else{
+                if(code.equals("VERIFY")){
+                    path="/api/dossiers/"+targetId+"/verification";body.put("passed",result.getSelectedItem().equals("DAT"));body.put("reason",note.getText());
+                    sockAction="WF_DOSSIER_VERIFY";
+                    sockPayload.putAll(body);sockPayload.put("dossierId",targetId);
+                }else if(code.equals("REPORT")){
+                    path+="/bao-cao";sockAction="WF_FINAL_REPORT";
+                    sockPayload.put("dossierId",targetId);sockPayload.put("command",body);
+                }else if(code.equals("FINAL_CHECK")){
+                    path+="/kiem-tra-cuoi-ky";sockAction="WF_FINAL_CHECKLIST";
+                    sockPayload.put("dossierId",targetId);sockPayload.put("command",body);
+                }else if(code.equals("REVIEW")){
+                    path="/api/dossiers/"+targetId+"/faculty-review";body=Map.of("comment",note.getText());
+                    sockAction="WF_DOSSIER_FACULTY_REVIEW";
+                    sockPayload.put("dossierId",targetId);sockPayload.put("comment",note.getText());
+                }else if(code.equals("APPROVE")||code.equals("REJECT")){
+                    path="/api/dossiers/"+targetId+"/decision";body=Map.of("approve",code.equals("APPROVE"),"reason",note.getText());
+                    sockAction="DECIDE_DOSSIER";
+                    sockPayload.put("dossierId",targetId);sockPayload.put("approve",code.equals("APPROVE"));sockPayload.put("reason",note.getText());
+                }else if(Set.of("FINAL_REVIEW","FINAL_APPROVE","FINAL_RETURN","UNIT_CONFIRM","RECORD").contains(code)){
+                    path="/api/tracking/dossiers/"+targetId+"/result/"+(code.equals("FINAL_REVIEW")?"faculty-review":code.equals("RECORD")?"academic-record":code.equals("UNIT_CONFIRM")?"unit-confirm":"faculty-approve");
+                    body=code.equals("FINAL_REVIEW")?Map.of("comment",note.getText()):code.equals("RECORD")?Map.of("note",note.getText()):code.equals("UNIT_CONFIRM")?Map.of("note",body.get("evidence")):Map.of("approve",code.equals("FINAL_APPROVE"),"reason",note.getText());
+                    sockAction=code.equals("FINAL_REVIEW")?"TRACKING_FACULTY_REVIEW":code.equals("RECORD")?"TRACKING_ACADEMIC_RECORD":code.equals("UNIT_CONFIRM")?"TRACKING_UNIT_CONFIRM":"TRACKING_FACULTY_APPROVE";
+                    sockPayload.putAll(body);sockPayload.put("dossierId",targetId);
+                }else if(!Set.of("KIEM_TRA_VONG_1","KIEM_TRA_VONG_2","TRA_BO_SUNG","XU_LY_NGOAI_LE","TRA_HO_SO_CUOI_KY").contains(code)){
+                    path+="/dieu-chinh";sockAction="WF_DOSSIER_ADJUST";
+                    sockPayload.put("dossierId",targetId);sockPayload.put("command",body);
+                }else{
+                    sockAction="WF_DOSSIER_PROCESS";
+                    sockPayload.put("dossierId",targetId);sockPayload.put("command",body);
+                }
             }
-            String finalPath=path;Map<String,Object> payload=body;work(()->call(finalPath.endsWith("/status")?"PUT":"POST",finalPath,payload),r->{message.setText("Đã lưu và bàn giao.");load();});
+            String finalPath=path;Map<String,Object> payload=body;
+            work(()->socket!=null?socket.send(sockAction,actor.token(),sockPayload).payload():call(finalPath.endsWith("/status")?"PUT":"POST",finalPath,payload),r->{message.setText("Đã lưu và bàn giao.");load();});
         });
     }
     void upload(){if(mode.getSelectedIndex()==2||id()==0)return;JFileChooser chooser=new JFileChooser();if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;String category=(String)JOptionPane.showInputDialog(this,"Loại minh chứng","Tải tệp",JOptionPane.QUESTION_MESSAGE,null,new String[]{"HOC_VU","CTSV","BAO_CAO","XAC_NHAN_DON_VI","BIEN_BAN","PHU_LUC","SAN_PHAM"},"PHU_LUC");if(category==null)return;String endpoint="/api/minh-chung/"+resource()+"/"+id();Path file=chooser.getSelectedFile().toPath();
