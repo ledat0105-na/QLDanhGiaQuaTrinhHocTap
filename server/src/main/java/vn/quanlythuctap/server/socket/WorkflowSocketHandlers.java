@@ -97,6 +97,8 @@ final class WorkflowSocketHandlers {
             case "WF_CREDIT_HISTORY" -> creditHistory(actor, payload);
             case "WF_CREDIT_PROPOSE" -> proposeCreditQualified(actor, payload);
             case "WF_STUDENT_SUBMISSION_CHECK" -> studentSubmissionCheck(actor);
+            case "NOTIFICATIONS_LIST" -> notificationsList(actor);
+            case "NOTIFICATIONS_READ" -> notificationsRead(actor, payload);
             case "TRACKING_UNIT_CONFIRM" -> unitConfirm(actor, payload);
             case "TRACKING_FACULTY_REVIEW" -> trackingFacultyReview(actor, payload);
             case "TRACKING_FACULTY_APPROVE" -> trackingFacultyApprove(actor, payload);
@@ -291,6 +293,21 @@ final class WorkflowSocketHandlers {
         } catch (BusinessException e) {
             return Map.of("qualified", false, "reason", e.getMessage());
         }
+    }
+
+    private Object notificationsList(Session actor) throws Exception {
+        var items = store.listNotifications(actor.accountId());
+        long unread = items.stream().filter(n -> !n.read()).count();
+        return Map.of("unreadCount", unread, "items", items);
+    }
+
+    private Object notificationsRead(Session actor, JsonNode payload) throws Exception {
+        Long id = (payload != null && payload.has("notificationId") && !payload.get("notificationId").isNull())
+                ? payload.get("notificationId").asLong() : null;
+        store.markNotificationsRead(actor.accountId(), id);
+        var items = store.listNotifications(actor.accountId());
+        long unread = items.stream().filter(n -> !n.read()).count();
+        return Map.of("unreadCount", unread, "items", items);
     }
 
     private Command parseCommand(JsonNode payload) throws Exception {

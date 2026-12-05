@@ -114,6 +114,7 @@ public final class StudentClientMain {
     private final JLabel accountLabel = new JLabel(" ");
     private final JLabel stageHint = new JLabel(" ");
     private final JPanel stageBadgeHost = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+    private final JButton bellButton = new JButton("Thông báo (0)");
     private final JLabel emptyCases = UiTheme.caption("Bạn chưa có hồ sơ nào. Vào mục “Đăng ký đợt” để nộp hồ sơ.");
     private final StepProgressBar progress = new StepProgressBar(LIFECYCLE);
     private final DefaultTableModel caseModel = new DefaultTableModel(
@@ -329,6 +330,8 @@ public final class StudentClientMain {
         greeting.setForeground(UiTheme.TEXT_PRIMARY);
         JButton refresh = UiTheme.styleSecondaryButton(new JButton("Làm mới"));
         refresh.addActionListener(e -> refreshCases(false));
+        UiTheme.styleSecondaryButton(bellButton);
+        bellButton.addActionListener(e -> openStudentNotifications());
 
         RoundedPanel hello = new RoundedPanel(new BorderLayout(0, UiTheme.SP_1), UiTheme.SP_2);
         JPanel helloText = new JPanel(new GridLayout(0, 1, 0, 4));
@@ -336,9 +339,10 @@ public final class StudentClientMain {
         helloText.add(greeting);
         helloText.add(UiTheme.caption("Theo dõi tiến độ hồ sơ thực tập của bạn tại đây."));
         hello.add(helloText, BorderLayout.CENTER);
-        JPanel helloActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        JPanel helloActions = new JPanel(new FlowLayout(FlowLayout.LEFT, UiTheme.SP_1, 0));
         helloActions.setOpaque(false);
         helloActions.add(refresh);
+        helloActions.add(bellButton);
         hello.add(helloActions, BorderLayout.SOUTH);
 
         RoundedPanel current = new RoundedPanel(new BorderLayout(0, UiTheme.SP_1), UiTheme.SP_2);
@@ -656,7 +660,37 @@ public final class StudentClientMain {
                 stageHint.setText("<html><body style='width:240px'>" + escape(hint) + "</body></html>");
             }
             statusBar.touch();
+            refreshStudentNotifications();
         }, null, quiet);
+    }
+
+    private void refreshStudentNotifications() {
+        if (session == null) return;
+        String token = session.token();
+        async(() -> socket.send("NOTIFICATIONS_LIST", token, null).payload(), res -> {
+            int unread = res.path("unreadCount").asInt(0);
+            bellButton.setText("Thông báo (" + unread + ")");
+            bellButton.setForeground(unread > 0 ? UiTheme.WARNING : UiTheme.TEXT_PRIMARY);
+        }, null, true);
+    }
+
+    private void openStudentNotifications() {
+        if (session == null) return;
+        String token = session.token();
+        async(() -> socket.send("NOTIFICATIONS_LIST", token, null).payload(), res -> {
+            StringBuilder sb = new StringBuilder();
+            for (JsonNode item : res.path("items")) {
+                sb.append(item.path("read").asBoolean() ? "[Đã đọc] " : "[MỚI] ")
+                        .append(item.path("title").asText()).append("\n  ")
+                        .append(item.path("message").asText()).append("\n\n");
+            }
+            UiDialog.info(frame, "Thông báo tiến độ hồ sơ",
+                    sb.length() == 0 ? "Hiện chưa có thông báo mới." : sb.toString());
+            if (res.path("unreadCount").asInt(0) > 0) {
+                async(() -> socket.send("NOTIFICATIONS_READ", token, Map.of()).payload(),
+                        r -> refreshStudentNotifications());
+            }
+        });
     }
 
     private static String stageLabel(String stage, String status) {

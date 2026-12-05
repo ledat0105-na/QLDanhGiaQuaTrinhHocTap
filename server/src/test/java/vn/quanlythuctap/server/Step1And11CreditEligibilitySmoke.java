@@ -113,6 +113,9 @@ public final class Step1And11CreditEligibilitySmoke {
             assertTrue("CHO_XAC_MINH".equals(high.path("verificationStatus").asText()), "Must not auto-verify");
             var checkUnverified = sv2Client.send("WF_STUDENT_SUBMISSION_CHECK", sv2.token(), null).payload();
             assertTrue(!checkUnverified.path("qualified").asBoolean(), "Unverified DAT must fail Step 11 check");
+            var deputyNotifs = deputyClient.send("NOTIFICATIONS_LIST", deputy.token(), null).payload();
+            assertTrue(deputyNotifs.path("unreadCount").asInt() >= 1,
+                    "Deputy PDT must receive handoff notification when staff enters credits");
             assertRejected(() -> pdtClient.send("WF_CREDIT_PROPOSE", pdt.token(),
                     Map.of("studentIds", List.of(sv2Id), "note", "Unverified")), "Cannot propose unverified student");
 
@@ -141,6 +144,14 @@ public final class Step1And11CreditEligibilitySmoke {
             var verified = deputyClient.send("WF_CREDIT_VERIFY", deputy.token(),
                     Map.of("studentId", sv2Id, "approved", true, "reason", "Đã đối chiếu bảng điểm gốc")).payload();
             assertTrue("DA_XAC_MINH".equals(verified.path("verificationStatus").asText()), "Deputy must verify to DA_XAC_MINH");
+            var deputyAfterVerify = deputyClient.send("NOTIFICATIONS_LIST", deputy.token(), null).payload();
+            assertTrue(deputyAfterVerify.path("unreadCount").asInt() == 0,
+                    "Deputy unread notifications for sv2 must auto-clear after completing verification");
+            var pdtNotifs = pdtClient.send("NOTIFICATIONS_LIST", pdt.token(), null).payload();
+            assertTrue(pdtNotifs.path("unreadCount").asInt() >= 1,
+                    "PDT staff must receive notification after Deputy verifies");
+            var readRes = pdtClient.send("NOTIFICATIONS_READ", pdt.token(), Map.of()).payload();
+            assertTrue(readRes.path("unreadCount").asInt() == 0, "NOTIFICATIONS_READ must clear unread count");
             assertRejected(() -> pdtClient.send("WF_CREDIT_SAVE", pdt.token(),
                     Map.of("studentId", sv2Id, "credits", 100, "note", "Overwrite")), "Cannot overwrite verified credits");
 

@@ -84,6 +84,9 @@ public interface WorkflowStore extends InternshipStore {
     record CreditHistoryEntry(long id, long studentId, String action, Integer oldCredits, Integer newCredits,
                               String result, String verificationStatus, String note, String actorName,
                               LocalDateTime at) {}
+    record HandoffNotification(long id, long recipientAccountId, String recipientRole, long senderAccountId,
+                               String senderName, String targetType, long targetId, String action,
+                               String title, String message, boolean read, LocalDateTime createdAt) {}
 
     List<PlanRound> listPlanRounds(long accountId) throws SQLException;
     List<PublishedGrade> listPublishedGrades(long studentAccountId) throws SQLException;
@@ -134,4 +137,6 @@ public interface WorkflowStore extends InternshipStore {
     StudentCreditRecord verifyStudentCredit(long actorAccountId, long studentId, boolean approved, String reason)
             throws SQLException, BusinessException;
     List<CreditHistoryEntry> listCreditHistory(long studentId) throws SQLException;
+    List<HandoffNotification> listNotifications(long accountId) throws SQLException;
+    void markNotificationsRead(long accountId, Long notificationId) throws SQLException;
 }

@@ -62,6 +62,7 @@ public final class MysqlStore implements WorkflowStore {
         this.user = user;
         this.password = password;
         pipeline=new WorkflowPipeline(url,user,password);
+        pipeline.setTransferListener(this::recordMysqlTransferNotification);
         documents=new DocumentRepository(new com.fasterxml.jackson.databind.ObjectMapper(),url,user,password).bind(this);
     }
 
@@ -1492,16 +1493,87 @@ public final class MysqlStore implements WorkflowStore {
     private void syncCreditPipeline(long actorId, long studentId, StudentCreditRecord rec)
             throws SQLException, BusinessException {
         var actor = activeActor(actorId);
+        String targetRole = "CHO_XAC_MINH".equals(rec.verificationStatus()) ? "PHO_PHONG_DAO_TAO" : "NHAN_VIEN_DAO_TAO";
+        List<WorkflowPipeline.Recipient> recipients;
+        try {
+            recipients = WorkflowFlow.recipients(this, targetRole, null, null);
+        } catch (BusinessException ignored) {
+            recipients = List.of(new WorkflowPipeline.Recipient(actor.id(), actor.fullName(), actor.role(), actor.facultyId(), actor.internshipUnitId()));
+        }
+        final List<WorkflowPipeline.Recipient> finalRecipients = recipients;
         pipeline().change(WorkflowPipeline.student(studentId), (c, old) -> {
             var values = new java.util.HashMap<String, String>();
             values.put("credits", rec.credits() == null ? "" : Integer.toString(rec.credits()));
             values.put("creditThreshold", rec.requiredCredits() == null ? "" : Integer.toString(rec.requiredCredits()));
             values.put("creditResult", rec.result());
             values.put("creditVerified", rec.verificationStatus());
-            return old.transfer(actor, "CAP_NHAT_TIN_CHI",
-                    List.of(new WorkflowPipeline.Recipient(actor.id(), actor.fullName(), actor.role(), actor.facultyId(), actor.internshipUnitId())),
-                    rec.note(), "", values);
+            return old.transfer(actor, "CAP_NHAT_TIN_CHI", finalRecipients, rec.note(), "", values);
         });
+    }
+
+    private void recordMysqlTransferNotification(Connection c, String key, WorkflowPipeline.Transfer t) throws SQLException {
+        if (c == null) return;
+        String targetType = key.startsWith("student:") ? "SINH_VIEN" : key.startsWith("round:") ? "DOT" : "HO_SO";
+        long targetId = Long.parseLong(key.substring(key.indexOf(':') + 1));
+        try (var p = statement(c, """
+                UPDATE thong_bao_ban_giao
+                SET da_doc = 1, doc_luc = CURRENT_TIMESTAMP
+                WHERE id_nguoi_nhan = ? AND loai_doi_tuong = ? AND id_doi_tuong = ? AND da_doc = 0
+                """, t.senderId(), targetType, targetId)) {
+            p.executeUpdate();
+        }
+        String stageText = t.toStage().isBlank() ? t.action() : t.toStage();
+        String title = "Cần xử lý (" + targetType + " #" + targetId + "): " + stageText;
+        String msg = t.senderName() + " đã chuyển bước " + t.action()
+                + (t.note().isBlank() ? "" : " — " + t.note());
+        for (var r : t.recipients()) {
+            if (r.accountId() == t.senderId()) continue;
+            try (var p = statement(c, """
+                    INSERT INTO thong_bao_ban_giao
+                      (id_nguoi_nhan, vai_tro_nhan, id_nguoi_gui, ten_nguoi_gui, loai_doi_tuong,
+                       id_doi_tuong, hanh_dong, tieu_de, noi_dung, da_doc, tao_luc)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)
+                    """, r.accountId(), r.role(), t.senderId(), t.senderName(), targetType, targetId, t.action(), title, msg)) {
+                p.executeUpdate();
+            }
+        }
+    }
+
+    @Override
+    public List<HandoffNotification> listNotifications(long accountId) throws SQLException {
+        try (var c = open(); var p = statement(c, """
+                SELECT id_thong_bao, id_nguoi_nhan, vai_tro_nhan, id_nguoi_gui, ten_nguoi_gui,
+                       loai_doi_tuong, id_doi_tuong, hanh_dong, tieu_de, noi_dung, da_doc, tao_luc
+                FROM thong_bao_ban_giao
+                WHERE id_nguoi_nhan = ?
+                ORDER BY id_thong_bao DESC
+                LIMIT 50
+                """, accountId); var r = p.executeQuery()) {
+            var out = new ArrayList<HandoffNotification>();
+            while (r.next()) {
+                out.add(new HandoffNotification(
+                        r.getLong(1), r.getLong(2), r.getString(3), r.getLong(4), r.getString(5),
+                        r.getString(6), r.getLong(7), r.getString(8), r.getString(9), r.getString(10),
+                        r.getBoolean(11), timestamp(r, 12)
+                ));
+            }
+            return List.copyOf(out);
+        }
+    }
+
+    @Override
+    public void markNotificationsRead(long accountId, Long notificationId) throws SQLException {
+        try (var c = open()) {
+            if (notificationId == null) {
+                try (var p = statement(c, "UPDATE thong_bao_ban_giao SET da_doc=1, doc_luc=CURRENT_TIMESTAMP WHERE id_nguoi_nhan=? AND da_doc=0", accountId)) {
+                    p.executeUpdate();
+                }
+            } else {
+                try (var p = statement(c, "UPDATE thong_bao_ban_giao SET da_doc=1, doc_luc=CURRENT_TIMESTAMP WHERE id_nguoi_nhan=? AND id_thong_bao=?", accountId, notificationId)) {
+                    p.executeUpdate();
+                }
+            }
+        }
     }
 
     private static LocalDateTime timestamp(ResultSet r, int col) throws SQLException {

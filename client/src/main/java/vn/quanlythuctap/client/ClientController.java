@@ -49,6 +49,7 @@ final class ClientController {
         view.login.addActionListener(e -> signIn());
         view.logout.addActionListener(e -> signOut());
         view.refresh.addActionListener(e -> refresh());
+        view.notificationsBtn.addActionListener(e -> openNotifications());
         view.catalog.addActionListener(e -> openAcademicCatalog());
         view.courseClasses.addActionListener(e -> openCourseClasses());
         view.workflow.addActionListener(e -> openWorkflow());
@@ -166,6 +167,7 @@ final class ClientController {
     private void refresh() {
         work(() -> remote.dossiers(session.token()), rows -> {
             view.showRows(rows);
+            refreshNotifications();
             if (!session.student() && !session.facultyHead()) {
                 String role = session.role();
                 if (InternshipView.canViewEligibilityTab(role)) {
@@ -308,6 +310,43 @@ final class ClientController {
                     + InternshipView.roundStatusName(created.status())
                     + ". Bấm vào dòng đợt để xem chi tiết và chọn thao tác tiếp theo.");
             refreshPdtCatalog();
+            refreshNotifications();
+        });
+    }
+
+    private void refreshNotifications() {
+        if (socketClient == null || session == null) return;
+        view.notificationsBtn.setVisible(true);
+        new SwingWorker<com.fasterxml.jackson.databind.JsonNode, Void>() {
+            @Override protected com.fasterxml.jackson.databind.JsonNode doInBackground() throws Exception {
+                return socketClient.send("NOTIFICATIONS_LIST", session.token(), null).payload();
+            }
+            @Override protected void done() {
+                try {
+                    var res = get();
+                    int unread = res.path("unreadCount").asInt(0);
+                    view.notificationsBtn.setText("Thông báo (" + unread + ")");
+                    view.notificationsBtn.setForeground(unread > 0 ? UiTheme.WARNING : UiTheme.TEXT_PRIMARY);
+                } catch (Exception ignored) {}
+            }
+        }.execute();
+    }
+
+    private void openNotifications() {
+        if (socketClient == null || session == null) return;
+        work(() -> socketClient.send("NOTIFICATIONS_LIST", session.token(), null).payload(), res -> {
+            var sb = new StringBuilder();
+            for (var item : res.path("items")) {
+                sb.append(item.path("read").asBoolean() ? "[Đã đọc] " : "[MỚI] ")
+                        .append(item.path("title").asText()).append("\n  ")
+                        .append(item.path("message").asText()).append("\n\n");
+            }
+            vn.quanlythuctap.client.ui.UiDialog.info(view, "Thông báo bàn giao",
+                    sb.length() == 0 ? "Hiện chưa có thông báo mới." : sb.toString());
+            if (res.path("unreadCount").asInt(0) > 0) {
+                work(() -> socketClient.send("NOTIFICATIONS_READ", session.token(), java.util.Map.of()).payload(),
+                        r -> refreshNotifications());
+            }
         });
     }
 
@@ -316,6 +355,7 @@ final class ClientController {
         work(() -> remote.changePlanRoundStatus(session.token(), round.id(), status), changed -> {
             showInfo(successMessage);
             refreshPdtCatalog();
+            refreshNotifications();
         });
     }
 

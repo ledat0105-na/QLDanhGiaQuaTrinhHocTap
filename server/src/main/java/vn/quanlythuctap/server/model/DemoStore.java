@@ -55,16 +55,19 @@ public final class DemoStore implements WorkflowStore {
     private final Map<String, CreditThreshold> creditThresholds = new HashMap<>();
     private final Map<Long, StudentCreditRecord> studentCredits = new HashMap<>();
     private final Map<Long, ArrayList<CreditHistoryEntry>> creditHistories = new HashMap<>();
+    private final ArrayList<HandoffNotification> notifications = new ArrayList<>();
     private long nextId = 1;
     private long nextRoundId = 2;
     private long nextOrganisationId = 2;
     private long nextVerificationId = 1;
     private long nextCreditHistoryId = 1;
+    private long nextNotificationId = 1;
 
     private final AcademicCatalogStore catalog;
     public DemoStore() { this(new DemoAcademicCatalogStore()); }
     public DemoStore(AcademicCatalogStore catalog) {
         this.catalog=catalog;
+        pipeline.setTransferListener((c, key, transfer) -> recordDemoTransferNotification(key, transfer));
         String hash = Passwords.encode("Demo@12345".toCharArray());
         var sampleAccounts = new java.util.HashMap<String, Account>();
         for (int number = 1; number <= 10; number++) {
@@ -894,15 +897,67 @@ public final class DemoStore implements WorkflowStore {
     private void syncCreditPipeline(long actorId, StudentProfile student, StudentCreditRecord rec)
             throws SQLException, BusinessException {
         var actor = activeActor(actorId);
+        String targetRole = "CHO_XAC_MINH".equals(rec.verificationStatus()) ? "PHO_PHONG_DAO_TAO" : "NHAN_VIEN_DAO_TAO";
+        List<WorkflowPipeline.Recipient> recipients;
+        try {
+            recipients = WorkflowFlow.recipients(this, targetRole, null, null);
+        } catch (BusinessException ignored) {
+            recipients = List.of(new WorkflowPipeline.Recipient(actor.id(), actor.fullName(), actor.role(), actor.facultyId(), actor.internshipUnitId()));
+        }
+        final List<WorkflowPipeline.Recipient> finalRecipients = recipients;
         pipeline.change(WorkflowPipeline.student(student.id()), (c, old) -> {
             var values = new HashMap<String, String>();
             values.put("credits", rec.credits() == null ? "" : Integer.toString(rec.credits()));
             values.put("creditThreshold", rec.requiredCredits() == null ? "" : Integer.toString(rec.requiredCredits()));
             values.put("creditResult", rec.result());
             values.put("creditVerified", rec.verificationStatus());
-            return old.transfer(actor, "CAP_NHAT_TIN_CHI",
-                    List.of(new WorkflowPipeline.Recipient(actor.id(), actor.fullName(), actor.role(), actor.facultyId(), actor.internshipUnitId())),
-                    rec.note(), "", values);
+            return old.transfer(actor, "CAP_NHAT_TIN_CHI", finalRecipients, rec.note(), "", values);
         });
+    }
+
+    private synchronized void recordDemoTransferNotification(String key, WorkflowPipeline.Transfer t) {
+        String targetType = key.startsWith("student:") ? "SINH_VIEN" : key.startsWith("round:") ? "DOT" : "HO_SO";
+        long targetId = Long.parseLong(key.substring(key.indexOf(':') + 1));
+        for (int i = 0; i < notifications.size(); i++) {
+            var n = notifications.get(i);
+            if (!n.read() && n.recipientAccountId() == t.senderId()
+                    && n.targetType().equals(targetType) && n.targetId() == targetId) {
+                notifications.set(i, new HandoffNotification(n.id(), n.recipientAccountId(), n.recipientRole(),
+                        n.senderAccountId(), n.senderName(), n.targetType(), n.targetId(), n.action(),
+                        n.title(), n.message(), true, n.createdAt()));
+            }
+        }
+        String stageText = t.toStage().isBlank() ? t.action() : t.toStage();
+        String title = "Cần xử lý (" + targetType + " #" + targetId + "): " + stageText;
+        String msg = t.senderName() + " đã chuyển bước " + t.action()
+                + (t.note().isBlank() ? "" : " — " + t.note());
+        LocalDateTime now = LocalDateTime.now();
+        for (var r : t.recipients()) {
+            if (r.accountId() == t.senderId()) continue;
+            notifications.add(new HandoffNotification(nextNotificationId++, r.accountId(), r.role(),
+                    t.senderId(), t.senderName(), targetType, targetId, t.action(), title, msg, false, now));
+        }
+    }
+
+    @Override
+    public synchronized List<HandoffNotification> listNotifications(long accountId) {
+        return notifications.stream()
+                .filter(n -> n.recipientAccountId() == accountId)
+                .sorted(java.util.Comparator.comparingLong(HandoffNotification::id).reversed())
+                .limit(50)
+                .toList();
+    }
+
+    @Override
+    public synchronized void markNotificationsRead(long accountId, Long notificationId) {
+        for (int i = 0; i < notifications.size(); i++) {
+            var n = notifications.get(i);
+            if (n.recipientAccountId() == accountId && !n.read()
+                    && (notificationId == null || n.id() == notificationId)) {
+                notifications.set(i, new HandoffNotification(n.id(), n.recipientAccountId(), n.recipientRole(),
+                        n.senderAccountId(), n.senderName(), n.targetType(), n.targetId(), n.action(),
+                        n.title(), n.message(), true, n.createdAt()));
+            }
+        }
     }
 }

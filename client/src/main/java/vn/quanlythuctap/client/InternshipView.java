@@ -13,6 +13,7 @@ final class InternshipView extends JFrame {
     final JButton login = new JButton("Đăng nhập");
     final JButton logout = new JButton("Đăng xuất");
     final JButton refresh = new JButton("Làm mới");
+    final JButton notificationsBtn = new JButton("Thông báo (0)");
     final JButton catalog = new JButton("Danh mục học vụ");
     final JButton courseClasses = new JButton("Lớp học phần");
     final JButton workflow = new JButton("Quy trình & bàn giao");
@@ -119,6 +120,8 @@ final class InternshipView extends JFrame {
         loginPanel.add(rightWrap);
 
         UiTheme.styleSecondaryButton(refresh);
+        UiTheme.styleSecondaryButton(notificationsBtn);
+        notificationsBtn.setVisible(false);
         UiTheme.styleSecondaryButton(catalog);
         UiTheme.styleSecondaryButton(courseClasses);
         UiTheme.stylePrimaryButton(workflow);
@@ -142,7 +145,7 @@ final class InternshipView extends JFrame {
 
         var actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         actions.setOpaque(false);
-        for (var item : new JComponent[]{refresh, catalog, courseClasses, workflow, submit, approve, reject, logout})
+        for (var item : new JComponent[]{notificationsBtn, refresh, catalog, courseClasses, workflow, submit, approve, reject, logout})
             actions.add(item);
         headerBar.add(actions, BorderLayout.EAST);
         screen.add(headerBar, BorderLayout.NORTH);

@@ -46,6 +46,9 @@ final class WorkflowWindow extends JFrame {
     private final JTable creditTable=new JTable(creditModel);
     private final JSplitPane centerSplit;
     private final PillBadge stageBadge=new PillBadge("Sẵn sàng",vn.quanlythuctap.client.ui.UiTheme.Tone.NEUTRAL);
+    private final JComboBox<String> queueFilter=new JComboBox<>(new String[]{"Tất cả","Việc cần làm"});
+    private final JButton bellBtn=new JButton("Thông báo (0)");
+    private final javax.swing.Timer notifyPoller;
     private final RoundedPanel bghDashboard=new RoundedPanel(new BorderLayout(0,UiTheme.SP_2),UiTheme.SP_2);
     private final JLabel[] bghCounts=new JLabel[6];
     private final BarChart bghChart=new BarChart();
@@ -62,8 +65,10 @@ final class WorkflowWindow extends JFrame {
         super("Quy trình thực tập · "+actor.name());this.actor=actor;this.socket=socket;this.base=base.replaceAll("/$","");
         UiTheme.installGlobalDefaults();
         getContentPane().setBackground(UiTheme.BG_APP);
-        UiTheme.styleCombo(mode);UiTheme.styleCombo(targets);UiTheme.styleCombo(actions);
+        UiTheme.styleCombo(mode);UiTheme.styleCombo(queueFilter);UiTheme.styleCombo(targets);UiTheme.styleCombo(actions);
         UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);
+        UiTheme.styleSecondaryButton(bellBtn);
+        bellBtn.setVisible(socket!=null);
 
         var topHeader=new JPanel(new BorderLayout(12,0));
         topHeader.setBackground(UiTheme.BG_HEADER);
@@ -77,6 +82,7 @@ final class WorkflowWindow extends JFrame {
         topHeader.add(titleBox,BorderLayout.WEST);
         var badgeBox=new JPanel(new FlowLayout(FlowLayout.RIGHT,8,0));
         badgeBox.setOpaque(false);
+        badgeBox.add(bellBtn);
         badgeBox.add(new PillBadge(actor.role(),vn.quanlythuctap.client.ui.UiTheme.Tone.INFO));
         badgeBox.add(stageBadge);
         topHeader.add(badgeBox,BorderLayout.EAST);
@@ -84,7 +90,7 @@ final class WorkflowWindow extends JFrame {
         JPanel bar=new JPanel(new FlowLayout(FlowLayout.LEFT,8,10));
         bar.setBackground(UiTheme.BG_CARD);
         bar.setBorder(BorderFactory.createMatteBorder(0,0,1,0,UiTheme.BORDER));
-        for(var c:new JComponent[]{mode,targets,refresh,actions,execute,upload})bar.add(c);
+        for(var c:new JComponent[]{mode,queueFilter,targets,refresh,actions,execute,upload})bar.add(c);
         var northWrap=new JPanel(new BorderLayout());
         northWrap.add(topHeader,BorderLayout.NORTH);
         northWrap.add(bar,BorderLayout.SOUTH);
@@ -117,7 +123,13 @@ final class WorkflowWindow extends JFrame {
                 BorderFactory.createEmptyBorder(8,16,8,16)));
         message.setForeground(UiTheme.TEXT_SECONDARY);
         add(message,BorderLayout.SOUTH);setSize(1240,760);setLocationRelativeTo(null);
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());load();
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        notifyPoller=new javax.swing.Timer(15_000,e->refreshNotifications());
+        if(socket!=null)notifyPoller.start();
+        addWindowListener(new java.awt.event.WindowAdapter(){@Override public void windowClosed(java.awt.event.WindowEvent e){notifyPoller.stop();}});
+        bellBtn.addActionListener(e->openNotificationsDialog());
+        queueFilter.addActionListener(e->populateTargets());
+        refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());load();
     }
     String collection(){return mode.getSelectedIndex()==0?"/api/quy-trinh/ho-so":mode.getSelectedIndex()==1?"/api/quy-trinh/so-bo":"/api/quy-trinh/dot";}
     long id(){return targets.getSelectedItem()==null?0:((Entry)targets.getSelectedItem()).id();}
@@ -127,54 +139,116 @@ final class WorkflowWindow extends JFrame {
         String path=collection();
         String socketAction=mode.getSelectedIndex()==0?"WF_CASES":mode.getSelectedIndex()==1?"WF_CANDIDATES":"WF_ROUNDS";
         work(()->socket!=null?socket.send(socketAction,actor.token(),null).payload():call("GET",path,null),data->{
-            var list=new ArrayList<JsonNode>();data.forEach(list::add);rows=list;targets.removeAllItems();
-            for(var r:rows){
-                var d=r.has("dossier")?r.path("dossier"):r.has("student")?r.path("student"):r;
-                targets.addItem(new Entry(d.has("studentId")&&!d.has("id")?d.path("studentId").asLong():d.path("id").asLong(),d.has("studentName")?d.path("studentCode").asText()+" · "+d.path("studentName").asText():d.has("fullName")?d.path("studentCode").asText()+" · "+d.path("fullName").asText():d.path("name").asText()));
-            }
-            select();
+            var list=new ArrayList<JsonNode>();data.forEach(list::add);rows=list;
+            populateTargets();
             refreshCreditPanel();
             refreshBghDashboard();
+            refreshNotifications();
             if(!isCreditPanelRole())message.setText("Sẵn sàng · Đã tải dữ liệu.");
         });
+    }
+    private final List<JsonNode> visibleRows=new ArrayList<>();
+    private void populateTargets(){
+        targets.removeAllItems();
+        visibleRows.clear();
+        boolean onlyTodo=queueFilter.getSelectedIndex()==1;
+        for(var r:rows){
+            if(onlyTodo&&availableActionsFor(r).isEmpty())continue;
+            visibleRows.add(r);
+            var d=r.has("dossier")?r.path("dossier"):r.has("student")?r.path("student"):r;
+            targets.addItem(new Entry(d.has("studentId")&&!d.has("id")?d.path("studentId").asLong():d.path("id").asLong(),d.has("studentName")?d.path("studentCode").asText()+" · "+d.path("studentName").asText():d.has("fullName")?d.path("studentCode").asText()+" · "+d.path("fullName").asText():d.path("name").asText()));
+        }
+        select();
+    }
+    private List<Action> availableActionsFor(JsonNode row){
+        var out=new ArrayList<Action>();
+        String role=actor.role(),stage=row.path("process").path("values").path("stage").asText();
+        var vals=row.path("process").path("values");
+        if(mode.getSelectedIndex()==1){
+            if(socket==null){
+                if(role.equals("NHAN_VIEN_DAO_TAO")||role.equals("NHAN_VIEN_CTSV"))out.add(new Action("DE_XUAT","Đề xuất sinh viên"));
+                if(role.contains("DAO_TAO")){out.add(new Action("SO_BO_DAO_TAO","Kiểm tra/duyệt học vụ"));out.add(new Action("BAN_GIAO_KHOA","Bàn giao Khoa"));}
+                if(role.contains("CTSV"))out.add(new Action("SO_BO_CTSV","Kiểm tra/duyệt CTSV"));
+                if(role.startsWith("PHO_PHONG"))out.add(new Action("XU_LY_NGOAI_LE_SO_BO","Xử lý ngoại lệ"));
+                return out;
+            }
+            boolean proposed="true".equals(vals.path("proposed").asText());
+            boolean transferred="true".equals(vals.path("transferred").asText());
+            String daoTao=vals.path("DAO_TAO").asText("");
+            String ctsv=vals.path("CTSV").asText("");
+            if(!transferred){
+                if(!proposed&&(role.equals("NHAN_VIEN_DAO_TAO")||role.equals("NHAN_VIEN_CTSV")))out.add(new Action("DE_XUAT","Đề xuất sinh viên"));
+                if(proposed&&role.contains("DAO_TAO")&&(role.startsWith("PHO_PHONG_")?"CHO_PHE_DUYET_PHONG".equals(daoTao):daoTao.isBlank()||"CAN_BO_SUNG".equals(daoTao)))
+                    out.add(new Action("SO_BO_DAO_TAO","Kiểm tra/duyệt học vụ"));
+                if(proposed&&role.contains("CTSV")&&(role.startsWith("PHO_PHONG_")?"CHO_PHE_DUYET_PHONG".equals(ctsv):ctsv.isBlank()||"CAN_BO_SUNG".equals(ctsv)))
+                    out.add(new Action("SO_BO_CTSV","Kiểm tra/duyệt CTSV"));
+                if(role.startsWith("PHO_PHONG")&&stage.equals("CHO_XU_LY_NGOAI_LE"))out.add(new Action("XU_LY_NGOAI_LE_SO_BO","Xử lý ngoại lệ"));
+                if(role.contains("DAO_TAO")&&"DAT".equals(daoTao)&&"DAT".equals(ctsv))out.add(new Action("BAN_GIAO_KHOA","Bàn giao Khoa"));
+            }
+        }else if(mode.getSelectedIndex()==2){
+            if(socket==null){
+                if(role.equals("GIAO_VU")){out.add(new Action("CAU_HINH_KE_HOACH","Cấu hình cấp trường"));out.add(new Action("GUI_DUYET_DOT","Gửi Trưởng khoa duyệt"));out.add(new Action("TRINH_BGH","Trình BGH"));out.add(new Action("KHAC_PHUC_KE_HOACH","Nộp khắc phục"));out.add(new Action("MO_DANG_KY","Mở đăng ký"));}
+                if(role.equals("PHO_KHOA"))out.add(new Action("THAM_DINH_KE_HOACH","Rà soát kế hoạch"));
+                if(role.equals("TRUONG_KHOA"))out.add(new Action("PHE_DUYET_DOT","Duyệt kế hoạch"));
+                if(role.equals("BAN_GIAM_HIEU")){out.add(new Action("BGH_PHE_DUYET","BGH phê duyệt"));out.add(new Action("BGH_TRA_LAI","BGH trả lại"));}
+                return out;
+            }
+            String rs=row.path("status").asText("");
+            if(role.equals("GIAO_VU")){
+                if("NHAP".equals(rs)){out.add(new Action("CAU_HINH_KE_HOACH","Cấu hình cấp trường"));out.add(new Action("GUI_DUYET_DOT","Gửi Trưởng khoa duyệt"));}
+                if("CHO_PHE_DUYET".equals(rs))out.add(new Action("TRINH_BGH","Trình BGH"));
+                if("TU_CHOI".equals(rs))out.add(new Action("KHAC_PHUC_KE_HOACH","Nộp khắc phục"));
+                if("DA_PHE_DUYET".equals(rs))out.add(new Action("MO_DANG_KY","Mở đăng ký"));
+            }
+            if(role.equals("PHO_KHOA")&&("NHAP".equals(rs)||"CHO_PHE_DUYET".equals(rs)))out.add(new Action("THAM_DINH_KE_HOACH","Rà soát kế hoạch"));
+            if(role.equals("TRUONG_KHOA")&&"CHO_PHE_DUYET".equals(rs))out.add(new Action("PHE_DUYET_DOT","Duyệt kế hoạch"));
+            if(role.equals("BAN_GIAM_HIEU")&&"CHO_PHE_DUYET".equals(rs)){out.add(new Action("BGH_PHE_DUYET","BGH phê duyệt"));out.add(new Action("BGH_TRA_LAI","BGH trả lại"));}
+        }else{
+            if(role.equals("GIAO_VU")){
+                if(stage.equals("GIAO_VU_VONG_1"))out.add(new Action("KIEM_TRA_VONG_1","Kiểm tra vòng 1"));
+                if(stage.equals("GIAO_VU_VONG_2"))out.add(new Action("KIEM_TRA_VONG_2","Kiểm tra vòng 2"));
+                if(Set.of("GIAO_VU_VONG_1","GIAO_VU_VONG_2","CHO_XAC_MINH").contains(stage))out.add(new Action("TRA_BO_SUNG","Trả bổ sung"));
+                if(stage.equals("GIAO_VU_KIEM_TRA_CUOI_KY")){out.add(new Action("FINAL_CHECK","Kiểm tra cuối kỳ"));out.add(new Action("TRA_HO_SO_CUOI_KY","Trả hồ sơ cuối kỳ"));}
+            }
+            if((role.contains("DAO_TAO")||role.contains("CTSV"))&&Set.of("CHO_XAC_MINH","CHO_PHO_PHONG_DAO_TAO","CHO_PHO_PHONG_CTSV").contains(stage))out.add(new Action("VERIFY","Xác minh / duyệt xác nhận"));
+            if(role.startsWith("PHO_PHONG")&&stage.equals("CHO_XU_LY_NGOAI_LE"))out.add(new Action("XU_LY_NGOAI_LE","Xử lý ngoại lệ"));
+            if(role.equals("PHO_KHOA")){if(stage.equals("CHO_PHO_KHOA"))out.add(new Action("REVIEW","Thẩm định cho đi"));if(stage.equals("CHO_PHO_KHOA_KET_QUA"))out.add(new Action("FINAL_REVIEW","Thẩm định kết quả"));if(stage.equals("CHO_PHO_KHOA_DIEU_CHINH")){out.add(new Action("THAM_DINH_DIEU_CHINH","Thẩm định điều chỉnh"));out.add(new Action("TU_CHOI_DIEU_CHINH","Trả đề nghị"));}}
+            if(role.equals("TRUONG_KHOA")){if(stage.equals("CHO_TRUONG_KHOA")){out.add(new Action("APPROVE","Duyệt cho đi"));out.add(new Action("REJECT","Từ chối cho đi"));}if(stage.equals("CHO_KHOA_PHE_DUYET_KET_QUA")){out.add(new Action("FINAL_APPROVE","Duyệt kết quả"));out.add(new Action("FINAL_RETURN","Trả kết quả"));}if(stage.equals("CHO_TRUONG_KHOA_DIEU_CHINH"))out.add(new Action("PHE_DUYET_DIEU_CHINH","Quyết định điều chỉnh"));if(row.path("dossier").path("status").asText().equals("CHO_GOI_DON_VI")){out.add(new Action("GIOI_THIEU_DON_VI","Giới thiệu đơn vị"));out.add(new Action("GIA_HAN_TIM_DON_VI","Gia hạn tìm đơn vị"));out.add(new Action("DUNG_HO_SO","Dừng hồ sơ"));}}
+            if(role.equals("SINH_VIEN")&&Set.of("DANG_THUC_TAP","GIAO_VU_KIEM_TRA_CUOI_KY","CHO_BO_SUNG_CUOI_KY").contains(stage))out.add(new Action("REPORT","Nộp báo cáo"));
+            if(role.equals("NGUOI_QUAN_LY_THUC_TAP")&&stage.equals("DANG_THUC_TAP"))out.add(new Action("TONG_HOP_DON_VI","Tổng hợp đánh giá"));
+            if(role.equals("DON_VI_THUC_TAP")&&stage.equals("CHO_DON_VI_XAC_NHAN")){out.add(new Action("UNIT_CONFIRM","Xác nhận hoàn thành"));out.add(new Action("TRA_LAI_TONG_HOP","Trả tổng hợp"));}
+            if(Set.of("SINH_VIEN","GIAO_VU","NGUOI_QUAN_LY_THUC_TAP","NGUOI_HUONG_DAN","GIANG_VIEN_HUONG_DAN").contains(role)&&stage.equals("DANG_THUC_TAP"))out.add(new Action("DE_NGHI_DIEU_CHINH","Đề nghị điều chỉnh / sự cố"));
+            if(role.contains("DAO_TAO")&&stage.equals("CHO_DAO_TAO_GHI_NHAN"))out.add(new Action("RECORD","Ghi nhận chính thức"));
+            if(role.equals("BAN_GIAM_HIEU"))out.add(new Action("CHI_DAO_BGH","Chỉ đạo xử lý"));
+        }
+        return out;
     }
     void select(){
         actions.removeAllItems();int i=targets.getSelectedIndex();
         boolean hideUploadForPdtPrelim=mode.getSelectedIndex()==1&&Set.of("NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO").contains(actor.role());
         upload.setVisible(mode.getSelectedIndex()!=2&&id()!=0&&!hideUploadForPdtPrelim);
-        if(i<0||i>=rows.size()){stageBadge.setText("Chưa chọn");stageBadge.setTone(vn.quanlythuctap.client.ui.UiTheme.Tone.NEUTRAL);actions.setVisible(false);execute.setVisible(false);execute.setEnabled(false);return;}
-        var row=rows.get(i);String role=actor.role(),stage=row.path("process").path("values").path("stage").asText();
-        String badgeText=stage.isBlank()?row.path("dossier").path("status").asText("Sẵn sàng"):stage;
-        stageBadge.setText(badgeText);stageBadge.setTone(UiTheme.toneOf(badgeText));
-        StringBuilder text=new StringBuilder(targets.getSelectedItem()+"\n"+stage+"\n");for(var event:row.path("process").path("transfers")){text.append("\n").append(event.path("at").asText()).append(" · ").append(event.path("senderName").asText()).append(" → ");for(var r:event.path("recipients"))text.append(r.path("name").asText()).append("; ");text.append("\n").append(event.path("note").asText());}history.setText(text.toString());history.setCaretPosition(0);
-        if(mode.getSelectedIndex()==1){
-            if(role.equals("NHAN_VIEN_DAO_TAO")||role.equals("NHAN_VIEN_CTSV"))add("DE_XUAT","Đề xuất sinh viên");
-            if(role.contains("DAO_TAO")){add("SO_BO_DAO_TAO","Kiểm tra/duyệt học vụ");add("BAN_GIAO_KHOA","Bàn giao Khoa");}
-            if(role.contains("CTSV"))add("SO_BO_CTSV","Kiểm tra/duyệt CTSV");
-            if(role.startsWith("PHO_PHONG"))add("XU_LY_NGOAI_LE_SO_BO","Xử lý ngoại lệ");
-        }else if(mode.getSelectedIndex()==2){
-            if(role.equals("GIAO_VU")){add("CAU_HINH_KE_HOACH","Cấu hình cấp trường");add("GUI_DUYET_DOT","Gửi Trưởng khoa duyệt");add("TRINH_BGH","Trình BGH");add("KHAC_PHUC_KE_HOACH","Nộp khắc phục");add("MO_DANG_KY","Mở đăng ký");}
-            if(role.equals("PHO_KHOA"))add("THAM_DINH_KE_HOACH","Rà soát kế hoạch");
-            if(role.equals("TRUONG_KHOA"))add("PHE_DUYET_DOT","Duyệt kế hoạch");
-            if(role.equals("BAN_GIAM_HIEU")){add("BGH_PHE_DUYET","BGH phê duyệt");add("BGH_TRA_LAI","BGH trả lại");}
-        }else{
-            if(role.equals("GIAO_VU")){
-                if(stage.equals("GIAO_VU_VONG_1"))add("KIEM_TRA_VONG_1","Kiểm tra vòng 1");
-                if(stage.equals("GIAO_VU_VONG_2"))add("KIEM_TRA_VONG_2","Kiểm tra vòng 2");
-                if(Set.of("GIAO_VU_VONG_1","GIAO_VU_VONG_2","CHO_XAC_MINH").contains(stage))add("TRA_BO_SUNG","Trả bổ sung");
-                if(stage.equals("GIAO_VU_KIEM_TRA_CUOI_KY")){add("FINAL_CHECK","Kiểm tra cuối kỳ");add("TRA_HO_SO_CUOI_KY","Trả hồ sơ cuối kỳ");}
-            }
-            if((role.contains("DAO_TAO")||role.contains("CTSV"))&&Set.of("CHO_XAC_MINH","CHO_PHO_PHONG_DAO_TAO","CHO_PHO_PHONG_CTSV").contains(stage))add("VERIFY","Xác minh / duyệt xác nhận");
-            if(role.startsWith("PHO_PHONG")&&stage.equals("CHO_XU_LY_NGOAI_LE"))add("XU_LY_NGOAI_LE","Xử lý ngoại lệ");
-            if(role.equals("PHO_KHOA")){if(stage.equals("CHO_PHO_KHOA"))add("REVIEW","Thẩm định cho đi");if(stage.equals("CHO_PHO_KHOA_KET_QUA"))add("FINAL_REVIEW","Thẩm định kết quả");if(stage.equals("CHO_PHO_KHOA_DIEU_CHINH")){add("THAM_DINH_DIEU_CHINH","Thẩm định điều chỉnh");add("TU_CHOI_DIEU_CHINH","Trả đề nghị");}}
-            if(role.equals("TRUONG_KHOA")){if(stage.equals("CHO_TRUONG_KHOA")){add("APPROVE","Duyệt cho đi");add("REJECT","Từ chối cho đi");}if(stage.equals("CHO_KHOA_PHE_DUYET_KET_QUA")){add("FINAL_APPROVE","Duyệt kết quả");add("FINAL_RETURN","Trả kết quả");}if(stage.equals("CHO_TRUONG_KHOA_DIEU_CHINH"))add("PHE_DUYET_DIEU_CHINH","Quyết định điều chỉnh");if(row.path("dossier").path("status").asText().equals("CHO_GOI_DON_VI")){add("GIOI_THIEU_DON_VI","Giới thiệu đơn vị");add("GIA_HAN_TIM_DON_VI","Gia hạn tìm đơn vị");add("DUNG_HO_SO","Dừng hồ sơ");}}
-            if(role.equals("SINH_VIEN")&&Set.of("DANG_THUC_TAP","GIAO_VU_KIEM_TRA_CUOI_KY","CHO_BO_SUNG_CUOI_KY").contains(stage))add("REPORT","Nộp báo cáo");
-            if(role.equals("NGUOI_QUAN_LY_THUC_TAP")&&stage.equals("DANG_THUC_TAP"))add("TONG_HOP_DON_VI","Tổng hợp đánh giá");
-            if(role.equals("DON_VI_THUC_TAP")&&stage.equals("CHO_DON_VI_XAC_NHAN")){add("UNIT_CONFIRM","Xác nhận hoàn thành");add("TRA_LAI_TONG_HOP","Trả tổng hợp");}
-            if(Set.of("SINH_VIEN","GIAO_VU","NGUOI_QUAN_LY_THUC_TAP","NGUOI_HUONG_DAN","GIANG_VIEN_HUONG_DAN").contains(role)&&stage.equals("DANG_THUC_TAP"))add("DE_NGHI_DIEU_CHINH","Đề nghị điều chỉnh / sự cố");
-            if(role.contains("DAO_TAO")&&stage.equals("CHO_DAO_TAO_GHI_NHAN"))add("RECORD","Ghi nhận chính thức");
-            if(role.equals("BAN_GIAM_HIEU"))add("CHI_DAO_BGH","Chỉ đạo xử lý");
+        if(i<0||i>=visibleRows.size()){
+            history.setText(queueFilter.getSelectedIndex()==1?"Không còn việc nào cần bạn xử lý ở mục này.":"");
+            stageBadge.setText(queueFilter.getSelectedIndex()==1?"Đã xong hết":"Chưa chọn");
+            stageBadge.setTone(queueFilter.getSelectedIndex()==1?vn.quanlythuctap.client.ui.UiTheme.Tone.SUCCESS:vn.quanlythuctap.client.ui.UiTheme.Tone.NEUTRAL);
+            actions.setVisible(false);execute.setVisible(false);execute.setEnabled(false);return;
         }
+        var row=visibleRows.get(i);String stage=row.path("process").path("values").path("stage").asText();
+        var avail=availableActionsFor(row);
+        avail.forEach(actions::addItem);
+        StringBuilder text=new StringBuilder(targets.getSelectedItem()+"\n"+stage+"\n");
+        String waitingOn="";
+        var transfers=row.path("process").path("transfers");
+        for(var event:transfers){
+            text.append("\n").append(event.path("at").asText()).append(" · ").append(event.path("senderName").asText()).append(" → ");
+            var recips=new StringBuilder();
+            for(var r:event.path("recipients")){text.append(r.path("name").asText()).append("; ");if(recips.length()>0)recips.append(", ");recips.append(r.path("role").asText());}
+            waitingOn=recips.toString();
+            text.append("\n").append(event.path("note").asText());
+        }
+        history.setText(text.toString());history.setCaretPosition(0);
+        String badgeText=avail.isEmpty()&&!waitingOn.isBlank()?"Đang chờ: "+waitingOn:(stage.isBlank()?row.path("dossier").path("status").asText("Sẵn sàng"):stage);
+        stageBadge.setText(badgeText);stageBadge.setTone(avail.isEmpty()&&!waitingOn.isBlank()?vn.quanlythuctap.client.ui.UiTheme.Tone.WARNING:UiTheme.toneOf(badgeText));
         boolean hasActions=actions.getItemCount()>0;
         actions.setVisible(hasActions);
         execute.setVisible(hasActions);
@@ -473,5 +547,31 @@ final class WorkflowWindow extends JFrame {
         for(int i=0;i<6;i++)bghCounts[i].setText(String.valueOf(vals[i]));
         bghChart.setData(byStage);
         centerSplit.setDividerLocation(340);
+    }
+    private void refreshNotifications(){
+        if(socket==null)return;
+        new SwingWorker<JsonNode,Void>(){
+            @Override protected JsonNode doInBackground()throws Exception{return socket.send("NOTIFICATIONS_LIST",actor.token(),null).payload();}
+            @Override protected void done(){try{
+                var res=get();int unread=res.path("unreadCount").asInt(0);
+                bellBtn.setText("Thông báo ("+unread+")");
+                bellBtn.setForeground(unread>0?UiTheme.WARNING:UiTheme.TEXT_PRIMARY);
+            }catch(Exception ignored){}}
+        }.execute();
+    }
+    private void openNotificationsDialog(){
+        if(socket==null)return;
+        work(()->socket.send("NOTIFICATIONS_LIST",actor.token(),null).payload(),res->{
+            var sb=new StringBuilder();
+            for(var item:res.path("items")){
+                sb.append(item.path("read").asBoolean()?"[Đã đọc] ":"[MỚI] ")
+                  .append(item.path("title").asText()).append("\n")
+                  .append("  ").append(item.path("message").asText()).append("\n\n");
+            }
+            UiDialog.info(this,"Thông báo bàn giao",sb.length()==0?"Hiện chưa có thông báo mới.":sb.toString());
+            if(res.path("unreadCount").asInt(0)>0){
+                work(()->socket.send("NOTIFICATIONS_READ",actor.token(),Map.of()).payload(),r->refreshNotifications());
+            }
+        });
     }
 }
