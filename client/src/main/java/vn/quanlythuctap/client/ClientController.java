@@ -164,9 +164,37 @@ final class ClientController {
         }
     }
 
+    private record DossierViewData(Dossier[] rows, java.util.Map<Long, String> facMap,
+                                   java.util.Map<Long, String> clsMap, boolean ctsvFilters) {}
+
     private void refresh() {
-        work(() -> remote.dossiers(session.token()), rows -> {
-            view.showRows(rows);
+        boolean isCtsv = session != null && socketClient != null
+                && ("NHAN_VIEN_CTSV".equals(session.role()) || "PHO_PHONG_CTSV".equals(session.role()));
+        work(() -> {
+            Dossier[] rows = remote.dossiers(session.token());
+            var facMap = new java.util.HashMap<Long, String>();
+            var clsMap = new java.util.HashMap<Long, String>();
+            if (isCtsv) {
+                var classByCode = new java.util.HashMap<String, String>();
+                try {
+                    var creditView = socketClient.send("WF_CREDIT_CLASS_VIEW", session.token(), java.util.Map.of()).payload();
+                    for (var rec : creditView.path("records")) {
+                        classByCode.put(rec.path("studentCode").asText(), rec.path("className").asText());
+                    }
+                } catch (Exception ignored) {}
+                try {
+                    var cases = socketClient.send("WF_CASES", session.token(), null).payload();
+                    for (var item : cases) {
+                        long did = item.path("dossier").path("id").asLong();
+                        String code = item.path("dossier").path("studentCode").asText();
+                        facMap.put(did, item.path("facultyName").asText(""));
+                        clsMap.put(did, classByCode.getOrDefault(code, ""));
+                    }
+                } catch (Exception ignored) {}
+            }
+            return new DossierViewData(rows, facMap, clsMap, isCtsv);
+        }, data -> {
+            view.showFilteredDossiers(data.rows(), data.facMap(), data.clsMap(), data.ctsvFilters());
             refreshNotifications();
             if (!session.student() && !session.facultyHead()) {
                 String role = session.role();

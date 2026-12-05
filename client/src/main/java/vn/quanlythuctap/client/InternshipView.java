@@ -41,6 +41,13 @@ final class InternshipView extends JFrame {
     final JComboBox<DepartmentSummary> roundDepartment = new JComboBox<>();
     final JComboBox<PlanRound> eligibilityRound = new JComboBox<>();
     final JComboBox<StudentSummary> eligibilityStudent = new JComboBox<>();
+    final JPanel dossierFilterBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 4));
+    final JComboBox<String> dossierFacultyFilter = new JComboBox<>();
+    final JComboBox<String> dossierClassFilter = new JComboBox<>();
+    private final java.util.Map<Long, String> facultyByDossier = new java.util.HashMap<>();
+    private final java.util.Map<Long, String> classByDossier = new java.util.HashMap<>();
+    private Dossier[] allDossiers = new Dossier[0];
+    private boolean updatingDossierFilters = false;
     final JTextArea eligibilityReason = new JTextArea(3, 45);
     final DefaultTableModel roundModel = new DefaultTableModel(
             new String[]{"Mã", "Khoa", "Tên đợt", "Học kỳ", "Năm học", "Trạng thái"}, 0) {
@@ -158,10 +165,24 @@ final class InternshipView extends JFrame {
         var dossierScroll = new JScrollPane(table);
         UiTheme.styleScroll(dossierScroll);
         var dossierCard = new vn.quanlythuctap.client.ui.RoundedPanel(new BorderLayout(0, UiTheme.SP_1), UiTheme.SP_2);
+        var dossierHeader = new JPanel(new BorderLayout(8, 6));
+        dossierHeader.setOpaque(false);
         var dossierTitle = new JLabel("Danh sách hồ sơ thực tập");
         dossierTitle.setFont(UiTheme.FONT_SUBTITLE);
         dossierTitle.setForeground(UiTheme.TEXT_PRIMARY);
-        dossierCard.add(dossierTitle, BorderLayout.NORTH);
+        UiTheme.styleCombo(dossierFacultyFilter);
+        UiTheme.styleCombo(dossierClassFilter);
+        dossierFilterBar.setOpaque(false);
+        dossierFilterBar.add(new JLabel("Khoa:"));
+        dossierFilterBar.add(dossierFacultyFilter);
+        dossierFilterBar.add(new JLabel("Lớp:"));
+        dossierFilterBar.add(dossierClassFilter);
+        dossierFilterBar.setVisible(false);
+        dossierFacultyFilter.addActionListener(e -> { if (!updatingDossierFilters) updateDossierClassChoices(); });
+        dossierClassFilter.addActionListener(e -> { if (!updatingDossierFilters) applyDossierFilters(); });
+        dossierHeader.add(dossierTitle, BorderLayout.NORTH);
+        dossierHeader.add(dossierFilterBar, BorderLayout.SOUTH);
+        dossierCard.add(dossierHeader, BorderLayout.NORTH);
         dossierCard.add(dossierScroll, BorderLayout.CENTER);
         dossierPage.add(dossierCard, BorderLayout.CENTER);
 
@@ -309,6 +330,8 @@ final class InternshipView extends JFrame {
         courseClasses.setVisible(false);
         workflow.setVisible(false);
         createRound.setVisible(false);
+        dossierFilterBar.setVisible(false);
+        notificationsBtn.setVisible(false);
         layout.show(cards, "login");
         getRootPane().setDefaultButton(login);
         username.requestFocusInWindow();
@@ -319,6 +342,67 @@ final class InternshipView extends JFrame {
         connectionStatus.setForeground(color);
         connectionStatus.setIcon(vn.quanlythuctap.client.ui.Icons.dot(10, color));
         connectionStatus.setIconTextGap(8);
+    }
+
+    void showFilteredDossiers(Dossier[] rows, java.util.Map<Long, String> facMap,
+                              java.util.Map<Long, String> clsMap, boolean showFilters) {
+        allDossiers = rows == null ? new Dossier[0] : rows;
+        facultyByDossier.clear();
+        if (facMap != null) facultyByDossier.putAll(facMap);
+        classByDossier.clear();
+        if (clsMap != null) classByDossier.putAll(clsMap);
+        dossierFilterBar.setVisible(showFilters);
+        if (!showFilters) {
+            showRows(allDossiers);
+            return;
+        }
+        updatingDossierFilters = true;
+        String prevFac = (String) dossierFacultyFilter.getSelectedItem();
+        dossierFacultyFilter.removeAllItems();
+        dossierFacultyFilter.addItem("Tất cả");
+        var faculties = new java.util.TreeSet<String>();
+        for (Dossier d : allDossiers) {
+            String f = facultyByDossier.getOrDefault(d.id(), "");
+            if (!f.isBlank()) faculties.add(f);
+        }
+        faculties.forEach(dossierFacultyFilter::addItem);
+        if (prevFac != null && faculties.contains(prevFac)) dossierFacultyFilter.setSelectedItem(prevFac);
+        updatingDossierFilters = false;
+        updateDossierClassChoices();
+    }
+
+    private void updateDossierClassChoices() {
+        updatingDossierFilters = true;
+        String selFac = (String) dossierFacultyFilter.getSelectedItem();
+        String prevCls = (String) dossierClassFilter.getSelectedItem();
+        dossierClassFilter.removeAllItems();
+        dossierClassFilter.addItem("Tất cả");
+        var classes = new java.util.TreeSet<String>();
+        for (Dossier d : allDossiers) {
+            String f = facultyByDossier.getOrDefault(d.id(), "");
+            if (selFac == null || "Tất cả".equals(selFac) || selFac.equals(f)) {
+                String c = classByDossier.getOrDefault(d.id(), "");
+                if (!c.isBlank()) classes.add(c);
+            }
+        }
+        classes.forEach(dossierClassFilter::addItem);
+        if (prevCls != null && classes.contains(prevCls)) dossierClassFilter.setSelectedItem(prevCls);
+        updatingDossierFilters = false;
+        applyDossierFilters();
+    }
+
+    private void applyDossierFilters() {
+        String selFac = (String) dossierFacultyFilter.getSelectedItem();
+        String selCls = (String) dossierClassFilter.getSelectedItem();
+        var filtered = new java.util.ArrayList<Dossier>();
+        for (Dossier d : allDossiers) {
+            String f = facultyByDossier.getOrDefault(d.id(), "");
+            String c = classByDossier.getOrDefault(d.id(), "");
+            if (selFac != null && !"Tất cả".equals(selFac) && !selFac.equals(f)) continue;
+            if (selCls != null && !"Tất cả".equals(selCls) && !selCls.equals(c)) continue;
+            filtered.add(d);
+        }
+        showRows(filtered.toArray(Dossier[]::new));
     }
 
     void showRows(Dossier[] rows) {
