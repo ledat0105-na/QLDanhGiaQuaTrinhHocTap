@@ -2,6 +2,9 @@ package vn.quanlythuctap.server;
 
 import java.io.*;
 import java.net.*;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -16,6 +19,7 @@ import vn.quanlythuctap.api.*;
  */
 public final class UnifiedSocketServer implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(UnifiedSocketServer.class);
+    private static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final int MAX_REQUESTS_PER_CONNECTION = 500;
 
     private final ServerSocket serverSocket;
@@ -108,7 +112,10 @@ public final class UnifiedSocketServer implements AutoCloseable {
                     break;
                 }
                 handled++;
+                long startNs = System.nanoTime();
                 SocketResponse.Frame reply = dispatcher.dispatch(frame, activeSockets.size());
+                long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+                logRequest(peer, frame.request(), reply.response(), elapsedMs);
                 SocketProtocol.writeResponse(out, reply.response(), reply.fileBytes());
             }
         } catch (IOException e) {
@@ -118,6 +125,29 @@ public final class UnifiedSocketServer implements AutoCloseable {
         } finally {
             activeSockets.remove(socket);
         }
+    }
+
+    private static void logRequest(String peer, SocketRequest req, SocketResponse resp, long elapsedMs) {
+        String label = describeRequest(req);
+        if (label.contains("/api/hoc-vu/console-log")) return;
+        String status = resp.ok()
+                ? resp.code() + " OK"
+                : resp.code() + " ERR" + (resp.message() == null || resp.message().isBlank() ? "" : " (" + resp.message() + ")");
+        ServerConsoleLog.Entry entry = ServerConsoleLog.record(peer, label, resp.code(), resp.ok(), status, elapsedMs);
+        System.out.printf("[%s] [%s] %s -> %s (%dms)%n",
+                entry.time(), entry.peer(), entry.action(), entry.statusText(), entry.elapsedMs());
+    }
+
+    private static String describeRequest(SocketRequest req) {
+        if (req == null) return "UNKNOWN";
+        if ("COMMAND".equals(req.action())) {
+            Map<String, String> params = req.params();
+            String op = params == null ? "" : params.getOrDefault("operation", "");
+            String resource = params == null ? "" : params.getOrDefault("resource", "");
+            String file = req.fileName() != null && !req.fileName().isBlank() ? " [" + req.fileName() + "]" : "";
+            return (op.isBlank() ? "COMMAND" : op) + " " + resource + file;
+        }
+        return req.action() == null ? "UNKNOWN" : req.action();
     }
 
     private static void closeQuietly(Socket socket) {

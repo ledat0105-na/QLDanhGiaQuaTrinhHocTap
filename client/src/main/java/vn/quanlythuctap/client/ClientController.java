@@ -3,6 +3,9 @@ package vn.quanlythuctap.client;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.InternshipSocketClient;
 import vn.quanlythuctap.api.InternshipTypes.*;
+import vn.quanlythuctap.api.SocketClient;
+import vn.quanlythuctap.api.SocketProtocol;
+import vn.quanlythuctap.api.SocketResponse;
 
 import javax.swing.*;
 import java.awt.*;
@@ -52,12 +55,14 @@ final class ClientController {
         view.courseGrades.addActionListener(e -> openCourseGrades());
         view.gradeApproval.addActionListener(e -> openGradeApproval());
         view.academicMgmt.addActionListener(e -> openAcademicManagement());
+        view.consoleLog.addActionListener(e -> openServerConsole());
         view.submit.addActionListener(e -> openSubmission());
         view.approve.addActionListener(e -> decide(true));
         view.reject.addActionListener(e -> decide(false));
         view.createRound.addActionListener(e -> createRound());
         view.refreshRounds.addActionListener(e -> refreshPdtCatalog());
         view.addCriterion.addActionListener(e -> view.addCriterionRow());
+        view.uploadCriterionEvidence.addActionListener(e -> uploadCriterionEvidence());
         view.removeCriterion.addActionListener(e -> {
             int row = view.criteriaTable.getSelectedRow();
             if (row >= 0) view.criteriaModel.removeRow(view.criteriaTable.convertRowIndexToModel(row));
@@ -145,6 +150,11 @@ final class ClientController {
     private void openAcademicManagement() {
         if (session == null) return;
         new AcademicManagementWindow(session, host, port).setVisible(true);
+    }
+
+    private void openServerConsole() {
+        if (session == null) return;
+        new ServerConsoleWindow(session, host, port).setVisible(true);
     }
 
     private void signIn() {
@@ -483,6 +493,55 @@ final class ClientController {
                 showInfo("Đã nộp hồ sơ thành công.");
                 refresh();
             });
+        });
+    }
+
+    private void uploadCriterionEvidence() {
+        if (session == null) return;
+        StudentSummary student = view.selectedEligibilityStudent();
+        if (student == null) {
+            showError("Hãy chọn sinh viên cần tải file minh chứng.");
+            return;
+        }
+        if (view.criteriaTable.isEditing()) {
+            view.criteriaTable.getCellEditor().stopCellEditing();
+        }
+        if (view.criteriaModel.getRowCount() == 0) {
+            view.addCriterionRow();
+        }
+        int selectedRow = view.criteriaTable.getSelectedRow();
+        int modelRow = selectedRow >= 0
+                ? view.criteriaTable.convertRowIndexToModel(selectedRow)
+                : view.criteriaModel.getRowCount() - 1;
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Chọn tệp minh chứng xét điều kiện");
+        if (chooser.showOpenDialog(view) != JFileChooser.APPROVE_OPTION) return;
+        java.nio.file.Path file = chooser.getSelectedFile().toPath();
+        work(() -> {
+            byte[] bytes = java.nio.file.Files.readAllBytes(file);
+            if (bytes.length == 0 || bytes.length > SocketProtocol.MAX_BINARY_BYTES) {
+                throw new BusinessException("Tệp minh chứng cần từ 1 byte đến 20 MB.");
+            }
+            SocketClient sc = new SocketClient(host, port);
+            SocketResponse resp = sc.upload(
+                    "/api/minh-chung/sinh-vien/" + student.studentId(),
+                    session.token(),
+                    java.util.Map.of("category", "HOC_VU"),
+                    file.getFileName().toString(),
+                    "application/octet-stream",
+                    bytes).response();
+            if (!resp.ok()) {
+                throw new BusinessException(resp.message() == null ? "Không tải được tệp minh chứng." : resp.message());
+            }
+            String fname = resp.data().path("filename").asText(file.getFileName().toString());
+            int ver = resp.data().path("version").asInt(1);
+            String id = resp.data().path("id").asText("");
+            return fname + " (v" + ver + " · asset:" + id + ")";
+        }, ref -> {
+            if (modelRow < view.criteriaModel.getRowCount()) {
+                view.criteriaModel.setValueAt(ref, modelRow, 3);
+            }
+            view.status.setText("Đã tải tệp minh chứng lên Server: " + ref);
         });
     }
 
