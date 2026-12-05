@@ -44,6 +44,7 @@ final class CourseClassWindow extends JDialog {
 
     CourseClassWindow(Frame owner, AcademicCatalogApi api, Session session) {
         super(owner, "Quản lý lớp học phần", ModalityType.APPLICATION_MODAL);
+        UiTheme.installGlobalDefaults();
         this.api = api;
         token = session.token();
         canEdit = List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI")

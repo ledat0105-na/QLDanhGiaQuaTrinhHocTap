@@ -36,6 +36,7 @@ final class ClassRosterWindow extends JDialog {
 
     ClassRosterWindow(Window owner, AcademicCatalogApi api, String token, JsonNode courseClass, boolean canEdit) {
         super(owner, "Danh sách sinh viên lớp học phần", ModalityType.APPLICATION_MODAL);
+        UiTheme.installGlobalDefaults();
         this.api = api;
         this.token = token;
         this.canEdit = canEdit;

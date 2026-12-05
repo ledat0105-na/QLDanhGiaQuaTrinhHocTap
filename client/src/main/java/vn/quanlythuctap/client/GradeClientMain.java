@@ -238,7 +238,7 @@ public final class GradeClientMain extends JFrame {
         catch (NumberFormatException e) { System.err.println("Cổng phải từ 1 đến 65535."); return; }
         int selectedPort = port;
         SwingUtilities.invokeLater(() -> {
-            try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); } catch (Exception ignored) {}
+            UiTheme.installGlobalDefaults();
             new GradeClientMain(host, selectedPort).setVisible(true);
         });
     }

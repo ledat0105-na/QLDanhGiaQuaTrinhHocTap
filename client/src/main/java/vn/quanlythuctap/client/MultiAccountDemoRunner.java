@@ -35,10 +35,7 @@ public final class MultiAccountDemoRunner {
                 config.serverHost(), config.serverPort(), config.tlsEnabled());
 
         SwingUtilities.invokeLater(() -> {
-            try {
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            } catch (Exception ignored) {
-            }
+            UiTheme.installGlobalDefaults();
             for (int i = 0; i < ACCOUNTS_15.size(); i++) {
                 final int idx = i;
                 String username = ACCOUNTS_15.get(i);

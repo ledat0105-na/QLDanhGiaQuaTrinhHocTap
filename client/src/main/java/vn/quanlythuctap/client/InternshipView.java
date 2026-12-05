@@ -72,24 +72,41 @@ final class InternshipView extends JFrame {
 
     InternshipView() {
         super("Quản lý thực tập sinh viên");
+        UiTheme.installGlobalDefaults();
         setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setMinimumSize(new Dimension(790, 430));
+        setMinimumSize(new Dimension(920, 540));
+        setPreferredSize(new Dimension(1120, 680));
         setLayout(new BorderLayout());
+        getContentPane().setBackground(UiTheme.BG_APP);
 
         var loginPanel = new JPanel(new GridBagLayout());
-        var loginCard = new JPanel(new BorderLayout(8, 18));
+        loginPanel.setBackground(UiTheme.BG_APP);
+        var loginCard = UiTheme.styleCard(new JPanel(new BorderLayout(8, 18)));
         loginCard.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new java.awt.Color(218, 226, 237)),
-                BorderFactory.createEmptyBorder(24, 28, 24, 28)));
-        loginCard.setPreferredSize(new Dimension(440, 220));
+                BorderFactory.createLineBorder(UiTheme.BORDER, 1, true),
+                BorderFactory.createEmptyBorder(28, 34, 28, 34)));
+        loginCard.setPreferredSize(new Dimension(450, 290));
 
+        var headingBox = new JPanel(new GridLayout(0, 1, 0, 4));
+        headingBox.setBackground(UiTheme.BG_CARD);
         var heading = new JLabel("Đăng nhập hệ thống");
-        heading.setFont(heading.getFont().deriveFont(java.awt.Font.BOLD, 20f));
-        loginCard.add(heading, BorderLayout.NORTH);
+        heading.setFont(UiTheme.FONT_TITLE);
+        heading.setForeground(UiTheme.TEXT_PRIMARY);
+        var subHeading = new JLabel("Cổng Quản lý & Đánh giá Quá trình Thực tập");
+        subHeading.setFont(UiTheme.FONT_SMALL);
+        subHeading.setForeground(UiTheme.TEXT_SECONDARY);
+        headingBox.add(heading);
+        headingBox.add(subHeading);
+        loginCard.add(headingBox, BorderLayout.NORTH);
+
+        UiTheme.styleInput(username);
+        UiTheme.styleInput(password);
+        UiTheme.stylePrimaryButton(login);
 
         var fields = new JPanel(new GridBagLayout());
+        fields.setBackground(UiTheme.BG_CARD);
         var fieldConstraints = new GridBagConstraints();
-        fieldConstraints.insets = new Insets(7, 4, 7, 10);
+        fieldConstraints.insets = new Insets(8, 4, 8, 10);
         fieldConstraints.gridy = 0;
         fieldConstraints.anchor = GridBagConstraints.LINE_START;
         fieldConstraints.gridx = 0;
@@ -111,7 +128,7 @@ final class InternshipView extends JFrame {
         fieldConstraints.gridx = 1;
         fieldConstraints.weightx = 0;
         fieldConstraints.fill = GridBagConstraints.NONE;
-        fieldConstraints.insets = new Insets(10, 4, 0, 10);
+        fieldConstraints.insets = new Insets(12, 4, 0, 10);
         fields.add(login, fieldConstraints);
         loginCard.add(fields, BorderLayout.CENTER);
 
@@ -120,23 +137,59 @@ final class InternshipView extends JFrame {
         cardConstraints.fill = GridBagConstraints.NONE;
         loginPanel.add(loginCard, cardConstraints);
 
-        var screen = new JPanel(new BorderLayout(6, 6));
-        var actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        for (var item : new JComponent[]{account, refresh, catalog, courseClasses, workflow, submit, approve, reject, logout})
+        UiTheme.styleSecondaryButton(refresh);
+        UiTheme.styleSecondaryButton(catalog);
+        UiTheme.styleSecondaryButton(courseClasses);
+        UiTheme.stylePrimaryButton(workflow);
+        UiTheme.stylePrimaryButton(submit);
+        UiTheme.styleSuccessButton(approve);
+        UiTheme.styleDangerButton(reject);
+        UiTheme.styleSecondaryButton(logout);
+
+        var screen = new JPanel(new BorderLayout(0, 8));
+        screen.setBackground(UiTheme.BG_APP);
+        var headerBar = new JPanel(new BorderLayout(12, 6));
+        headerBar.setBackground(UiTheme.BG_HEADER);
+        headerBar.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+        account.setFont(UiTheme.FONT_SUBTITLE);
+        account.setForeground(Color.WHITE);
+        headerBar.add(account, BorderLayout.WEST);
+
+        var actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        actions.setOpaque(false);
+        for (var item : new JComponent[]{refresh, catalog, courseClasses, workflow, submit, approve, reject, logout})
             actions.add(item);
-        screen.add(actions, BorderLayout.NORTH);
+        headerBar.add(actions, BorderLayout.EAST);
+        screen.add(headerBar, BorderLayout.NORTH);
+
+        dossierPage.setBackground(UiTheme.BG_APP);
+        dossierPage.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
-        dossierPage.add(new JScrollPane(table));
+        UiTheme.styleTable(table, 5);
+        var dossierScroll = new JScrollPane(table);
+        UiTheme.styleScroll(dossierScroll);
+        dossierPage.add(dossierScroll);
 
-        var roundActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        roundPage.setBackground(UiTheme.BG_APP);
+        roundPage.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        UiTheme.styleSecondaryButton(refreshRounds);
+        UiTheme.stylePrimaryButton(createRound);
+        UiTheme.styleSecondaryButton(previousRoundPage);
+        UiTheme.styleSecondaryButton(nextRoundPage);
+        var roundActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        roundActions.setBackground(UiTheme.BG_APP);
         for (var item : new JButton[]{refreshRounds, createRound})
             roundActions.add(item);
         roundPage.add(roundActions, BorderLayout.NORTH);
         roundTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         roundTable.setAutoCreateRowSorter(true);
-        roundPage.add(new JScrollPane(roundTable), BorderLayout.CENTER);
-        var roundPaging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
+        UiTheme.styleTable(roundTable, 5);
+        var roundScroll = new JScrollPane(roundTable);
+        UiTheme.styleScroll(roundScroll);
+        roundPage.add(roundScroll, BorderLayout.CENTER);
+        var roundPaging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 6));
+        roundPaging.setBackground(UiTheme.BG_APP);
         roundPaging.add(previousRoundPage);
         roundPaging.add(roundPageInfo);
         roundPaging.add(nextRoundPage);
@@ -144,47 +197,73 @@ final class InternshipView extends JFrame {
         previousRoundPage.addActionListener(event -> setRoundPage(roundPageIndex - 1));
         nextRoundPage.addActionListener(event -> setRoundPage(roundPageIndex + 1));
 
-        var eligibilitySelection = new JPanel(new GridLayout(2, 2, 8, 6));
-        eligibilitySelection.setBorder(BorderFactory.createEmptyBorder(8, 8, 4, 8));
+        eligibilityPage.setBackground(UiTheme.BG_APP);
+        eligibilityPage.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        UiTheme.styleCombo(eligibilityRound);
+        UiTheme.styleCombo(eligibilityStudent);
+        UiTheme.styleSecondaryButton(addCriterion);
+        UiTheme.styleDangerButton(removeCriterion);
+        UiTheme.stylePrimaryButton(saveEligibility);
+        UiTheme.styleSecondaryButton(refreshEligibility);
+
+        var eligibilitySelection = UiTheme.styleCard(new JPanel(new GridLayout(2, 2, 10, 8)));
         eligibilitySelection.add(new JLabel("Đợt thực tập"));
         eligibilitySelection.add(eligibilityRound);
         eligibilitySelection.add(new JLabel("Sinh viên"));
         eligibilitySelection.add(eligibilityStudent);
         eligibilityPage.add(eligibilitySelection, BorderLayout.NORTH);
 
-        criteriaTable.setFillsViewportHeight(true);
-        criteriaTable.getColumnModel().getColumn(4).setPreferredWidth(55);
-        var criteriaActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        UiTheme.styleTable(criteriaTable);
+        criteriaTable.getColumnModel().getColumn(4).setPreferredWidth(60);
+        var criteriaActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        criteriaActions.setBackground(UiTheme.BG_APP);
         criteriaActions.add(addCriterion);
         criteriaActions.add(removeCriterion);
         criteriaActions.add(saveEligibility);
         criteriaActions.add(refreshEligibility);
         var reasonPanel = new JPanel(new BorderLayout(4, 4));
-        reasonPanel.setBorder(BorderFactory.createTitledBorder("Lý do kết luận"));
+        reasonPanel.setBackground(UiTheme.BG_CARD);
+        reasonPanel.setBorder(UiTheme.cardBorder("Lý do kết luận"));
         eligibilityReason.setLineWrap(true);
         eligibilityReason.setWrapStyleWord(true);
-        reasonPanel.add(new JScrollPane(eligibilityReason), BorderLayout.CENTER);
-        var criteriaPage = new JPanel(new BorderLayout(4, 4));
+        UiTheme.styleInput(eligibilityReason);
+        var reasonScroll = new JScrollPane(eligibilityReason);
+        UiTheme.styleScroll(reasonScroll);
+        reasonPanel.add(reasonScroll, BorderLayout.CENTER);
+        var criteriaPage = new JPanel(new BorderLayout(6, 6));
+        criteriaPage.setBackground(UiTheme.BG_APP);
         criteriaPage.add(criteriaActions, BorderLayout.NORTH);
-        criteriaPage.add(new JScrollPane(criteriaTable), BorderLayout.CENTER);
+        var criteriaScroll = new JScrollPane(criteriaTable);
+        UiTheme.styleScroll(criteriaScroll);
+        criteriaPage.add(criteriaScroll, BorderLayout.CENTER);
         criteriaPage.add(reasonPanel, BorderLayout.SOUTH);
         var resultsPage = new JPanel(new BorderLayout());
-        resultsPage.setBorder(BorderFactory.createTitledBorder("Kết quả đã lưu cho đợt"));
+        resultsPage.setBackground(UiTheme.BG_CARD);
+        resultsPage.setBorder(UiTheme.cardBorder("Kết quả đã lưu cho đợt"));
         eligibilityTable.setAutoCreateRowSorter(true);
-        resultsPage.add(new JScrollPane(eligibilityTable));
+        UiTheme.styleTable(eligibilityTable, 2);
+        var eligScroll = new JScrollPane(eligibilityTable);
+        UiTheme.styleScroll(eligScroll);
+        resultsPage.add(eligScroll);
         var eligibilitySplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, criteriaPage, resultsPage);
-        eligibilitySplit.setResizeWeight(0.68);
+        eligibilitySplit.setResizeWeight(0.65);
+        eligibilitySplit.setBorder(null);
         eligibilityPage.add(eligibilitySplit, BorderLayout.CENTER);
 
         sessionTabs.addTab("Hồ sơ", dossierPage);
+        sessionTabs.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
         screen.add(sessionTabs, BorderLayout.CENTER);
 
         cards.add(loginPanel, "login");
         cards.add(screen, "dossiers");
         add(cards);
         var footer = new JPanel(new BorderLayout(8, 0));
-        footer.setBorder(BorderFactory.createEmptyBorder(6, 12, 7, 12));
-        connectionStatus.setFont(connectionStatus.getFont().deriveFont(Font.BOLD));
+        footer.setBackground(UiTheme.BG_CARD);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UiTheme.BORDER),
+                BorderFactory.createEmptyBorder(7, 14, 7, 14)));
+        status.setForeground(UiTheme.TEXT_SECONDARY);
+        connectionStatus.setFont(UiTheme.FONT_BOLD);
         footer.add(status, BorderLayout.CENTER);
         footer.add(connectionStatus, BorderLayout.EAST);
         add(footer, BorderLayout.SOUTH);

@@ -50,12 +50,28 @@ final class WorkflowWindow extends JFrame {
 
     WorkflowWindow(Session actor,UnifiedSocketClient socket,String base){
         super("Quy trình thực tập · "+actor.name());this.actor=actor;this.socket=socket;this.base=base.replaceAll("/$","");
-        JPanel bar=new JPanel(new FlowLayout(FlowLayout.LEFT));for(var c:new JComponent[]{mode,targets,refresh,actions,execute,upload})bar.add(c);
-        add(bar,BorderLayout.NORTH);history.setEditable(false);
+        UiTheme.installGlobalDefaults();
+        getContentPane().setBackground(UiTheme.BG_APP);
+        UiTheme.styleCombo(mode);UiTheme.styleCombo(targets);UiTheme.styleCombo(actions);
+        UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);
+        JPanel bar=new JPanel(new FlowLayout(FlowLayout.LEFT,8,8));
+        bar.setBackground(UiTheme.BG_CARD);
+        bar.setBorder(BorderFactory.createMatteBorder(0,0,1,0,UiTheme.BORDER));
+        for(var c:new JComponent[]{mode,targets,refresh,actions,execute,upload})bar.add(c);
+        add(bar,BorderLayout.NORTH);
+        history.setEditable(false);history.setFont(UiTheme.FONT_BODY);history.setBackground(UiTheme.BG_CARD);
+        history.setBorder(BorderFactory.createEmptyBorder(10,12,10,12));
         buildCreditPanel();
-        centerSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,creditPanel,new JScrollPane(history));
-        centerSplit.setResizeWeight(0.52);
-        add(centerSplit,BorderLayout.CENTER);add(message,BorderLayout.SOUTH);setSize(1160,690);setLocationRelativeTo(null);
+        var historyScroll=new JScrollPane(history);UiTheme.styleScroll(historyScroll);
+        historyScroll.setBorder(UiTheme.cardBorder("Lịch sử bàn giao & xử lý quy trình"));
+        centerSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,creditPanel,historyScroll);
+        centerSplit.setResizeWeight(0.52);centerSplit.setBorder(BorderFactory.createEmptyBorder(8,10,8,10));
+        add(centerSplit,BorderLayout.CENTER);
+        message.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1,0,0,0,UiTheme.BORDER),
+                BorderFactory.createEmptyBorder(7,12,7,12)));
+        message.setForeground(UiTheme.TEXT_SECONDARY);
+        add(message,BorderLayout.SOUTH);setSize(1200,720);setLocationRelativeTo(null);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());load();
     }
     String collection(){return mode.getSelectedIndex()==0?"/api/quy-trinh/ho-so":mode.getSelectedIndex()==1?"/api/quy-trinh/so-bo":"/api/quy-trinh/dot";}
@@ -191,17 +207,26 @@ final class WorkflowWindow extends JFrame {
         return socket!=null&&mode.getSelectedIndex()==1&&Set.of("NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO").contains(actor.role());
     }
     private void buildCreditPanel(){
-        creditPanel.setBorder(BorderFactory.createTitledBorder("Bước 1 · Nhập tín chỉ & Xét sơ bộ theo Ngành / Lớp"));
-        var top=new JPanel(new FlowLayout(FlowLayout.LEFT));
+        creditPanel.setBackground(UiTheme.BG_CARD);
+        creditPanel.setBorder(UiTheme.cardBorder("Bước 1 · Nhập tín chỉ & Xét sơ bộ theo Ngành / Lớp"));
+        UiTheme.styleCombo(majorFilter);UiTheme.styleCombo(classFilter);UiTheme.styleInput(thresholdInput);
+        UiTheme.styleSecondaryButton(saveThresholdBtn);
+        UiTheme.stylePrimaryButton(saveCreditsBtn);
+        UiTheme.styleSuccessButton(proposeCreditsBtn);
+        UiTheme.styleSuccessButton(verifyPassBtn);
+        UiTheme.styleDangerButton(verifyRejectBtn);
+        UiTheme.styleSecondaryButton(creditHistoryBtn);
+        var top=new JPanel(new FlowLayout(FlowLayout.LEFT,8,4));top.setBackground(UiTheme.BG_CARD);
         top.add(new JLabel("Ngành:"));top.add(majorFilter);
         top.add(new JLabel("Lớp:"));top.add(classFilter);
         top.add(new JLabel("Ngưỡng tín chỉ:"));top.add(thresholdInput);top.add(saveThresholdBtn);
-        var btns=new JPanel(new FlowLayout(FlowLayout.LEFT));
+        var btns=new JPanel(new FlowLayout(FlowLayout.LEFT,6,4));btns.setBackground(UiTheme.BG_CARD);
         for(var b:new JButton[]{saveCreditsBtn,proposeCreditsBtn,verifyPassBtn,verifyRejectBtn,creditHistoryBtn})btns.add(b);
-        var header=new JPanel(new BorderLayout());header.add(top,BorderLayout.NORTH);header.add(btns,BorderLayout.SOUTH);
+        var header=new JPanel(new BorderLayout());header.setBackground(UiTheme.BG_CARD);header.add(top,BorderLayout.NORTH);header.add(btns,BorderLayout.SOUTH);
         creditPanel.add(header,BorderLayout.NORTH);
-        creditTable.setRowHeight(24);creditTable.setFillsViewportHeight(true);
-        creditPanel.add(new JScrollPane(creditTable),BorderLayout.CENTER);
+        UiTheme.styleTable(creditTable,7,8);
+        var creditScroll=new JScrollPane(creditTable);UiTheme.styleScroll(creditScroll);
+        creditPanel.add(creditScroll,BorderLayout.CENTER);
         majorFilter.addActionListener(e->{if(!updatingCreditFilters)applyCreditFilters();});
         classFilter.addActionListener(e->{if(!updatingCreditFilters)renderCreditTable();});
         saveThresholdBtn.addActionListener(e->saveThreshold());

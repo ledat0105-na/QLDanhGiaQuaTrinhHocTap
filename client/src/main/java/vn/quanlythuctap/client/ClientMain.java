@@ -17,10 +17,7 @@ public final class ClientMain {
         }
 
         SwingUtilities.invokeLater(() -> {
-            try {
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            } catch (Exception ignored) {
-            }
+            UiTheme.installGlobalDefaults();
             try {
                 var view = new InternshipView();
                 new ClientController(view, config);
