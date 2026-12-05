@@ -18,8 +18,8 @@ public final class ClientMain {
             return;
         }
         SwingUtilities.invokeLater(() -> {
-            try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
-            catch (Exception ignored) {}
+            UiTheme.install();
+            // Look & feel configured via UiTheme.install()
             try {
                 var view = new InternshipView();
                 new ClientController(view, host, port);

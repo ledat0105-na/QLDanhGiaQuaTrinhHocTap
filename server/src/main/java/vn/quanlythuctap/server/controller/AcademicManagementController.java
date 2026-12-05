@@ -11,6 +11,7 @@ import vn.quanlythuctap.server.model.AcademicCatalogStore.*;
 import vn.quanlythuctap.server.model.Passwords;
 import vn.quanlythuctap.server.model.WorkflowStore;
 import vn.quanlythuctap.server.model.WorkflowStore.*;
+import vn.quanlythuctap.server.ServerConsoleLog;
 import vn.quanlythuctap.server.socket.*;
 
 /** Role-checked Socket endpoints for the HV-01, HV-02 and HV-03 administration screens. */
@@ -153,6 +154,21 @@ public final class AcademicManagementController {
         workflow.requireFacultyScope(actor.accountId(), old.facultyId());
         workflow.requireFacultyScope(actor.accountId(), draft.facultyId());
         return workflow.updateStudentProfile(id, clean(draft));
+    }
+
+    @SocketRoute(operation = "READ", value = "/console-log")
+    public List<ServerConsoleLog.Entry> consoleLog(@SocketToken String token,
+                                                   @SocketParam(value = "since", required = false, defaultValue = "0") long since)
+            throws SQLException {
+        requireAdmin(current(token));
+        return ServerConsoleLog.listSince(since);
+    }
+
+    @SocketRoute(operation = "CREATE", value = "/console-log/clear")
+    public Status clearConsoleLog(@SocketToken String token) throws SQLException {
+        requireAdmin(current(token));
+        ServerConsoleLog.clear();
+        return new Status("CLEARED");
     }
 
     public record Status(String status) {}

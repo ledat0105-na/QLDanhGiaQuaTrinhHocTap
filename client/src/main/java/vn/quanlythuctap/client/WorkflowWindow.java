@@ -2,7 +2,12 @@ package vn.quanlythuctap.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import javax.imageio.ImageIO;
+import javax.swing.table.DefaultTableModel;
 import java.util.*;
 import java.util.List;
 import javax.swing.*;
@@ -24,7 +29,14 @@ final class WorkflowWindow extends JFrame {
     private final JTextArea history = new JTextArea(22, 80);
     private final JLabel message = new JLabel(" ");
     private final JButton execute = new JButton("Thực hiện"), refresh = new JButton("Tải lại"),
-            upload = new JButton("Tải minh chứng"), download = new JButton("Tải xuống minh chứng");
+            upload = new JButton("Tải minh chứng"), preview = new JButton("Xem minh chứng"),
+            download = new JButton("Tải xuống minh chứng");
+    private final DefaultTableModel evidenceModel = new DefaultTableModel(
+            new String[]{"Bản", "Tên tệp minh chứng", "Loại", "Thời gian"}, 0) {
+        @Override public boolean isCellEditable(int row, int column) { return false; }
+    };
+    private final JTable evidenceTable = new JTable(evidenceModel);
+    private List<JsonNode> currentAssets = List.of();
     private List<JsonNode> rows = List.of();
     private boolean busy;
     private int workSeq;
@@ -33,11 +45,37 @@ final class WorkflowWindow extends JFrame {
         super("Quy trình thực tập · " + actor.name());
         this.actor = actor;
         this.socket = new SocketClient(host, port);
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        for (var c : new JComponent[]{mode, targets, refresh, actions, execute, upload, download}) bar.add(c);
+        JPanel bar = new JPanel(new UiTheme.WrapLayout(FlowLayout.LEFT, 8, 6));
+        bar.setBackground(UiTheme.BG_SURFACE);
+        UiTheme.stylePrimaryButton(execute);
+        UiTheme.styleSecondaryButton(refresh);
+        UiTheme.styleSuccessButton(upload);
+        UiTheme.styleNavButton(preview);
+        UiTheme.styleSecondaryButton(download);
+        for (var c : new JComponent[]{mode, targets, refresh, actions, execute, upload, preview, download}) bar.add(c);
         add(bar, BorderLayout.NORTH);
         history.setEditable(false);
-        add(new JScrollPane(history));
+        history.setFont(UiTheme.FONT_BASE);
+        JPanel historyPanel = new JPanel(new BorderLayout());
+        historyPanel.setBorder(BorderFactory.createTitledBorder("Lịch sử luân chuyển & trạng thái"));
+        historyPanel.add(new JScrollPane(history), BorderLayout.CENTER);
+
+        UiTheme.styleTable(evidenceTable, 2);
+        evidenceTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        evidenceTable.getColumnModel().getColumn(0).setPreferredWidth(52);
+        evidenceTable.getColumnModel().getColumn(1).setPreferredWidth(210);
+        evidenceTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2 && evidenceTable.getSelectedRow() >= 0) previewSelectedEvidence();
+            }
+        });
+        JPanel evidencePanel = new JPanel(new BorderLayout());
+        evidencePanel.setBorder(BorderFactory.createTitledBorder("Minh chứng đã tải lên (nhấp đúp để xem)"));
+        evidencePanel.add(UiTheme.wrapTable(evidenceTable), BorderLayout.CENTER);
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, historyPanel, evidencePanel);
+        split.setResizeWeight(0.56);
+        add(split, BorderLayout.CENTER);
         add(message, BorderLayout.SOUTH);
         setSize(1150, 650);
         setLocationRelativeTo(null);
@@ -47,6 +85,7 @@ final class WorkflowWindow extends JFrame {
         targets.addActionListener(e -> select());
         execute.addActionListener(e -> perform());
         upload.addActionListener(e -> upload());
+        preview.addActionListener(e -> previewSelectedEvidence());
         download.addActionListener(e -> download());
         load();
     }
@@ -144,6 +183,7 @@ final class WorkflowWindow extends JFrame {
             if (role.equals("BAN_GIAM_HIEU")) add("CHI_DAO_BGH", "Chỉ đạo xử lý");
         }
         execute.setEnabled(actions.getItemCount() > 0);
+        loadEvidenceQuietly();
     }
 
     void perform() {
@@ -251,8 +291,127 @@ final class WorkflowWindow extends JFrame {
                     file.getFileName().toString(), "application/octet-stream", bytes).response();
             if (!response.ok()) throw new Exception(response.message());
             return response.data();
-        }, r -> message.setText("Đã lưu tệp minh chứng và phiên bản qua TCP Socket."));
+        }, r -> {
+            message.setText("Đã lưu minh chứng: " + r.path("filename").asText() + " (bản v" + r.path("version").asInt() + ")");
+            loadEvidenceQuietly();
+            previewAsset(r);
+        });
     }
+
+    void loadEvidenceQuietly() {
+        evidenceModel.setRowCount(0);
+        currentAssets = List.of();
+        if (mode.getSelectedIndex() == 2 || id() == 0) return;
+        long targetId = id();
+        String res = resource();
+        new SwingWorker<List<JsonNode>, Void>() {
+            @Override protected List<JsonNode> doInBackground() {
+                try {
+                    var data = new ArrayList<JsonNode>();
+                    SocketResponse response = socket.command("READ", "/api/minh-chung/" + res + "/" + targetId,
+                            actor.token(), null, null).response();
+                    if (response.ok() && response.data() != null) response.data().forEach(data::add);
+                    return data;
+                } catch (Exception ignored) {
+                    return List.of();
+                }
+            }
+            @Override protected void done() {
+                try {
+                    if (id() != targetId || !resource().equals(res)) return;
+                    currentAssets = get();
+                    evidenceModel.setRowCount(0);
+                    for (JsonNode a : currentAssets) {
+                        String at = a.path("at").asText("");
+                        if (at.length() > 16) at = at.substring(0, 16).replace('T', ' ');
+                        evidenceModel.addRow(new Object[]{
+                                "v" + a.path("version").asInt(),
+                                a.path("filename").asText(),
+                                a.path("category").asText(),
+                                at
+                        });
+                    }
+                    if (!currentAssets.isEmpty()) {
+                        evidenceTable.setRowSelectionInterval(currentAssets.size() - 1, currentAssets.size() - 1);
+                    }
+                } catch (Exception ignored) {}
+            }
+        }.execute();
+    }
+
+    void previewSelectedEvidence() {
+        if (mode.getSelectedIndex() == 2 || id() == 0) return;
+        if (currentAssets.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Chưa có tệp minh chứng nào để xem.");
+            return;
+        }
+        int row = evidenceTable.getSelectedRow();
+        JsonNode chosen = row >= 0 && row < currentAssets.size()
+                ? currentAssets.get(row)
+                : currentAssets.get(currentAssets.size() - 1);
+        previewAsset(chosen);
+    }
+
+    void previewAsset(JsonNode chosen) {
+        if (chosen == null || mode.getSelectedIndex() == 2 || id() == 0) return;
+        long targetId = id();
+        String res = resource();
+        String uuid = chosen.path("id").asText();
+        String fileName = chosen.path("filename").asText("minh-chung");
+        if (uuid.isBlank()) return;
+        work(() -> {
+            SocketResponse.Frame frame = socket.download("/api/minh-chung/" + res + "/" + targetId + "/" + uuid, actor.token());
+            if (!frame.response().ok()) throw new Exception(frame.response().message());
+            return frame.safeFileBytes();
+        }, bytes -> showPreviewDialog(fileName, chosen.path("category").asText(""), chosen.path("version").asInt(), bytes));
+    }
+
+    private void showPreviewDialog(String fileName, String category, int version, byte[] bytes) {
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        String title = "Xem minh chứng · " + fileName + " (v" + version + " · " + category + ")";
+        try {
+            if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                    || lower.endsWith(".gif") || lower.endsWith(".bmp")) {
+                BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
+                if (img != null) {
+                    int maxW = 860, maxH = 600;
+                    double scale = Math.min(1.0, Math.min((double) maxW / img.getWidth(), (double) maxH / img.getHeight()));
+                    Image scaled = img.getScaledInstance((int) Math.max(1, img.getWidth() * scale),
+                            (int) Math.max(1, img.getHeight() * scale), Image.SCALE_SMOOTH);
+                    JLabel pic = new JLabel(new ImageIcon(scaled));
+                    pic.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+                    JOptionPane.showMessageDialog(this, new JScrollPane(pic), title, JOptionPane.PLAIN_MESSAGE);
+                    message.setText("Đang xem ảnh minh chứng: " + fileName);
+                    return;
+                }
+            }
+            if (lower.endsWith(".txt") || lower.endsWith(".csv") || lower.endsWith(".json")
+                    || lower.endsWith(".md") || lower.endsWith(".xml") || lower.endsWith(".log")) {
+                JTextArea area = new JTextArea(new String(bytes, StandardCharsets.UTF_8), 24, 80);
+                area.setEditable(false);
+                area.setFont(new Font("Consolas", Font.PLAIN, 13));
+                area.setCaretPosition(0);
+                JOptionPane.showMessageDialog(this, new JScrollPane(area), title, JOptionPane.PLAIN_MESSAGE);
+                message.setText("Đang xem nội dung minh chứng: " + fileName);
+                return;
+            }
+            String safeName = fileName.replaceAll("[\\\\/:*?\"<>|]", "_");
+            Path tempDir = Files.createTempDirectory("qltt-preview-");
+            Path tempFile = tempDir.resolve(safeName);
+            Files.write(tempFile, bytes);
+            tempFile.toFile().deleteOnExit();
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+                Desktop.getDesktop().open(tempFile.toFile());
+                message.setText("Đã mở tệp minh chứng để xem: " + fileName);
+            } else {
+                JOptionPane.showMessageDialog(this, "Đã lưu tạm tệp để xem tại:\n" + tempFile, title, JOptionPane.INFORMATION_MESSAGE);
+            }
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Không mở xem trực tiếp được tệp " + fileName + ": " + ex.getMessage(),
+                    "Xem minh chứng", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
 
     void download() {
         if (mode.getSelectedIndex() == 2 || id() == 0) return;

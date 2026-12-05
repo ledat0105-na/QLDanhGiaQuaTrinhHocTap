@@ -11,7 +11,23 @@ import vn.quanlythuctap.api.BusinessException;
 public final class WorkflowEvidence {
     public record Asset(String id,String filename,String sha256,long size,String category,int version,long uploadedBy,String at){}
     private static final ObjectMapper JSON=new ObjectMapper();
-    private static final Path ROOT=Path.of(System.getenv().getOrDefault("WORKFLOW_UPLOAD_DIR","data/workflow-files")).toAbsolutePath().normalize();
+    private static final Path ROOT = resolveRoot();
+
+    private static Path resolveRoot() {
+        String configured = System.getenv("WORKFLOW_UPLOAD_DIR");
+        if (configured != null && !configured.isBlank()) {
+            return Path.of(configured).toAbsolutePath().normalize();
+        }
+        Path candidate = Path.of("data/workflow-files").toAbsolutePath().normalize();
+        String lower = candidate.toString().toLowerCase(Locale.ROOT);
+        if (!lower.contains("\\windows\\") && !lower.contains("\\program files")) {
+            try {
+                Files.createDirectories(candidate);
+                if (Files.isWritable(candidate)) return candidate;
+            } catch (Exception ignored) {}
+        }
+        return Path.of(System.getProperty("user.home"), ".qlthuctap-data", "workflow-files").toAbsolutePath().normalize();
+    }
     private final WorkflowStore store;
     private final WorkflowProcessService process;
     public WorkflowEvidence(WorkflowStore store,WorkflowProcessService process){this.store=store;this.process=process;}
