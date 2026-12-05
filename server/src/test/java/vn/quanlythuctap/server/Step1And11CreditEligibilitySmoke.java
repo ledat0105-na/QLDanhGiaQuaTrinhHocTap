@@ -128,7 +128,16 @@ public final class Step1And11CreditEligibilitySmoke {
             assertRejected(() -> gvClient.send("WF_CREDIT_VERIFY", gv.token(),
                     Map.of("studentId", sv2Id, "approved", true, "reason", "GV")), "Giao vu cannot verify credits");
 
-            // 8. Deputy PDT verifies DAT -> DA_XAC_MINH; verified record cannot be overwritten directly; audit history present
+            // 8. Deputy returns with reason (TU_CHOI), staff updates, then Deputy verifies DAT -> DA_XAC_MINH
+            assertRejected(() -> deputyClient.send("WF_CREDIT_VERIFY", deputy.token(),
+                    Map.of("studentId", sv2Id, "approved", false, "reason", "")), "Reject without reason must fail");
+            var returned = deputyClient.send("WF_CREDIT_VERIFY", deputy.token(),
+                    Map.of("studentId", sv2Id, "approved", false, "reason", "Cần đối chiếu lại bảng điểm bản cứng")).payload();
+            assertTrue("TU_CHOI".equals(returned.path("verificationStatus").asText()), "Deputy return must set TU_CHOI");
+            var reentered = pdtClient.send("WF_CREDIT_SAVE", pdt.token(),
+                    Map.of("studentId", sv2Id, "credits", 116, "note", "Đã bổ sung bảng điểm bản cứng")).payload();
+            assertTrue("CHO_XAC_MINH".equals(reentered.path("verificationStatus").asText()), "Re-entry must reset to CHO_XAC_MINH");
+
             var verified = deputyClient.send("WF_CREDIT_VERIFY", deputy.token(),
                     Map.of("studentId", sv2Id, "approved", true, "reason", "Đã đối chiếu bảng điểm gốc")).payload();
             assertTrue("DA_XAC_MINH".equals(verified.path("verificationStatus").asText()), "Deputy must verify to DA_XAC_MINH");
@@ -136,10 +145,24 @@ public final class Step1And11CreditEligibilitySmoke {
                     Map.of("studentId", sv2Id, "credits", 100, "note", "Overwrite")), "Cannot overwrite verified credits");
 
             var hist = pdtClient.send("WF_CREDIT_HISTORY", pdt.token(), Map.of("studentId", sv2Id)).payload();
-            assertTrue(hist.isArray() && hist.size() >= 4, "Audit history must record all entries/updates/verifications");
+            assertTrue(hist.isArray() && hist.size() >= 6, "Audit history must record all entries/updates/returns/verifications");
+
+            // 8b. Logout and re-login must preserve exact credit state
+            pdtClient.send("LOGOUT", pdt.token(), null);
+            Session pdt2 = login(pdtClient, "demo_pdt");
+            var afterRelogin = pdtClient.send("WF_CREDIT_CLASS_VIEW", pdt2.token(),
+                    Map.of("major", "Công nghệ thông tin", "className", "CTK02")).payload().path("records").get(0);
+            assertTrue(afterRelogin.path("credits").asInt() == 116
+                    && "DAT".equals(afterRelogin.path("result").asText())
+                    && "DA_XAC_MINH".equals(afterRelogin.path("verificationStatus").asText()),
+                    "Credit state must persist after logout/login");
+
+            // 8c. B2 check: admin cannot approve faculty results
+            assertRejected(() -> adminClient.send("TRACKING_FACULTY_APPROVE", admin.token(),
+                    Map.of("dossierId", 1L, "approve", true, "reason", "")), "Admin cannot approve faculty results (B2)");
 
             // 9. Propose qualified student (Step 1) -> still cannot submit at Step 11 until CTSV + BAN_GIAO_KHOA complete
-            var propResp = pdtClient.send("WF_CREDIT_PROPOSE", pdt.token(),
+            var propResp = pdtClient.send("WF_CREDIT_PROPOSE", pdt2.token(),
                     Map.of("studentIds", List.of(sv2Id), "note", "Đề xuất xét sơ bộ")).payload();
             assertTrue(propResp.path("count").asInt() == 1, "Should propose 1 qualified student");
             var checkNotTransferred = sv2Client.send("WF_STUDENT_SUBMISSION_CHECK", sv2.token(), null).payload();
@@ -149,10 +172,10 @@ public final class Step1And11CreditEligibilitySmoke {
                     "Not transferred student must be rejected at Step 11");
 
             // 10. Complete Steps 2-4 (PDT + CTSV + BAN_GIAO_KHOA) -> then Step 11 succeeds without transcript upload
-            var uploaded = evidence.upload(pdt.accountId(), "sinh-vien", sv2Id,
+            var uploaded = evidence.upload(pdt2.accountId(), "sinh-vien", sv2Id,
                     "minh-chung-ctsv.pdf", "CTSV", "PDF".getBytes(StandardCharsets.UTF_8));
             String evRef = "asset:" + uploaded.id();
-            pdtClient.send("WF_PRELIMINARY", pdt.token(), Map.of("studentId", sv2Id,
+            pdtClient.send("WF_PRELIMINARY", pdt2.token(), Map.of("studentId", sv2Id,
                     "command", Map.of("action", "SO_BO_DAO_TAO", "note", "HV dat", "evidence", evRef, "result", "DAT")));
             deputyClient.send("WF_PRELIMINARY", deputy.token(), Map.of("studentId", sv2Id,
                     "command", Map.of("action", "SO_BO_DAO_TAO", "note", "Pho phong duyet", "evidence", evRef, "result", "DAT")));
@@ -160,12 +183,12 @@ public final class Step1And11CreditEligibilitySmoke {
                     "command", Map.of("action", "SO_BO_CTSV", "note", "CTSV dat", "evidence", evRef, "result", "DAT")));
             deputyCtsvClient.send("WF_PRELIMINARY", deputyCtsv.token(), Map.of("studentId", sv2Id,
                     "command", Map.of("action", "SO_BO_CTSV", "note", "Pho CTSV duyet", "evidence", evRef, "result", "DAT")));
-            pdtClient.send("WF_PRELIMINARY", pdt.token(), Map.of("studentId", sv2Id,
+            pdtClient.send("WF_PRELIMINARY", pdt2.token(), Map.of("studentId", sv2Id,
                     "command", Map.of("action", "BAN_GIAO_KHOA", "note", "Ban giao Khoa", "evidence", evRef)));
             // Also seed round eligibility for round 1 (Step 10)
-            store.saveEligibility(pdt.accountId(), 1L, new vn.quanlythuctap.server.model.WorkflowStore.EligibilityDraft(
+            store.saveEligibility(pdt2.accountId(), 1L, new vn.quanlythuctap.server.model.WorkflowStore.EligibilityDraft(
                     sv2Id, true, "Đạt điều kiện", List.of(new vn.quanlythuctap.server.model.WorkflowStore.CriterionDraft(
-                            "Tín chỉ", ">=110", "115", "Đã xác minh", true))));
+                            "Tín chỉ", ">=110", "116", "Đã xác minh", true))));
 
             var checkQualified = sv2Client.send("WF_STUDENT_SUBMISSION_CHECK", sv2.token(), null).payload();
             assertTrue(checkQualified.path("qualified").asBoolean(), "Qualified & transferred student must pass Step 11 check");
