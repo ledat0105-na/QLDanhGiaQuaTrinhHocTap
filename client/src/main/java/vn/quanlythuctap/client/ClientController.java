@@ -437,7 +437,15 @@ final class ClientController {
     }
 
     private void openSubmission() {
-        work(() -> new Options(remote.rounds(session.token()), remote.organisations(session.token())), options -> {
+        work(() -> {
+            if (socketClient != null) {
+                var check = socketClient.send("WF_STUDENT_SUBMISSION_CHECK", session.token(), null).payload();
+                if (!check.path("qualified").asBoolean(false)) {
+                    throw new IllegalStateException(check.path("reason").asText("Sinh viên chưa đủ điều kiện nộp hồ sơ."));
+                }
+            }
+            return new Options(remote.rounds(session.token()), remote.organisations(session.token()));
+        }, options -> {
             var eligibleRounds = Arrays.stream(options.rounds)
                     .filter(round -> "DAT".equals(round.eligibility())).toArray(Round[]::new);
             if (eligibleRounds.length == 0) {

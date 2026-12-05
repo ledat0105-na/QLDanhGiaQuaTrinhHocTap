@@ -6,6 +6,7 @@ import vn.quanlythuctap.api.InternshipRemote.Organisation;
 import vn.quanlythuctap.api.InternshipRemote.Round;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -51,10 +52,14 @@ public final class DemoStore implements WorkflowStore {
     private final Map<Long, Long> hostManagerByDossier = new HashMap<>();
     private final Map<Long, Long> hostInstructorByDossier = new HashMap<>();
     private final Map<Long, ArrayList<DossierVerification>> dossierVerifications = new HashMap<>();
+    private final Map<String, CreditThreshold> creditThresholds = new HashMap<>();
+    private final Map<Long, StudentCreditRecord> studentCredits = new HashMap<>();
+    private final Map<Long, ArrayList<CreditHistoryEntry>> creditHistories = new HashMap<>();
     private long nextId = 1;
     private long nextRoundId = 2;
     private long nextOrganisationId = 2;
     private long nextVerificationId = 1;
+    private long nextCreditHistoryId = 1;
 
     private final AcademicCatalogStore catalog;
     public DemoStore() { this(new DemoAcademicCatalogStore()); }
@@ -742,5 +747,162 @@ public final class DemoStore implements WorkflowStore {
         Account account = byId(accountId);
         if (account == null || java.util.Arrays.stream(roles).noneMatch(account.role()::equals))
             throw new BusinessException("Bạn không có quyền thực hiện thao tác này.");
+    }
+
+    @Override
+    public synchronized List<CreditThreshold> listCreditThresholds() {
+        return creditThresholds.values().stream()
+                .sorted(java.util.Comparator.comparing(CreditThreshold::major))
+                .toList();
+    }
+
+    @Override
+    public synchronized CreditThreshold saveCreditThreshold(long actorAccountId, String major, int requiredCredits)
+            throws BusinessException {
+        requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
+        if (major == null || major.isBlank()) throw new BusinessException("Chọn ngành cần cấu hình ngưỡng tín chỉ.");
+        if (requiredCredits <= 0 || requiredCredits > 500) {
+            throw new BusinessException("Ngưỡng tín chỉ yêu cầu phải từ 1 đến 500.");
+        }
+        String cleanMajor = major.trim();
+        Account actor = byId(actorAccountId);
+        CreditThreshold saved = new CreditThreshold(cleanMajor, requiredCredits, actor.name(), LocalDateTime.now());
+        creditThresholds.put(cleanMajor, saved);
+        return saved;
+    }
+
+    @Override
+    public synchronized List<StudentCreditRecord> listStudentCredits(String major, String className) {
+        String m = major == null ? "" : major.trim();
+        String c = className == null ? "" : className.trim();
+        return studentProfiles.values().stream()
+                .filter(p -> "DANG_HOC".equals(p.studyStatus()))
+                .filter(p -> m.isEmpty() || p.major().equalsIgnoreCase(m))
+                .filter(p -> c.isEmpty() || p.className().equalsIgnoreCase(c))
+                .sorted(java.util.Comparator.comparing(StudentProfile::className).thenComparing(StudentProfile::studentCode))
+                .map(p -> {
+                    StudentCreditRecord existing = studentCredits.get(p.id());
+                    Integer threshold = resolveThreshold(p.major());
+                    if (existing == null) {
+                        return new StudentCreditRecord(p.id(), p.studentCode(), p.fullName(), p.major(), p.className(),
+                                null, threshold, "CHUA_NHAP", "CHUA_XAC_MINH", "", "", null, "", null, 0);
+                    }
+                    String eval = existing.credits() == null ? "CHUA_NHAP"
+                            : threshold == null ? "CAN_KIEM_TRA"
+                            : existing.credits() >= threshold ? "DAT" : "KHONG_DAT";
+                    return new StudentCreditRecord(p.id(), p.studentCode(), p.fullName(), p.major(), p.className(),
+                            existing.credits(), threshold, eval, existing.verificationStatus(), existing.note(),
+                            existing.enteredBy(), existing.enteredAt(), existing.verifiedBy(), existing.verifiedAt(),
+                            existing.version());
+                })
+                .toList();
+    }
+
+    @Override
+    public synchronized StudentCreditRecord saveStudentCredit(long actorAccountId, long studentId, Integer credits, String note)
+            throws SQLException, BusinessException {
+        requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO");
+        StudentProfile student = studentProfiles.get(studentId);
+        if (student == null || !"DANG_HOC".equals(student.studyStatus())) {
+            throw new BusinessException("Sinh viên không tồn tại hoặc không còn đang học.");
+        }
+        if (credits != null && credits < 0) {
+            throw new BusinessException("Số tín chỉ tích lũy không được âm.");
+        }
+        StudentCreditRecord old = studentCredits.get(studentId);
+        if (old != null && "DA_XAC_MINH".equals(old.verificationStatus())) {
+            throw new BusinessException("Kết quả tín chỉ đã được Phó phòng Đào tạo xác minh; không thể ghi đè trực tiếp.");
+        }
+        Integer threshold = resolveThreshold(student.major());
+        String result = credits == null ? "CHUA_NHAP"
+                : threshold == null ? "CAN_KIEM_TRA"
+                : credits >= threshold ? "DAT" : "KHONG_DAT";
+        String verStatus = credits == null ? "CHUA_XAC_MINH" : "CHO_XAC_MINH";
+        String cleanNote = note == null ? "" : note.trim();
+        Account actor = byId(actorAccountId);
+        LocalDateTime now = LocalDateTime.now();
+        int nextVersion = old == null ? 1 : old.version() + 1;
+        StudentCreditRecord updated = new StudentCreditRecord(
+                student.id(), student.studentCode(), student.fullName(), student.major(), student.className(),
+                credits, threshold, result, verStatus, cleanNote, actor.name(), now, "", null, nextVersion);
+        studentCredits.put(studentId, updated);
+        String action = old == null ? "NHAP_TIN_CHI" : "CAP_NHAT_TIN_CHI";
+        creditHistories.computeIfAbsent(studentId, k -> new ArrayList<>())
+                .add(new CreditHistoryEntry(nextCreditHistoryId++, studentId, action,
+                        old == null ? null : old.credits(), credits, result, verStatus, cleanNote, actor.name(), now));
+        syncCreditPipeline(actorAccountId, student, updated);
+        return updated;
+    }
+
+    @Override
+    public synchronized StudentCreditRecord verifyStudentCredit(long actorAccountId, long studentId, boolean approved, String reason)
+            throws SQLException, BusinessException {
+        requireRole(actorAccountId, "PHO_PHONG_DAO_TAO");
+        StudentProfile student = studentProfiles.get(studentId);
+        if (student == null) throw new BusinessException("Không tìm thấy sinh viên.");
+        StudentCreditRecord old = studentCredits.get(studentId);
+        if (old == null || old.credits() == null || "CHUA_NHAP".equals(old.result())) {
+            throw new BusinessException("Chưa có dữ liệu tín chỉ để xác minh.");
+        }
+        Integer threshold = resolveThreshold(student.major());
+        String currentResult = threshold == null ? "CAN_KIEM_TRA"
+                : old.credits() >= threshold ? "DAT" : "KHONG_DAT";
+        if (approved && !"DAT".equals(currentResult)) {
+            throw new BusinessException("Chỉ được xác minh đạt khi kết quả đối chiếu là ĐẠT.");
+        }
+        String cleanReason = reason == null ? "" : reason.trim();
+        if (!approved && cleanReason.isBlank()) {
+            throw new BusinessException("Nhập lý do khi trả lại kết quả tín chỉ.");
+        }
+        Account actor = byId(actorAccountId);
+        LocalDateTime now = LocalDateTime.now();
+        String verStatus = approved ? "DA_XAC_MINH" : "TU_CHOI";
+        String mergedNote = cleanReason.isBlank() ? old.note() : cleanReason;
+        StudentCreditRecord updated = new StudentCreditRecord(
+                student.id(), student.studentCode(), student.fullName(), student.major(), student.className(),
+                old.credits(), threshold, currentResult, verStatus, mergedNote,
+                old.enteredBy(), old.enteredAt(), actor.name(), now, old.version() + 1);
+        studentCredits.put(studentId, updated);
+        creditHistories.computeIfAbsent(studentId, k -> new ArrayList<>())
+                .add(new CreditHistoryEntry(nextCreditHistoryId++, studentId,
+                        approved ? "XAC_MINH_DAT" : "TU_CHOI_XAC_MINH",
+                        old.credits(), old.credits(), currentResult, verStatus, mergedNote, actor.name(), now));
+        syncCreditPipeline(actorAccountId, student, updated);
+        return updated;
+    }
+
+    @Override
+    public synchronized List<CreditHistoryEntry> listCreditHistory(long studentId) {
+        return List.copyOf(creditHistories.getOrDefault(studentId, new ArrayList<>()));
+    }
+
+    private Integer resolveThreshold(String major) {
+        if (major != null) {
+            CreditThreshold cfg = creditThresholds.get(major.trim());
+            if (cfg != null) return cfg.requiredCredits();
+        }
+        String env = System.getenv("INTERNSHIP_DEFAULT_MIN_CREDITS");
+        if (env != null && !env.isBlank()) {
+            try {
+                int v = Integer.parseInt(env.trim());
+                if (v > 0) return v;
+            } catch (NumberFormatException ignored) {}
+        }
+        return null;
+    }
+
+    private void syncCreditPipeline(long actorId, StudentProfile student, StudentCreditRecord rec)
+            throws SQLException, BusinessException {
+        var actor = activeActor(actorId);
+        pipeline.change(WorkflowPipeline.student(student.id()), (c, old) -> {
+            var values = new HashMap<String, String>();
+            values.put("credits", rec.credits() == null ? "" : Integer.toString(rec.credits()));
+            values.put("creditThreshold", rec.requiredCredits() == null ? "" : Integer.toString(rec.requiredCredits()));
+            values.put("creditResult", rec.result());
+            values.put("creditVerified", rec.verificationStatus());
+            return old.transfer(actor, "CAP_NHAT_TIN_CHI",
+                    List.of(new WorkflowPipeline.Recipient(actor.id(), actor.fullName(), actor.role(), actor.facultyId(), actor.internshipUnitId())),
+                    rec.note(), "", values);
+        });
     }
 }

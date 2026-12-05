@@ -7,12 +7,15 @@ import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.server.controller.WorkflowApiController.VerificationRequest;
 import vn.quanlythuctap.server.model.WorkflowEvidence;
 import vn.quanlythuctap.server.model.WorkflowExtensions;
+import vn.quanlythuctap.server.model.WorkflowFlow;
+import vn.quanlythuctap.server.model.WorkflowPipeline;
 import vn.quanlythuctap.server.model.WorkflowPipeline.Command;
 import vn.quanlythuctap.server.model.WorkflowProcessService;
 import vn.quanlythuctap.server.model.WorkflowStore;
 import vn.quanlythuctap.server.model.WorkflowStore.VerificationDraft;
 import vn.quanlythuctap.server.theodoi.TrackingStore;
 
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 
@@ -87,6 +90,13 @@ final class WorkflowSocketHandlers {
             );
             case "WF_DOSSIER_VERIFY" -> verifyDossier(actor, payload);
             case "WF_DOSSIER_FACULTY_REVIEW" -> facultyReviewDossier(actor, payload);
+            case "WF_CREDIT_CLASS_VIEW" -> creditClassView(actor, payload);
+            case "WF_CREDIT_THRESHOLD_SAVE" -> saveCreditThreshold(actor, payload);
+            case "WF_CREDIT_SAVE" -> saveStudentCredit(actor, payload);
+            case "WF_CREDIT_VERIFY" -> verifyStudentCredit(actor, payload);
+            case "WF_CREDIT_HISTORY" -> creditHistory(actor, payload);
+            case "WF_CREDIT_PROPOSE" -> proposeCreditQualified(actor, payload);
+            case "WF_STUDENT_SUBMISSION_CHECK" -> studentSubmissionCheck(actor);
             case "TRACKING_UNIT_CONFIRM" -> unitConfirm(actor, payload);
             case "TRACKING_FACULTY_REVIEW" -> trackingFacultyReview(actor, payload);
             case "TRACKING_FACULTY_APPROVE" -> trackingFacultyApprove(actor, payload);
@@ -179,6 +189,108 @@ final class WorkflowSocketHandlers {
         long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
         String note = optText(payload, "note");
         return tracking.academicRecordResult(actor.accountId(), dossierId, note == null ? "" : note.trim());
+    }
+
+    private Object creditClassView(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV",
+                "GIAO_VU", "PHO_KHOA", "TRUONG_KHOA", "BAN_GIAM_HIEU", "QUAN_TRI");
+        String major = optText(payload, "major");
+        String className = optText(payload, "className");
+        return Map.of(
+                "thresholds", store.listCreditThresholds(),
+                "records", store.listStudentCredits(major, className)
+        );
+    }
+
+    private Object saveCreditThreshold(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
+        String major = reqText(payload, "major", "Ngành đào tạo");
+        if (payload == null || !payload.has("requiredCredits") || payload.get("requiredCredits").isNull()
+                || !payload.get("requiredCredits").canConvertToInt()) {
+            throw new IllegalArgumentException("Ngưỡng tín chỉ phải là số nguyên dương.");
+        }
+        int required = payload.get("requiredCredits").asInt();
+        return store.saveCreditThreshold(actor.accountId(), major, required);
+    }
+
+    private Object saveStudentCredit(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NHAN_VIEN_DAO_TAO");
+        long studentId = reqPositiveLong(payload, "studentId", "Mã sinh viên");
+        Integer credits = null;
+        if (payload != null && payload.has("credits") && !payload.get("credits").isNull()) {
+            JsonNode cNode = payload.get("credits");
+            if (cNode.isTextual()) {
+                String raw = cNode.asText().trim();
+                if (!raw.isEmpty()) {
+                    try {
+                        credits = Integer.parseInt(raw);
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("Số tín chỉ tích lũy phải là số nguyên.");
+                    }
+                }
+            } else if (cNode.isIntegralNumber()) {
+                credits = cNode.asInt();
+            } else {
+                throw new IllegalArgumentException("Số tín chỉ tích lũy phải là số nguyên.");
+            }
+        }
+        String note = optText(payload, "note");
+        return store.saveStudentCredit(actor.accountId(), studentId, credits, note);
+    }
+
+    private Object verifyStudentCredit(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "PHO_PHONG_DAO_TAO");
+        long studentId = reqPositiveLong(payload, "studentId", "Mã sinh viên");
+        if (payload == null || !payload.has("approved") || payload.get("approved").isNull()) {
+            throw new IllegalArgumentException("Thiếu quyết định xác minh tín chỉ.");
+        }
+        boolean approved = payload.get("approved").asBoolean();
+        String reason = optText(payload, "reason");
+        return store.verifyStudentCredit(actor.accountId(), studentId, approved, reason);
+    }
+
+    private Object creditHistory(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "NHAN_VIEN_CTSV", "PHO_PHONG_CTSV",
+                "GIAO_VU", "PHO_KHOA", "TRUONG_KHOA", "BAN_GIAM_HIEU", "QUAN_TRI");
+        long studentId = reqPositiveLong(payload, "studentId", "Mã sinh viên");
+        return store.listCreditHistory(studentId);
+    }
+
+    private Object proposeCreditQualified(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NHAN_VIEN_DAO_TAO");
+        if (payload == null || !payload.has("studentIds") || !payload.get("studentIds").isArray()
+                || payload.get("studentIds").isEmpty()) {
+            throw new IllegalArgumentException("Chọn ít nhất một sinh viên đã đạt và được xác minh tín chỉ.");
+        }
+        String note = optText(payload, "note");
+        String cleanNote = (note == null || note.isBlank()) ? "Đề xuất xét sơ bộ từ danh sách đạt tín chỉ" : note.trim();
+        var proposed = new ArrayList<Long>();
+        for (JsonNode idNode : payload.get("studentIds")) {
+            long studentId = idNode.asLong(0L);
+            if (studentId <= 0) throw new IllegalArgumentException("Mã sinh viên không hợp lệ.");
+            var state = store.pipeline().read(WorkflowPipeline.student(studentId));
+            if (!"DAT".equals(state.get("creditResult")) || !"DA_XAC_MINH".equals(state.get("creditVerified"))) {
+                throw new BusinessException("Chỉ sinh viên đã đạt và được Phó phòng Đào tạo xác minh tín chỉ mới được đề xuất xét sơ bộ.");
+            }
+            process.preliminary(actor.accountId(), studentId,
+                    new Command("DE_XUAT", cleanNote, "Hồ sơ tín chỉ đã xác minh", "DAT", null, java.util.List.of(), Map.of()));
+            proposed.add(studentId);
+        }
+        return Map.of("proposedStudentIds", proposed, "count", proposed.size());
+    }
+
+    private Object studentSubmissionCheck(Session actor) throws Exception {
+        requireRole(actor, "SINH_VIEN");
+        var student = store.listStudents(0).stream()
+                .filter(s -> s.accountId() == actor.accountId())
+                .findFirst()
+                .orElseThrow(() -> new BusinessException("Không tìm thấy hồ sơ sinh viên."));
+        try {
+            WorkflowFlow.requireQualified(store, student.studentId());
+            return Map.of("qualified", true, "reason", "");
+        } catch (BusinessException e) {
+            return Map.of("qualified", false, "reason", e.getMessage());
+        }
     }
 
     private Command parseCommand(JsonNode payload) throws Exception {

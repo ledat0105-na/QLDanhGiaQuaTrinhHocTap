@@ -47,7 +47,18 @@ public final class WorkflowFlow {
     }
     public static void requireQualified(WorkflowStore store,long student)throws SQLException,BusinessException {
         var state=store.pipeline().read(WorkflowPipeline.student(student));
-        if(!state.yes("transferred")||!state.get("DAO_TAO").equals("DAT")||!state.get("CTSV").equals("DAT"))throw new BusinessException("Nhà trường chưa bàn giao sinh viên đủ điều kiện sơ bộ cho Khoa.");
+        String creditResult=state.get("creditResult");
+        String creditVerified=state.get("creditVerified");
+        if("CHUA_NHAP".equals(creditResult))
+            throw new BusinessException("Chưa thể nộp hồ sơ: Phòng Đào tạo chưa nhập số tín chỉ tích lũy.");
+        if("KHONG_DAT".equals(creditResult))
+            throw new BusinessException("Chưa thể nộp hồ sơ: Số tín chỉ tích lũy chưa đạt ngưỡng yêu cầu.");
+        if("CAN_KIEM_TRA".equals(creditResult))
+            throw new BusinessException("Chưa thể nộp hồ sơ: Hồ sơ tín chỉ đang ở trạng thái cần kiểm tra (chưa xác định ngưỡng áp dụng hoặc dữ liệu chưa hợp lệ).");
+        if(!creditResult.isBlank()&&!"DA_XAC_MINH".equals(creditVerified))
+            throw new BusinessException("Chưa thể nộp hồ sơ: Kết quả tín chỉ chưa được Phó phòng Đào tạo xác minh.");
+        if(!state.yes("transferred")||!state.get("DAO_TAO").equals("DAT")||!state.get("CTSV").equals("DAT"))
+            throw new BusinessException("Chưa thể nộp hồ sơ: Nhà trường chưa hoàn tất xét sơ bộ và bàn giao sinh viên đủ điều kiện về Khoa.");
     }
     public static State submitted(WorkflowStore store,long actor,long faculty,String evidence)throws SQLException,BusinessException {
         return move(store,State.empty(),actor,"NOP_HO_SO","GIAO_VU",faculty,null,"Sinh viên nộp hồ sơ đăng ký.",evidence,Map.of("stage","GIAO_VU_VONG_1"));

@@ -54,6 +54,10 @@ public final class WorkflowProcessService {
             switch(command.action()) {
                 case "DE_XUAT" -> {
                     WorkflowFlow.role(actor,"NHAN_VIEN_DAO_TAO","NHAN_VIEN_CTSV");
+                    String creditResult=old.get("creditResult");
+                    if(!creditResult.isBlank()&&(!"DAT".equals(creditResult)||!"DA_XAC_MINH".equals(old.get("creditVerified")))) {
+                        throw new BusinessException("Chỉ sinh viên đã đạt và được Phó phòng Đào tạo xác minh tín chỉ mới được gửi đề xuất xét sơ bộ.");
+                    }
                     data.put("stage","XET_SO_BO");data.put("proposed","true");data.put("DAO_TAO","");data.put("CTSV","");data.put("transferred","false");WorkflowFlow.applyTaskDeadline(data,command);
                     var people=new ArrayList<>(WorkflowFlow.recipients(store,"NHAN_VIEN_DAO_TAO",null,null));people.addAll(WorkflowFlow.recipients(store,"NHAN_VIEN_CTSV",null,null));
                     return old.transfer(actor,command.action(),people,command.note(),command.evidence(),data);

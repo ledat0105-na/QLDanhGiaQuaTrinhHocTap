@@ -146,3 +146,8 @@ tasks.register('workflowSocketMigrationSmoke', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.WorkflowSocketMigrationSmoke'
 }
+tasks.register('step1And11CreditSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.server.Step1And11CreditEligibilitySmoke'
+}

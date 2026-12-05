@@ -9,6 +9,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.List;
 import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
 import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.api.socket.UnifiedSocketClient;
 
@@ -26,6 +27,21 @@ final class WorkflowWindow extends JFrame {
     private final JTextArea history=new JTextArea(22,80);
     private final JLabel message=new JLabel(" ");
     private final JButton execute=new JButton("Thực hiện"),refresh=new JButton("Tải lại"),upload=new JButton("Tải minh chứng");
+    private final JPanel creditPanel=new JPanel(new BorderLayout(6,6));
+    private final JComboBox<String> majorFilter=new JComboBox<>(),classFilter=new JComboBox<>();
+    private final JTextField thresholdInput=new JTextField(5);
+    private final JButton saveThresholdBtn=new JButton("Lưu ngưỡng"),saveCreditsBtn=new JButton("Lưu tín chỉ"),
+            proposeCreditsBtn=new JButton("Gửi đề xuất SV đạt"),verifyPassBtn=new JButton("Xác minh đạt"),
+            verifyRejectBtn=new JButton("Trả lại"),creditHistoryBtn=new JButton("Lịch sử");
+    private final DefaultTableModel creditModel=new DefaultTableModel(
+            new String[]{"ID","MSSV","Họ tên","Ngành","Lớp","Tín chỉ tích lũy","Ngưỡng","Kết quả","Xác minh","Người nhập","Cập nhật"},0){
+        @Override public boolean isCellEditable(int row,int col){return col==5&&"NHAN_VIEN_DAO_TAO".equals(actor.role());}
+    };
+    private final JTable creditTable=new JTable(creditModel);
+    private final JSplitPane centerSplit;
+    private List<JsonNode> creditRows=List.of();
+    private List<JsonNode> creditThresholds=List.of();
+    private boolean updatingCreditFilters=false;
     private List<JsonNode> rows=List.of();
 
     WorkflowWindow(Session actor,String base){
@@ -35,7 +51,11 @@ final class WorkflowWindow extends JFrame {
     WorkflowWindow(Session actor,UnifiedSocketClient socket,String base){
         super("Quy trình thực tập · "+actor.name());this.actor=actor;this.socket=socket;this.base=base.replaceAll("/$","");
         JPanel bar=new JPanel(new FlowLayout(FlowLayout.LEFT));for(var c:new JComponent[]{mode,targets,refresh,actions,execute,upload})bar.add(c);
-        add(bar,BorderLayout.NORTH);history.setEditable(false);add(new JScrollPane(history));add(message,BorderLayout.SOUTH);setSize(1100,650);setLocationRelativeTo(null);
+        add(bar,BorderLayout.NORTH);history.setEditable(false);
+        buildCreditPanel();
+        centerSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,creditPanel,new JScrollPane(history));
+        centerSplit.setResizeWeight(0.52);
+        add(centerSplit,BorderLayout.CENTER);add(message,BorderLayout.SOUTH);setSize(1160,690);setLocationRelativeTo(null);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());load();
     }
     String collection(){return mode.getSelectedIndex()==0?"/api/quy-trinh/ho-so":mode.getSelectedIndex()==1?"/api/quy-trinh/so-bo":"/api/quy-trinh/dot";}
@@ -52,6 +72,7 @@ final class WorkflowWindow extends JFrame {
                 targets.addItem(new Entry(d.has("studentId")&&!d.has("id")?d.path("studentId").asLong():d.path("id").asLong(),d.has("studentName")?d.path("studentCode").asText()+" · "+d.path("studentName").asText():d.has("fullName")?d.path("studentCode").asText()+" · "+d.path("fullName").asText():d.path("name").asText()));
             }
             select();
+            refreshCreditPanel();
         });
     }
     void select(){
@@ -165,4 +186,138 @@ final class WorkflowWindow extends JFrame {
     }
     JsonNode call(String method,String path,Object body)throws Exception{var builder=HttpRequest.newBuilder(URI.create(base+path)).header("Authorization","Bearer "+actor.token());if(body!=null)builder.header("Content-Type","application/json");var response=http.send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());var data=json.readTree(response.body());if(response.statusCode()>=400)throw new Exception(data.path("message").asText("Không thực hiện được yêu cầu"));return data;}
     <T>void work(java.util.concurrent.Callable<T> task,java.util.function.Consumer<T> success){message.setText("Đang xử lý…");execute.setEnabled(false);new SwingWorker<T,Void>(){protected T doInBackground()throws Exception{return task.call();}protected void done(){try{success.accept(get());}catch(Exception e){JOptionPane.showMessageDialog(WorkflowWindow.this,(e.getCause()==null?e:e.getCause()).getMessage(),"Không thực hiện được",JOptionPane.ERROR_MESSAGE);message.setText("Thao tác chưa được lưu.");}finally{execute.setEnabled(actions.getItemCount()>0);}}}.execute();}
+
+    private boolean isCreditPanelRole(){
+        return socket!=null&&mode.getSelectedIndex()==1&&Set.of("NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO").contains(actor.role());
+    }
+    private void buildCreditPanel(){
+        creditPanel.setBorder(BorderFactory.createTitledBorder("Bước 1 · Nhập tín chỉ & Xét sơ bộ theo Ngành / Lớp"));
+        var top=new JPanel(new FlowLayout(FlowLayout.LEFT));
+        top.add(new JLabel("Ngành:"));top.add(majorFilter);
+        top.add(new JLabel("Lớp:"));top.add(classFilter);
+        top.add(new JLabel("Ngưỡng tín chỉ:"));top.add(thresholdInput);top.add(saveThresholdBtn);
+        var btns=new JPanel(new FlowLayout(FlowLayout.LEFT));
+        for(var b:new JButton[]{saveCreditsBtn,proposeCreditsBtn,verifyPassBtn,verifyRejectBtn,creditHistoryBtn})btns.add(b);
+        var header=new JPanel(new BorderLayout());header.add(top,BorderLayout.NORTH);header.add(btns,BorderLayout.SOUTH);
+        creditPanel.add(header,BorderLayout.NORTH);
+        creditTable.setRowHeight(24);creditTable.setFillsViewportHeight(true);
+        creditPanel.add(new JScrollPane(creditTable),BorderLayout.CENTER);
+        majorFilter.addActionListener(e->{if(!updatingCreditFilters)applyCreditFilters();});
+        classFilter.addActionListener(e->{if(!updatingCreditFilters)renderCreditTable();});
+        saveThresholdBtn.addActionListener(e->saveThreshold());
+        saveCreditsBtn.addActionListener(e->saveCredits());
+        proposeCreditsBtn.addActionListener(e->proposeQualifiedCredits());
+        verifyPassBtn.addActionListener(e->verifyCredits(true));
+        verifyRejectBtn.addActionListener(e->verifyCredits(false));
+        creditHistoryBtn.addActionListener(e->showCreditHistory());
+        creditPanel.setVisible(false);
+    }
+    private void refreshCreditPanel(){
+        boolean show=isCreditPanelRole();
+        creditPanel.setVisible(show);
+        centerSplit.setDividerLocation(show?310:0);
+        if(!show)return;
+        boolean isStaff="NHAN_VIEN_DAO_TAO".equals(actor.role());
+        boolean isDeputy="PHO_PHONG_DAO_TAO".equals(actor.role());
+        saveCreditsBtn.setVisible(isStaff);proposeCreditsBtn.setVisible(isStaff);
+        verifyPassBtn.setVisible(isDeputy);verifyRejectBtn.setVisible(isDeputy);
+        work(()->socket.send("WF_CREDIT_CLASS_VIEW",actor.token(),Map.of()).payload(),data->{
+            var thr=new ArrayList<JsonNode>();data.path("thresholds").forEach(thr::add);creditThresholds=thr;
+            var rec=new ArrayList<JsonNode>();data.path("records").forEach(rec::add);creditRows=rec;
+            updatingCreditFilters=true;
+            String prevMajor=(String)majorFilter.getSelectedItem();
+            majorFilter.removeAllItems();majorFilter.addItem("Tất cả");
+            var majors=new TreeSet<String>();
+            for(var r:creditRows)if(!r.path("major").asText().isBlank())majors.add(r.path("major").asText());
+            for(var m:majors)majorFilter.addItem(m);
+            if(prevMajor!=null&&majors.contains(prevMajor))majorFilter.setSelectedItem(prevMajor);
+            else if(!majors.isEmpty())majorFilter.setSelectedIndex(1);
+            updatingCreditFilters=false;
+            applyCreditFilters();
+        });
+    }
+    private void applyCreditFilters(){
+        updatingCreditFilters=true;
+        String selMajor=(String)majorFilter.getSelectedItem();
+        String prevClass=(String)classFilter.getSelectedItem();
+        classFilter.removeAllItems();classFilter.addItem("Tất cả");
+        var classes=new TreeSet<String>();
+        for(var r:creditRows){
+            if(selMajor==null||"Tất cả".equals(selMajor)||selMajor.equals(r.path("major").asText())){
+                if(!r.path("className").asText().isBlank())classes.add(r.path("className").asText());
+            }
+        }
+        for(var c:classes)classFilter.addItem(c);
+        if(prevClass!=null&&classes.contains(prevClass))classFilter.setSelectedItem(prevClass);
+        thresholdInput.setText("");
+        if(selMajor!=null&&!"Tất cả".equals(selMajor)){
+            for(var t:creditThresholds)if(selMajor.equalsIgnoreCase(t.path("major").asText()))thresholdInput.setText(t.path("requiredCredits").asText());
+        }
+        updatingCreditFilters=false;
+        renderCreditTable();
+    }
+    private void renderCreditTable(){
+        String selMajor=(String)majorFilter.getSelectedItem(),selClass=(String)classFilter.getSelectedItem();
+        creditModel.setRowCount(0);
+        for(var r:creditRows){
+            if(selMajor!=null&&!"Tất cả".equals(selMajor)&&!selMajor.equals(r.path("major").asText()))continue;
+            if(selClass!=null&&!"Tất cả".equals(selClass)&&!selClass.equals(r.path("className").asText()))continue;
+            creditModel.addRow(new Object[]{
+                    r.path("studentId").asLong(),r.path("studentCode").asText(),r.path("fullName").asText(),
+                    r.path("major").asText(),r.path("className").asText(),
+                    r.path("credits").isNull()?"":r.path("credits").asText(),
+                    r.path("requiredCredits").isNull()?"Chưa cấu hình":r.path("requiredCredits").asText(),
+                    r.path("result").asText(),r.path("verificationStatus").asText(),
+                    r.path("enteredBy").asText(),r.path("enteredAt").isNull()?"":r.path("enteredAt").asText()
+            });
+        }
+    }
+    private void saveThreshold(){
+        String selMajor=(String)majorFilter.getSelectedItem();
+        if(selMajor==null||"Tất cả".equals(selMajor)){JOptionPane.showMessageDialog(this,"Chọn một ngành cụ thể để cấu hình ngưỡng tín chỉ.");return;}
+        int req;try{req=Integer.parseInt(thresholdInput.getText().trim());}catch(NumberFormatException e){JOptionPane.showMessageDialog(this,"Ngưỡng tín chỉ phải là số nguyên dương.");return;}
+        work(()->socket.send("WF_CREDIT_THRESHOLD_SAVE",actor.token(),Map.of("major",selMajor,"requiredCredits",req)).payload(),r->{message.setText("Đã lưu ngưỡng tín chỉ cho ngành "+selMajor+".");refreshCreditPanel();});
+    }
+    private void saveCredits(){
+        if(creditTable.isEditing())creditTable.getCellEditor().stopCellEditing();
+        int row=creditTable.getSelectedRow();
+        if(row<0){JOptionPane.showMessageDialog(this,"Chọn một dòng sinh viên trong bảng để lưu tín chỉ.");return;}
+        long sid=((Number)creditModel.getValueAt(row,0)).longValue();
+        String raw=Objects.toString(creditModel.getValueAt(row,5),"").trim();
+        Map<String,Object> payload=new LinkedHashMap<>();payload.put("studentId",sid);payload.put("credits",raw.isEmpty()?null:raw);payload.put("note","Nhập thủ công theo lớp");
+        work(()->socket.send("WF_CREDIT_SAVE",actor.token(),payload).payload(),r->{message.setText("Đã lưu số tín chỉ và đối chiếu tự động.");refreshCreditPanel();});
+    }
+    private void verifyCredits(boolean approved){
+        int row=creditTable.getSelectedRow();
+        if(row<0){JOptionPane.showMessageDialog(this,"Chọn một sinh viên để xác minh tín chỉ.");return;}
+        long sid=((Number)creditModel.getValueAt(row,0)).longValue();
+        String reason=approved?"Đã đối chiếu hồ sơ gốc":JOptionPane.showInputDialog(this,"Nhập lý do trả lại kết quả tín chỉ:");
+        if(!approved&&(reason==null||reason.isBlank()))return;
+        work(()->socket.send("WF_CREDIT_VERIFY",actor.token(),Map.of("studentId",sid,"approved",approved,"reason",reason==null?"":reason)).payload(),r->{message.setText(approved?"Đã xác minh đạt tín chỉ.":"Đã trả lại kết quả tín chỉ.");refreshCreditPanel();});
+    }
+    private void proposeQualifiedCredits(){
+        var ids=new ArrayList<Long>();
+        for(int i=0;i<creditModel.getRowCount();i++){
+            if("DAT".equals(creditModel.getValueAt(i,7))&&"DA_XAC_MINH".equals(creditModel.getValueAt(i,8))){
+                ids.add(((Number)creditModel.getValueAt(i,0)).longValue());
+            }
+        }
+        if(ids.isEmpty()){JOptionPane.showMessageDialog(this,"Chưa có sinh viên nào đạt và được Phó phòng xác minh tín chỉ.");return;}
+        work(()->socket.send("WF_CREDIT_PROPOSE",actor.token(),Map.of("studentIds",ids,"note","Đề xuất xét sơ bộ từ đối soát tín chỉ theo lớp")).payload(),r->{message.setText("Đã gửi đề xuất xét sơ bộ cho "+ids.size()+" sinh viên đạt.");load();});
+    }
+    private void showCreditHistory(){
+        int row=creditTable.getSelectedRow();
+        if(row<0){JOptionPane.showMessageDialog(this,"Chọn sinh viên để xem lịch sử tín chỉ.");return;}
+        long sid=((Number)creditModel.getValueAt(row,0)).longValue();
+        work(()->socket.send("WF_CREDIT_HISTORY",actor.token(),Map.of("studentId",sid)).payload(),arr->{
+            var sb=new StringBuilder();
+            arr.forEach(h->sb.append(h.path("at").asText()).append(" · ").append(h.path("actorName").asText())
+                    .append(" · ").append(h.path("action").asText()).append(" (")
+                    .append(h.path("oldCredits").isNull()?"-":h.path("oldCredits").asText()).append(" → ")
+                    .append(h.path("newCredits").isNull()?"-":h.path("newCredits").asText()).append(") · ")
+                    .append(h.path("result").asText()).append(" / ").append(h.path("verificationStatus").asText())
+                    .append(h.path("note").asText().isBlank()?"":" · "+h.path("note").asText()).append("\n"));
+            JOptionPane.showMessageDialog(this,sb.length()==0?"Chưa có lịch sử thay đổi.":sb.toString(),"Lịch sử tín chỉ",JOptionPane.INFORMATION_MESSAGE);
+        });
+    }
 }

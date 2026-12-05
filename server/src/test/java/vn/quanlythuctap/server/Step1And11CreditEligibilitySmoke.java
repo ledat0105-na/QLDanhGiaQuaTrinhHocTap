@@ -1,0 +1,196 @@
+package vn.quanlythuctap.server;
+
+import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope.Response;
+import vn.quanlythuctap.api.socket.UnifiedSocketClient;
+import vn.quanlythuctap.server.controller.InternshipController;
+import vn.quanlythuctap.server.model.DemoAcademicCatalogStore;
+import vn.quanlythuctap.server.model.DemoStore;
+import vn.quanlythuctap.server.model.WorkflowEvidence;
+import vn.quanlythuctap.server.model.WorkflowExtensions;
+import vn.quanlythuctap.server.model.WorkflowProcessService;
+import vn.quanlythuctap.server.monitoring.MonitoringEngine;
+import vn.quanlythuctap.server.socket.ClientSessionManager;
+import vn.quanlythuctap.server.socket.LoginRateLimiter;
+import vn.quanlythuctap.server.socket.RequestDispatcher;
+import vn.quanlythuctap.server.socket.UnifiedSocketServer;
+import vn.quanlythuctap.server.theodoi.TrackingConfig;
+import vn.quanlythuctap.server.theodoi.TrackingStore;
+
+import javax.net.ServerSocketFactory;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Smoke test for Phase 10.4A (Steps 1 & 11 only):
+ * - Step 1: Class/major credit entry, configurable threshold, auto comparison, 2-level PDT verification, audit log, RBAC.
+ * - Step 11: Student submission check & guard rejecting CHUA_NHAP, KHONG_DAT, unverified, and non-transferred students,
+ *   while allowing qualified & transferred students without requiring credit transcript upload.
+ */
+public final class Step1And11CreditEligibilitySmoke {
+    public static void main(String[] args) throws Exception {
+        DemoStore store = new DemoStore(new DemoAcademicCatalogStore());
+        TrackingStore tracking = TrackingConfig.create("demo", store, null, null, null);
+        WorkflowProcessService process = new WorkflowProcessService(store, store.documents(), tracking);
+        WorkflowExtensions extensions = new WorkflowExtensions(store, process);
+        WorkflowEvidence evidence = new WorkflowEvidence(store, process);
+
+        MonitoringEngine monitoring = new MonitoringEngine(Files.createTempDirectory("step1-11-").resolve("mon.log"));
+        ClientSessionManager sm = new ClientSessionManager();
+        RequestDispatcher dispatcher = new RequestDispatcher(
+                new InternshipController(store), null, null, sm, monitoring, new LoginRateLimiter(100, 60_000, 60_000)
+        ).withWorkflowServices(store, process, extensions, evidence, tracking);
+
+        try (UnifiedSocketServer server = new UnifiedSocketServer("127.0.0.1", 0, 50, 10_000,
+                ProtocolEnvelope.DEFAULT_MAX_FRAME_BYTES, ServerSocketFactory.getDefault(), sm, dispatcher, monitoring);
+             UnifiedSocketClient pdtClient = new UnifiedSocketClient("127.0.0.1", server.port());
+             UnifiedSocketClient deputyClient = new UnifiedSocketClient("127.0.0.1", server.port());
+             UnifiedSocketClient ctsvClient = new UnifiedSocketClient("127.0.0.1", server.port());
+             UnifiedSocketClient deputyCtsvClient = new UnifiedSocketClient("127.0.0.1", server.port());
+             UnifiedSocketClient sv2Client = new UnifiedSocketClient("127.0.0.1", server.port());
+             UnifiedSocketClient sv1Client = new UnifiedSocketClient("127.0.0.1", server.port());
+             UnifiedSocketClient adminClient = new UnifiedSocketClient("127.0.0.1", server.port());
+             UnifiedSocketClient gvClient = new UnifiedSocketClient("127.0.0.1", server.port())) {
+
+            Session pdt = login(pdtClient, "demo_pdt");
+            Session deputy = login(deputyClient, "demo_phophongpdt");
+            Session ctsv = login(ctsvClient, "demo_ctsv");
+            Session deputyCtsv = login(deputyCtsvClient, "demo_phophongctsv");
+            Session sv2 = login(sv2Client, "demo02");
+            Session sv1 = login(sv1Client, "demo01");
+            Session admin = login(adminClient, "demo_admin");
+            Session gv = login(gvClient, "demo_giaovu");
+
+            // 1. View class CTK02 (demo02)
+            var viewBefore = pdtClient.send("WF_CREDIT_CLASS_VIEW", pdt.token(),
+                    Map.of("major", "Công nghệ thông tin", "className", "CTK02")).payload();
+            var recsBefore = viewBefore.path("records");
+            assertTrue(recsBefore.size() == 1, "Expected 1 student in CTK02");
+            long sv2Id = recsBefore.get(0).path("studentId").asLong();
+            assertTrue("CHUA_NHAP".equals(recsBefore.get(0).path("result").asText()), "Initial result must be CHUA_NHAP");
+
+            // 2. Missing threshold -> CAN_KIEM_TRA (never auto DAT)
+            var noThr = pdtClient.send("WF_CREDIT_SAVE", pdt.token(),
+                    Map.of("studentId", sv2Id, "credits", 120, "note", "Chưa có ngưỡng")).payload();
+            assertTrue("CAN_KIEM_TRA".equals(noThr.path("result").asText()), "Missing threshold must yield CAN_KIEM_TRA");
+            assertRejected(() -> sv2Client.send("SUBMIT_DOSSIER", sv2.token(),
+                    Map.of("roundId", 1L, "organisationId", 1L, "position", "Dev", "description", "Test")),
+                    "CAN_KIEM_TRA student must be rejected at Step 11");
+
+            // 3. Configure major threshold (110, not hardcoded 105)
+            pdtClient.send("WF_CREDIT_THRESHOLD_SAVE", pdt.token(),
+                    Map.of("major", "Công nghệ thông tin", "requiredCredits", 110));
+
+            // 4. Negative credits rejected
+            assertRejected(() -> pdtClient.send("WF_CREDIT_SAVE", pdt.token(),
+                    Map.of("studentId", sv2Id, "credits", -5, "note", "Invalid")), "Negative credits must be rejected");
+
+            // 5. Below threshold -> KHONG_DAT & Step 11 rejected
+            var low = pdtClient.send("WF_CREDIT_SAVE", pdt.token(),
+                    Map.of("studentId", sv2Id, "credits", 95, "note", "Thiếu tín chỉ")).payload();
+            assertTrue("KHONG_DAT".equals(low.path("result").asText()), "95 < 110 must be KHONG_DAT");
+            var checkLow = sv2Client.send("WF_STUDENT_SUBMISSION_CHECK", sv2.token(), null).payload();
+            assertTrue(!checkLow.path("qualified").asBoolean(), "KHONG_DAT must fail submission check");
+            assertRejected(() -> pdtClient.send("WF_CREDIT_PROPOSE", pdt.token(),
+                    Map.of("studentIds", List.of(sv2Id), "note", "Try propose")), "Cannot propose KHONG_DAT student");
+
+            // 6. Update to >= threshold -> DAT, CHO_XAC_MINH (not auto-verified), audit history recorded
+            var high = pdtClient.send("WF_CREDIT_SAVE", pdt.token(),
+                    Map.of("studentId", sv2Id, "credits", 115, "note", "Bổ sung bảng điểm giấy")).payload();
+            assertTrue("DAT".equals(high.path("result").asText()), "115 >= 110 must be DAT");
+            assertTrue("CHO_XAC_MINH".equals(high.path("verificationStatus").asText()), "Must not auto-verify");
+            var checkUnverified = sv2Client.send("WF_STUDENT_SUBMISSION_CHECK", sv2.token(), null).payload();
+            assertTrue(!checkUnverified.path("qualified").asBoolean(), "Unverified DAT must fail Step 11 check");
+            assertRejected(() -> pdtClient.send("WF_CREDIT_PROPOSE", pdt.token(),
+                    Map.of("studentIds", List.of(sv2Id), "note", "Unverified")), "Cannot propose unverified student");
+
+            // 7. RBAC: admin, student, gv, and pdt staff cannot verify
+            assertRejected(() -> adminClient.send("WF_CREDIT_SAVE", admin.token(),
+                    Map.of("studentId", sv2Id, "credits", 120, "note", "Admin")), "Admin cannot enter credits");
+            assertRejected(() -> adminClient.send("WF_CREDIT_VERIFY", admin.token(),
+                    Map.of("studentId", sv2Id, "approved", true, "reason", "Admin")), "Admin cannot verify credits");
+            assertRejected(() -> sv2Client.send("WF_CREDIT_SAVE", sv2.token(),
+                    Map.of("studentId", sv2Id, "credits", 120, "note", "Self")), "Student cannot enter credits");
+            assertRejected(() -> pdtClient.send("WF_CREDIT_VERIFY", pdt.token(),
+                    Map.of("studentId", sv2Id, "approved", true, "reason", "Self")), "Staff cannot self-verify");
+            assertRejected(() -> gvClient.send("WF_CREDIT_VERIFY", gv.token(),
+                    Map.of("studentId", sv2Id, "approved", true, "reason", "GV")), "Giao vu cannot verify credits");
+
+            // 8. Deputy PDT verifies DAT -> DA_XAC_MINH; verified record cannot be overwritten directly; audit history present
+            var verified = deputyClient.send("WF_CREDIT_VERIFY", deputy.token(),
+                    Map.of("studentId", sv2Id, "approved", true, "reason", "Đã đối chiếu bảng điểm gốc")).payload();
+            assertTrue("DA_XAC_MINH".equals(verified.path("verificationStatus").asText()), "Deputy must verify to DA_XAC_MINH");
+            assertRejected(() -> pdtClient.send("WF_CREDIT_SAVE", pdt.token(),
+                    Map.of("studentId", sv2Id, "credits", 100, "note", "Overwrite")), "Cannot overwrite verified credits");
+
+            var hist = pdtClient.send("WF_CREDIT_HISTORY", pdt.token(), Map.of("studentId", sv2Id)).payload();
+            assertTrue(hist.isArray() && hist.size() >= 4, "Audit history must record all entries/updates/verifications");
+
+            // 9. Propose qualified student (Step 1) -> still cannot submit at Step 11 until CTSV + BAN_GIAO_KHOA complete
+            var propResp = pdtClient.send("WF_CREDIT_PROPOSE", pdt.token(),
+                    Map.of("studentIds", List.of(sv2Id), "note", "Đề xuất xét sơ bộ")).payload();
+            assertTrue(propResp.path("count").asInt() == 1, "Should propose 1 qualified student");
+            var checkNotTransferred = sv2Client.send("WF_STUDENT_SUBMISSION_CHECK", sv2.token(), null).payload();
+            assertTrue(!checkNotTransferred.path("qualified").asBoolean(), "Not yet transferred must fail Step 11");
+            assertRejected(() -> sv2Client.send("SUBMIT_DOSSIER", sv2.token(),
+                    Map.of("roundId", 1L, "organisationId", 1L, "position", "Dev", "description", "Test")),
+                    "Not transferred student must be rejected at Step 11");
+
+            // 10. Complete Steps 2-4 (PDT + CTSV + BAN_GIAO_KHOA) -> then Step 11 succeeds without transcript upload
+            var uploaded = evidence.upload(pdt.accountId(), "sinh-vien", sv2Id,
+                    "minh-chung-ctsv.pdf", "CTSV", "PDF".getBytes(StandardCharsets.UTF_8));
+            String evRef = "asset:" + uploaded.id();
+            pdtClient.send("WF_PRELIMINARY", pdt.token(), Map.of("studentId", sv2Id,
+                    "command", Map.of("action", "SO_BO_DAO_TAO", "note", "HV dat", "evidence", evRef, "result", "DAT")));
+            deputyClient.send("WF_PRELIMINARY", deputy.token(), Map.of("studentId", sv2Id,
+                    "command", Map.of("action", "SO_BO_DAO_TAO", "note", "Pho phong duyet", "evidence", evRef, "result", "DAT")));
+            ctsvClient.send("WF_PRELIMINARY", ctsv.token(), Map.of("studentId", sv2Id,
+                    "command", Map.of("action", "SO_BO_CTSV", "note", "CTSV dat", "evidence", evRef, "result", "DAT")));
+            deputyCtsvClient.send("WF_PRELIMINARY", deputyCtsv.token(), Map.of("studentId", sv2Id,
+                    "command", Map.of("action", "SO_BO_CTSV", "note", "Pho CTSV duyet", "evidence", evRef, "result", "DAT")));
+            pdtClient.send("WF_PRELIMINARY", pdt.token(), Map.of("studentId", sv2Id,
+                    "command", Map.of("action", "BAN_GIAO_KHOA", "note", "Ban giao Khoa", "evidence", evRef)));
+            // Also seed round eligibility for round 1 (Step 10)
+            store.saveEligibility(pdt.accountId(), 1L, new vn.quanlythuctap.server.model.WorkflowStore.EligibilityDraft(
+                    sv2Id, true, "Đạt điều kiện", List.of(new vn.quanlythuctap.server.model.WorkflowStore.CriterionDraft(
+                            "Tín chỉ", ">=110", "115", "Đã xác minh", true))));
+
+            var checkQualified = sv2Client.send("WF_STUDENT_SUBMISSION_CHECK", sv2.token(), null).payload();
+            assertTrue(checkQualified.path("qualified").asBoolean(), "Qualified & transferred student must pass Step 11 check");
+            Response subResp = sv2Client.send("SUBMIT_DOSSIER", sv2.token(),
+                    Map.of("roundId", 1L, "organisationId", 1L, "position", "Java Intern", "description", "Thực tập"));
+            assertTrue(subResp.success(), "Qualified student must submit dossier without uploading credit transcript");
+
+            // 11. Pre-seeded demo01 must also pass Step 11 check
+            var checkSv1 = sv1Client.send("WF_STUDENT_SUBMISSION_CHECK", sv1.token(), null).payload();
+            assertTrue(checkSv1.path("qualified").asBoolean(), "Pre-qualified demo01 must pass Step 11 check");
+
+            System.out.println("PASS STEP 1 & 11 CREDIT ELIGIBILITY SMOKE: class credit entry, threshold comparison, 2-level PDT verification, audit log, RBAC, and Step 11 guard verified.");
+        } finally {
+            monitoring.close();
+        }
+    }
+
+    private static Session login(UnifiedSocketClient client, String username) throws Exception {
+        Response resp = client.send("LOGIN", "", Map.of("username", username, "password", "Demo@12345"));
+        return ProtocolEnvelope.mapper().treeToValue(resp.payload(), Session.class);
+    }
+
+    @FunctionalInterface private interface ThrowingCall { void run() throws Exception; }
+
+    private static void assertRejected(ThrowingCall call, String label) {
+        try {
+            call.run();
+        } catch (Exception expected) {
+            return;
+        }
+        throw new AssertionError("Expected rejection for: " + label);
+    }
+
+    private static void assertTrue(boolean cond, String msg) {
+        if (!cond) throw new AssertionError(msg);
+    }
+}
