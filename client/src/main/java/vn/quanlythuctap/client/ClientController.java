@@ -454,8 +454,16 @@ final class ClientController {
             }
             var round = new JComboBox<>(eligibleRounds);
             var organisation = new JComboBox<Organisation>();
-            organisation.addItem(new Organisation(0, "Chưa có đơn vị"));
+            organisation.addItem(new Organisation(0, "Chưa có đơn vị / Tự liên hệ nơi khác"));
             for (Organisation item : options.organisations) organisation.addItem(item);
+            var externalOrgLabel = new JLabel("Nơi thực tập khác (tên & địa chỉ)");
+            var externalOrg = new JTextField(24);
+            organisation.addActionListener(e -> {
+                var sel = (Organisation) organisation.getSelectedItem();
+                boolean custom = sel != null && sel.id() == 0;
+                externalOrgLabel.setVisible(custom);
+                externalOrg.setVisible(custom);
+            });
             var position = new JTextField(24);
             var description = new JTextField(24);
             var form = new JPanel(new GridLayout(0, 2, 8, 8));
@@ -463,6 +471,8 @@ final class ClientController {
             form.add(round);
             form.add(new JLabel("Đơn vị"));
             form.add(organisation);
+            form.add(externalOrgLabel);
+            form.add(externalOrg);
             form.add(new JLabel("Vị trí dự kiến"));
             form.add(position);
             form.add(new JLabel("Mô tả"));
@@ -472,9 +482,13 @@ final class ClientController {
             var selectedRound = (Round) round.getSelectedItem();
             var selectedOrg = (Organisation) organisation.getSelectedItem();
             String title = position.getText();
-            String detail = description.getText();
+            String rawDetail = description.getText() == null ? "" : description.getText().trim();
+            String ext = selectedOrg.id() == 0 ? externalOrg.getText().trim() : "";
+            String detail = ext.isEmpty() ? rawDetail
+                    : "[Đơn vị tự liên hệ: " + ext + "]" + (rawDetail.isEmpty() ? "" : "\n" + rawDetail);
+            String finalDetail = detail.length() > 4000 ? detail.substring(0, 4000) : detail;
             work(() -> {
-                remote.submit(session.token(), selectedRound.id(), selectedOrg.id(), title, detail);
+                remote.submit(session.token(), selectedRound.id(), selectedOrg.id(), title, finalDetail);
                 return null;
             }, result -> {
                 showInfo("Đã nộp hồ sơ thành công.");

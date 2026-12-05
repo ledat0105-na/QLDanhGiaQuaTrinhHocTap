@@ -139,11 +139,13 @@ public final class StudentClientMain {
     private final JComboBox<Organisation> orgs = new JComboBox<>();
     private final JComboBox<Long> dossierPick = new JComboBox<>();
     private final JTextField position = new JTextField(28);
+    private final JTextField externalOrg = new JTextField(28);
     private final JTextArea description = new JTextArea(4, 28);
     private final JButton sendButton = new JButton("Nộp hồ sơ");
     private final JPanel notice = new JPanel(new BorderLayout(UiTheme.SP_1, 0));
     private final JLabel noticeText = new JLabel(" ");
     private LabeledField positionField;
+    private LabeledField externalOrgField;
     private boolean submissionAllowed = true;
     private String submissionReason = "";
 
@@ -422,6 +424,7 @@ public final class StudentClientMain {
         description.setLineWrap(true);
         description.setWrapStyleWord(true);
         positionField = new LabeledField("Vị trí dự kiến", position);
+        externalOrgField = new LabeledField("Nơi thực tập tự liên hệ (tên & địa chỉ, nếu thực tập chỗ khác)", externalOrg);
         JScrollPane descScroll = new JScrollPane(description);
         descScroll.setPreferredSize(new Dimension(300, 110));
 
@@ -432,19 +435,21 @@ public final class StudentClientMain {
         c.gridx = 0; c.gridy = 0; card.add(new LabeledField("Đợt thực tập", rounds), c);
         c.gridx = 1; c.insets = new Insets(0, 0, UiTheme.SP_2, 0); card.add(new LabeledField("Đơn vị thực tập", orgs), c);
         c.gridx = 0; c.gridy = 1; c.insets = new Insets(0, 0, UiTheme.SP_2, UiTheme.SP_3); card.add(positionField, c);
-        c.gridx = 1; c.insets = new Insets(0, 0, UiTheme.SP_2, 0);
-        card.add(hint("Đơn vị có thể để trống nếu bạn chưa có nơi thực tập; nhà trường sẽ hỗ trợ giới thiệu."), c);
+        c.gridx = 1; c.insets = new Insets(0, 0, UiTheme.SP_2, 0); card.add(externalOrgField, c);
         c.gridx = 0; c.gridy = 2; c.gridwidth = 2; c.insets = new Insets(0, 0, UiTheme.SP_2, 0);
         card.add(new LabeledField("Mô tả công việc", descScroll), c);
+        c.gridy = 3; c.insets = new Insets(0, 0, UiTheme.SP_2, 0);
+        card.add(hint("Chọn đơn vị trường đang hợp tác, hoặc chọn “Tự liên hệ nơi khác” và ghi tên/địa chỉ để Khoa xem xét tiếp nhận."), c);
         UiTheme.stylePrimaryButton(sendButton);
         sendButton.setFont(UiTheme.FONT_BOLD.deriveFont(14f));
         sendButton.addActionListener(e -> submitDossier());
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         actions.setOpaque(false);
         actions.add(sendButton);
-        c.gridy = 3; c.insets = new Insets(0, 0, 0, 0); card.add(actions, c);
+        c.gridy = 4; c.insets = new Insets(0, 0, 0, 0); card.add(actions, c);
 
         rounds.addActionListener(e -> updateRegisterState());
+        orgs.addActionListener(e -> updateRegisterState());
         JPanel body = new JPanel(new BorderLayout(0, UiTheme.SP_2));
         body.setOpaque(false);
         body.add(notice, BorderLayout.NORTH);
@@ -455,6 +460,8 @@ public final class StudentClientMain {
 
     private void updateRegisterState() {
         Round r = (Round) rounds.getSelectedItem();
+        Organisation o = (Organisation) orgs.getSelectedItem();
+        if (externalOrgField != null) externalOrgField.setVisible(o != null && o.id() == 0);
         boolean roundOk = r != null && "DAT".equals(r.eligibility());
         String message = null;
         if (!submissionAllowed) message = submissionReason;
@@ -685,7 +692,9 @@ public final class StudentClientMain {
         });
         async(() -> remote.organisations(token), list -> {
             orgs.removeAllItems();
+            orgs.addItem(new Organisation(0, "Chưa có đơn vị / Tự liên hệ nơi khác"));
             for (Organisation o : list) orgs.addItem(o);
+            updateRegisterState();
         });
         // Chỉ đọc để hiển thị lý do chưa đủ điều kiện; việc chặn nộp hồ sơ vẫn do Server quyết định.
         async(() -> socket.send("WF_STUDENT_SUBMISSION_CHECK", token, null).payload(), check -> {
@@ -703,10 +712,15 @@ public final class StudentClientMain {
         if (!"DAT".equals(r.eligibility())) { updateRegisterState(); return; }
         if (position.getText().isBlank()) { positionField.setError("Hãy nhập vị trí thực tập."); return; }
         String token = session.token();
-        String pos = position.getText().trim(), desc = description.getText().trim();
-        async(() -> { remote.submit(token, r.id(), o.id(), pos, desc); return true; }, ok -> {
+        String pos = position.getText().trim(), rawDesc = description.getText().trim();
+        String ext = o.id() == 0 ? externalOrg.getText().trim() : "";
+        String desc = ext.isEmpty() ? rawDesc : "[Đơn vị tự liên hệ: " + ext + "]" + (rawDesc.isEmpty() ? "" : "\n" + rawDesc);
+        if (desc.length() > 4000) desc = desc.substring(0, 4000);
+        String finalDesc = desc;
+        async(() -> { remote.submit(token, r.id(), o.id(), pos, finalDesc); return true; }, ok -> {
             UiDialog.info(frame, "Đã nộp hồ sơ", "Đã nộp hồ sơ. Giáo vụ sẽ kiểm tra vòng 1.");
             position.setText("");
+            externalOrg.setText("");
             description.setText("");
             refreshCases(false);
         });

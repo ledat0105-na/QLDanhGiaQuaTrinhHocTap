@@ -196,9 +196,16 @@ public final class Step1And11CreditEligibilitySmoke {
                     Map.of("roundId", 1L, "organisationId", 1L, "position", "Java Intern", "description", "Thực tập"));
             assertTrue(subResp.success(), "Qualified student must submit dossier without uploading credit transcript");
 
-            // 11. Pre-seeded demo01 must also pass Step 11 check
+            // 11. Pre-seeded demo01 must also pass Step 11 check and submit with external self-arranged unit (organisationId=0)
             var checkSv1 = sv1Client.send("WF_STUDENT_SUBMISSION_CHECK", sv1.token(), null).payload();
             assertTrue(checkSv1.path("qualified").asBoolean(), "Pre-qualified demo01 must pass Step 11 check");
+            Response extSub = sv1Client.send("SUBMIT_DOSSIER", sv1.token(),
+                    Map.of("roundId", 1L, "organisationId", 0L, "position", "Backend Intern",
+                            "description", "[Đơn vị tự liên hệ: Công ty ABC - Đà Nẵng]\nThực tập tự tìm"));
+            assertTrue(extSub.success(), "Submitting with organisationId=0 and external unit description must succeed");
+            var sv1Dossiers = sv1Client.send("DOSSIERS", sv1.token(), null).payload();
+            assertTrue(sv1Dossiers.size() >= 1 && "CHO_GOI_DON_VI".equals(sv1Dossiers.get(0).path("status").asText()),
+                    "External unit dossier must enter CHO_GOI_DON_VI");
 
             System.out.println("PASS STEP 1 & 11 CREDIT ELIGIBILITY SMOKE: class credit entry, threshold comparison, 2-level PDT verification, audit log, RBAC, and Step 11 guard verified.");
         } finally {
