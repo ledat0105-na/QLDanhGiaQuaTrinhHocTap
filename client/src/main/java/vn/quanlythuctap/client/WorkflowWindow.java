@@ -135,11 +135,13 @@ final class WorkflowWindow extends JFrame {
             select();
             refreshCreditPanel();
             refreshBghDashboard();
+            if(!isCreditPanelRole())message.setText("Sẵn sàng · Đã tải dữ liệu.");
         });
     }
     void select(){
         actions.removeAllItems();int i=targets.getSelectedIndex();
-        upload.setVisible(mode.getSelectedIndex()!=2&&id()!=0);
+        boolean hideUploadForPdtPrelim=mode.getSelectedIndex()==1&&Set.of("NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO").contains(actor.role());
+        upload.setVisible(mode.getSelectedIndex()!=2&&id()!=0&&!hideUploadForPdtPrelim);
         if(i<0||i>=rows.size()){stageBadge.setText("Chưa chọn");stageBadge.setTone(vn.quanlythuctap.client.ui.UiTheme.Tone.NEUTRAL);actions.setVisible(false);execute.setVisible(false);execute.setEnabled(false);return;}
         var row=rows.get(i);String role=actor.role(),stage=row.path("process").path("values").path("stage").asText();
         String badgeText=stage.isBlank()?row.path("dossier").path("status").asText("Sẵn sàng"):stage;
@@ -299,6 +301,14 @@ final class WorkflowWindow extends JFrame {
         var header=new JPanel(new BorderLayout());header.setBackground(UiTheme.BG_CARD);header.add(top,BorderLayout.NORTH);header.add(btns,BorderLayout.SOUTH);
         creditPanel.add(header,BorderLayout.NORTH);
         UiTheme.styleTable(creditTable,7,8);
+        creditTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        int[] widths={0,105,165,175,75,110,115,135,145,150,145};
+        for(int c=0;c<widths.length;c++){
+            var col=creditTable.getColumnModel().getColumn(c);
+            col.setPreferredWidth(widths[c]);
+            if(c==0){col.setMinWidth(0);col.setMaxWidth(0);}
+            else{col.setMinWidth(Math.min(widths[c],70));}
+        }
         var creditScroll=new JScrollPane(creditTable);UiTheme.styleScroll(creditScroll);
         creditPanel.add(creditScroll,BorderLayout.CENTER);
         majorFilter.addActionListener(e->{if(!updatingCreditFilters)applyCreditFilters();});
@@ -334,6 +344,7 @@ final class WorkflowWindow extends JFrame {
             else if(!majors.isEmpty())majorFilter.setSelectedIndex(1);
             updatingCreditFilters=false;
             applyCreditFilters();
+            message.setText("Sẵn sàng · Đã tải danh sách tín chỉ theo lớp.");
         });
     }
     private void applyCreditFilters(){
