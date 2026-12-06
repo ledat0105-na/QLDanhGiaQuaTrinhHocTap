@@ -132,7 +132,7 @@ final class AccountManagementWindow extends JDialog {
         accountTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         accountTable.setAutoCreateRowSorter(true);
         UiTheme.styleTable(accountTable, 6);
-        hideIdColumn(accountTable);
+        styleIdColumn(accountTable);
         var scroll = new JScrollPane(accountTable);
         UiTheme.styleScroll(scroll);
         panel.add(scroll, BorderLayout.CENTER);
@@ -184,7 +184,7 @@ final class AccountManagementWindow extends JDialog {
         studentTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         studentTable.setAutoCreateRowSorter(true);
         UiTheme.styleTable(studentTable, 10);
-        hideIdColumn(studentTable);
+        styleIdColumn(studentTable);
         var scroll = new JScrollPane(studentTable);
         UiTheme.styleScroll(scroll);
         panel.add(scroll, BorderLayout.CENTER);
@@ -584,9 +584,11 @@ final class AccountManagementWindow extends JDialog {
         return null;
     }
 
-    private static void hideIdColumn(JTable table) {
-        table.getColumnModel().getColumn(0).setMinWidth(0);
-        table.getColumnModel().getColumn(0).setMaxWidth(0);
+    private static void styleIdColumn(JTable table) {
+        var col = table.getColumnModel().getColumn(0);
+        col.setMinWidth(45);
+        col.setPreferredWidth(55);
+        col.setMaxWidth(80);
     }
 
     private void setAccountButtonsEnabled(boolean enabled) {
