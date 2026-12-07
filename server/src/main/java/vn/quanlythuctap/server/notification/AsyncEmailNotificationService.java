@@ -37,11 +37,14 @@ public final class AsyncEmailNotificationService implements AutoCloseable {
 
     public static AsyncEmailNotificationService fromEnv() {
         boolean enabled = Boolean.parseBoolean(env("EMAIL_NOTIFICATIONS_ENABLED", "false"));
+        String from = env("SMTP_FROM", "no-reply@quanlythuctap.local");
+        if (!enabled) {
+            return new AsyncEmailNotificationService(false, from, null, 3, 200);
+        }
         String host = env("SMTP_HOST", "localhost");
         int port = Integer.parseInt(env("SMTP_PORT", "587"));
         String user = env("SMTP_USER", "");
         String pass = env("SMTP_PASSWORD", "");
-        String from = env("SMTP_FROM", "no-reply@quanlythuctap.local");
         JavaMailSenderImpl sender = new JavaMailSenderImpl();
         sender.setHost(host);
         sender.setPort(port);
@@ -55,7 +58,7 @@ public final class AsyncEmailNotificationService implements AutoCloseable {
         props.put("mail.smtp.starttls.enable", env("SMTP_STARTTLS", "true"));
         props.put("mail.smtp.connectiontimeout", "3000");
         props.put("mail.smtp.timeout", "3000");
-        return new AsyncEmailNotificationService(enabled, from, sender, 3, 200);
+        return new AsyncEmailNotificationService(true, from, sender, 3, 200);
     }
 
     public AsyncEmailNotificationService(boolean enabled, String fromAddress, JavaMailSender mailSender,

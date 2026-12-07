@@ -175,7 +175,8 @@ public final class UnifiedServerMain {
         ).withAcademicStores(catalogStore, courseClassStore, classRosterStore)
          .withWorkflowServices(store, workflowProcess, workflowExtensions, workflowEvidence, trackingStore)
          .withAuditLogService(new vn.quanlythuctap.server.monitoring.AuditLogService(monitoring, dbUrl, dbUser, dbPass))
-         .withSessionStore(sessionStore);
+         .withSessionStore(sessionStore)
+         .withEmailNotificationService(vn.quanlythuctap.server.notification.AsyncEmailNotificationService.fromEnv());
 
         UnifiedSocketServer server = new UnifiedSocketServer(
                 host, port, 200, 60_000, ProtocolEnvelope.DEFAULT_MAX_FRAME_BYTES,

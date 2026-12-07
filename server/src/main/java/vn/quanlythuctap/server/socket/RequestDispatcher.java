@@ -79,8 +79,7 @@ public final class RequestDispatcher {
     private volatile vn.quanlythuctap.server.report.BulkExcelImportService bulkImportService;
     private volatile vn.quanlythuctap.server.monitoring.AuditLogService auditLogService;
     private volatile vn.quanlythuctap.server.model.SessionStore sessionStore;
-    private volatile vn.quanlythuctap.server.notification.AsyncEmailNotificationService emailNotificationService =
-            vn.quanlythuctap.server.notification.AsyncEmailNotificationService.fromEnv();
+    private volatile vn.quanlythuctap.server.notification.AsyncEmailNotificationService emailNotificationService;
 
     private final Map<String, CachedResponse> idempotencyCache = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -135,9 +134,17 @@ public final class RequestDispatcher {
     ) {
         this.workflowHandlers = new WorkflowSocketHandlers(json, store, process, extensions, evidence, tracking);
         if (store != null) {
-            this.reportExportService = new vn.quanlythuctap.server.report.ReportExportService(store, gradeService);
+            try {
+                this.reportExportService = new vn.quanlythuctap.server.report.ReportExportService(store, gradeService);
+            } catch (LinkageError ignored) {
+                // Optional PDF/Excel runtime dependencies not present (e.g. lightweight client UI smoke).
+            }
             this.dashboardService = new vn.quanlythuctap.server.report.ExecutiveDashboardService(store);
-            this.bulkImportService = new vn.quanlythuctap.server.report.BulkExcelImportService(store, gradeService);
+            try {
+                this.bulkImportService = new vn.quanlythuctap.server.report.BulkExcelImportService(store, gradeService);
+            } catch (LinkageError ignored) {
+                // Optional Excel runtime dependencies not present.
+            }
         }
         if (store != null && this.otpResetService == null) {
             this.otpResetService = new OtpPasswordResetService(store);
@@ -533,14 +540,17 @@ public final class RequestDispatcher {
                         text(payload, "dataBase64"), payload.path("commit").asBoolean(false));
             }
 
-            case "EMAIL_PREF_GET" -> Map.of(
-                    "enabled", emailNotificationService.isEnabled(),
-                    "optedOut", emailNotificationService.isOptedOut(actor.accountId())
-            );
+            case "EMAIL_PREF_GET" -> {
+                boolean en = emailNotificationService != null && emailNotificationService.isEnabled();
+                boolean optedOut = emailNotificationService != null && emailNotificationService.isOptedOut(actor.accountId());
+                yield Map.of("enabled", en, "optedOut", optedOut);
+            }
             case "EMAIL_PREF_SET" -> {
                 boolean optOut = payload.path("optOut").asBoolean(false);
-                emailNotificationService.setOptOut(actor.accountId(), optOut);
-                yield Map.of("enabled", emailNotificationService.isEnabled(), "optedOut", optOut);
+                if (emailNotificationService != null) {
+                    emailNotificationService.setOptOut(actor.accountId(), optOut);
+                }
+                yield Map.of("enabled", emailNotificationService != null && emailNotificationService.isEnabled(), "optedOut", optOut);
             }
 
             case "SESSIONS_LIST" -> {
