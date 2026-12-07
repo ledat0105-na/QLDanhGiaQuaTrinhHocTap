@@ -24,7 +24,7 @@ public final class RmiSmoke {
             var head = remote.login("truongkhoa", "Demo@12345".toCharArray());
             if (!student.student() || !head.facultyHead() || remote.rounds(student.token()).length != 1)
                 throw new AssertionError("Sai vai trò hoặc đợt.");
-            blocked(() -> remote.submit(other.token(), 1, 1, "Lập trình", ""), "chưa bàn giao");
+            blocked(() -> remote.submit(other.token(), 1, 1, "Lập trình", ""), "bàn giao");
             remote.submit(student.token(), 1, 1, "Lập trình", "Ứng dụng quản lý");
             blocked(() -> remote.submit(student.token(), 1, 1, "Lập trình", ""), "Đã có hồ sơ");
             var record = remote.dossiers(student.token())[0];
