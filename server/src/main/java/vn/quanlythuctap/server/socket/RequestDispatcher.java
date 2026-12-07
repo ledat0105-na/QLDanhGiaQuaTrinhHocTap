@@ -444,6 +444,8 @@ public final class RequestDispatcher {
 
             // WorkflowWindow JSON actions (Phase 10.3A)
             case "WF_CASES", "WF_CANDIDATES", "WF_ROUNDS", "EVIDENCE_LIST",
+                 "EVIDENCE_UPLOAD_INIT", "EVIDENCE_UPLOAD_CHUNK", "EVIDENCE_UPLOAD_COMPLETE", "EVIDENCE_UPLOAD_ABORT",
+                 "EVIDENCE_DOWNLOAD_INIT", "EVIDENCE_DOWNLOAD_CHUNK",
                  "WF_PRELIMINARY", "WF_PLAN_STEP", "WF_DOSSIER_PROCESS",
                  "WF_FINAL_REPORT", "WF_FINAL_CHECKLIST", "WF_DOSSIER_ADJUST",
                  "WF_DOSSIER_VERIFY", "WF_DOSSIER_FACULTY_REVIEW",

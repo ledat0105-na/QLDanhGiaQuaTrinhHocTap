@@ -36,6 +36,7 @@ final class WorkflowSocketHandlers {
     private final WorkflowProcessService process;
     private final WorkflowExtensions extensions;
     private final WorkflowEvidence evidence;
+    private final SocketEvidenceTransferService evidenceTransfer;
     private final TrackingStore tracking;
 
     WorkflowSocketHandlers(
@@ -51,6 +52,7 @@ final class WorkflowSocketHandlers {
         this.process = process;
         this.extensions = extensions;
         this.evidence = evidence;
+        this.evidenceTransfer = evidence == null ? null : new SocketEvidenceTransferService(evidence);
         this.tracking = tracking;
     }
 
@@ -63,6 +65,41 @@ final class WorkflowSocketHandlers {
                     actor.accountId(),
                     reqText(payload, "resource", "Nguồn minh chứng"),
                     reqPositiveLong(payload, "id", "Mã đối tượng")
+            );
+            case "EVIDENCE_UPLOAD_INIT" -> evidenceTransfer.initUpload(
+                    actor.accountId(),
+                    reqText(payload, "resource", "Nguồn minh chứng"),
+                    reqPositiveLong(payload, "id", "Mã đối tượng"),
+                    reqText(payload, "filename", "Tên tệp"),
+                    reqText(payload, "category", "Loại minh chứng"),
+                    payload.path("totalSize").asLong(-1),
+                    payload.path("totalChunks").asInt(-1),
+                    reqText(payload, "sha256", "Mã băm SHA-256")
+            );
+            case "EVIDENCE_UPLOAD_CHUNK" -> evidenceTransfer.uploadChunk(
+                    actor.accountId(),
+                    reqText(payload, "uploadId", "Mã phiên tải lên"),
+                    payload.path("chunkIndex").asInt(-1),
+                    reqText(payload, "dataBase64", "Dữ liệu mảnh")
+            );
+            case "EVIDENCE_UPLOAD_COMPLETE" -> evidenceTransfer.completeUpload(
+                    actor.accountId(),
+                    reqText(payload, "uploadId", "Mã phiên tải lên")
+            );
+            case "EVIDENCE_UPLOAD_ABORT" -> evidenceTransfer.abortUpload(
+                    actor.accountId(),
+                    payload.path("uploadId").asText("")
+            );
+            case "EVIDENCE_DOWNLOAD_INIT" -> evidenceTransfer.initDownload(
+                    actor.accountId(),
+                    reqText(payload, "resource", "Nguồn minh chứng"),
+                    reqPositiveLong(payload, "id", "Mã đối tượng"),
+                    reqText(payload, "uuid", "Mã tệp minh chứng")
+            );
+            case "EVIDENCE_DOWNLOAD_CHUNK" -> evidenceTransfer.downloadChunk(
+                    actor.accountId(),
+                    reqText(payload, "downloadId", "Mã phiên tải xuống"),
+                    payload.path("chunkIndex").asInt(-1)
             );
             case "WF_PRELIMINARY" -> process.preliminary(
                     actor.accountId(),
