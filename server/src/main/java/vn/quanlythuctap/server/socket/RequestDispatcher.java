@@ -76,6 +76,8 @@ public final class RequestDispatcher {
     private volatile OtpPasswordResetService otpResetService;
     private volatile vn.quanlythuctap.server.report.ReportExportService reportExportService;
     private volatile vn.quanlythuctap.server.monitoring.AuditLogService auditLogService;
+    private volatile vn.quanlythuctap.server.notification.AsyncEmailNotificationService emailNotificationService =
+            vn.quanlythuctap.server.notification.AsyncEmailNotificationService.fromEnv();
 
     private final Map<String, CachedResponse> idempotencyCache = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -135,6 +137,11 @@ public final class RequestDispatcher {
         if (store != null && this.otpResetService == null) {
             this.otpResetService = new OtpPasswordResetService(store);
         }
+        return this;
+    }
+
+    public RequestDispatcher withEmailNotificationService(vn.quanlythuctap.server.notification.AsyncEmailNotificationService svc) {
+        if (svc != null) this.emailNotificationService = svc;
         return this;
     }
 
@@ -497,6 +504,16 @@ public final class RequestDispatcher {
                         text(payload, "toDate"),
                         payload.path("page").asInt(0),
                         payload.path("pageSize").asInt(20));
+            }
+
+            case "EMAIL_PREF_GET" -> Map.of(
+                    "enabled", emailNotificationService.isEnabled(),
+                    "optedOut", emailNotificationService.isOptedOut(actor.accountId())
+            );
+            case "EMAIL_PREF_SET" -> {
+                boolean optOut = payload.path("optOut").asBoolean(false);
+                emailNotificationService.setOptOut(actor.accountId(), optOut);
+                yield Map.of("enabled", emailNotificationService.isEnabled(), "optedOut", optOut);
             }
 
             default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
