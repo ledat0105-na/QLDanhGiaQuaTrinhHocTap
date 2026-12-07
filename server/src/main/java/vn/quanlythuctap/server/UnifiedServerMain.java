@@ -129,6 +129,24 @@ public final class UnifiedServerMain {
                 dbUrl = env("DB_URL", "jdbc:mysql://127.0.0.1:3306/quan_ly_thuc_tap");
                 dbUser = env("DB_USER", "thuctap_app");
                 dbPass = env("DB_PASSWORD", "");
+                if (Boolean.parseBoolean(env("FLYWAY_ENABLED", "true"))) {
+                    boolean baselineOnMigrate = Boolean.parseBoolean(env("FLYWAY_BASELINE_ON_MIGRATE", "false"));
+                    String baselineVersion = env("FLYWAY_BASELINE_VERSION", "8");
+                    boolean demoSeed = Boolean.parseBoolean(env("FLYWAY_DEMO_SEED", "false"));
+                    if (demoSeed && appEnv == AppEnv.PRODUCTION) {
+                        throw new IllegalStateException("Không được bật FLYWAY_DEMO_SEED=true trong môi trường PRODUCTION.");
+                    }
+                    String[] locations = demoSeed
+                            ? new String[]{"classpath:db/migration", "classpath:db/demo"}
+                            : new String[]{"classpath:db/migration"};
+                    org.flywaydb.core.Flyway.configure()
+                            .dataSource(dbUrl, dbUser, dbPass)
+                            .locations(locations)
+                            .baselineOnMigrate(baselineOnMigrate)
+                            .baselineVersion(baselineVersion)
+                            .load()
+                            .migrate();
+                }
                 catalogStore = new MysqlAcademicCatalogStore(dbUrl, dbUser, dbPass);
                 courseClassStore = new MysqlCourseClassStore(dbUrl, dbUser, dbPass);
                 classRosterStore = new MysqlClassRosterStore(dbUrl, dbUser, dbPass);
