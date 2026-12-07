@@ -141,9 +141,16 @@ public final class DemoStore implements WorkflowStore {
 
     @Override
     public synchronized Account byUsername(String username) {
-        Account result=accounts.get(username);
-        ManagedAccount record=result==null?null:managedAccounts.get(result.id());
-        return record!=null && !record.status().equals("HOAT_DONG") ? null : result;
+        Account result = accounts.get(username);
+        if (result == null && username != null) {
+            result = accounts.entrySet().stream()
+                    .filter(e -> e.getKey().equalsIgnoreCase(username.trim()))
+                    .map(Map.Entry::getValue)
+                    .findFirst()
+                    .orElse(null);
+        }
+        ManagedAccount record = result == null ? null : managedAccounts.get(result.id());
+        return record != null && !record.status().equals("HOAT_DONG") ? null : result;
     }
 
     @Override

@@ -289,24 +289,23 @@ final class ForgotPasswordDialog extends JDialog {
             resetBtn.setEnabled(false);
             status.setText("Đang cập nhật mật khẩu mới...");
 
-            new SwingWorker<Void, Void>() {
+            new SwingWorker<JsonNode, Void>() {
                 @Override
-                protected Void doInBackground() throws Exception {
+                protected JsonNode doInBackground() throws Exception {
                     UnifiedSocketClient socket = socketSupplier.getConnected();
-                    socket.send("FORGOT_PASSWORD_RESET", "", Map.of(
+                    return socket.send("FORGOT_PASSWORD_RESET", "", Map.of(
                             "username", username,
                             "resetToken", verifiedResetToken == null ? "" : verifiedResetToken,
                             "newPassword", newPw
-                    ));
-                    return null;
+                    )).payload();
                 }
 
                 @Override
                 protected void done() {
                     resetBtn.setEnabled(true);
                     try {
-                        get();
-                        completedUsername = username;
+                        JsonNode res = get();
+                        completedUsername = res.path("username").asText(username);
                         JOptionPane.showMessageDialog(ForgotPasswordDialog.this,
                                 "Đổi mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới.",
                                 "Thành công", JOptionPane.INFORMATION_MESSAGE);
