@@ -16,10 +16,11 @@ import vn.quanlythuctap.api.GradeTypes.*;
 import vn.quanlythuctap.api.GradeTypes.Component;
 import vn.quanlythuctap.api.GradeTypes.Event;
 import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.socket.UnifiedGradeClient;
 
-/** HAI desktop UI. Every remote call runs off Swing's event dispatch thread. */
+/** HAI desktop UI over Unified Socket Gateway (port 9443). Every remote call runs off Swing's EDT. */
 public final class GradeClientMain extends JFrame {
-    private final GradeSocketClient socket;
+    private final UnifiedGradeClient socket;
     private final ObjectMapper json = new ObjectMapper();
     private Session session;
     private View view;
@@ -42,14 +43,14 @@ public final class GradeClientMain extends JFrame {
     private final JTable table = new JTable(model);
 
     private GradeClientMain(String host, int port) {
-        super("Nhập và tính điểm · Java Socket · " + host + ":" + port);
-        socket = new GradeSocketClient(host, port);
+        super("Nhập và tính điểm · Unified Socket · " + host + ":" + port);
+        socket = new UnifiedGradeClient(host, port);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent event) {
                 if (busy || !discard()) return;
-                if (session == null) dispose();
-                else work(() -> { try { socket.logout(session.token()); } catch (Exception ignored) {} return null; }, ignored -> dispose());
+                if (session == null) { socket.close(); dispose(); }
+                else work(() -> { try { socket.logout(session.token()); } catch (Exception ignored) {} finally { socket.close(); } return null; }, ignored -> dispose());
             }
         });
         JPanel entry = new JPanel(new GridBagLayout()), form = new JPanel(new GridLayout(0, 1, 8, 8));
@@ -234,7 +235,7 @@ public final class GradeClientMain extends JFrame {
     public static void main(String[] args) {
         String host = args.length > 0 ? args[0] : "127.0.0.1";
         int port;
-        try { port = args.length > 1 ? Integer.parseInt(args[1]) : 9091; if (port < 1 || port > 65535) throw new NumberFormatException(); }
+        try { port = args.length > 1 ? Integer.parseInt(args[1]) : 9443; if (port < 1 || port > 65535) throw new NumberFormatException(); }
         catch (NumberFormatException e) { System.err.println("Cổng phải từ 1 đến 65535."); return; }
         int selectedPort = port;
         SwingUtilities.invokeLater(() -> {
