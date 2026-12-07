@@ -56,3 +56,27 @@ docker compose ps
    - Dừng `app` (`docker compose stop app`).
    - Khôi phục bản backup đã chụp trước khi nâng cấp (mục 3) — Flyway community không hỗ trợ undo tự động; restore từ backup là cách an toàn và nhất quán duy nhất.
    - Triển khai lại image tag cũ và kiểm tra `SocketHealthCheck` (`PING` → `pong: true`).
+
+
+## 5. Lịch sao lưu tự động và cảnh báo lỗi
+
+Kho mã cung cấp sẵn 2 script sao lưu tự động không lộ mật khẩu, tự xoay vòng retention (mặc định 14 ngày) và ghi nhật ký JSON từng lần chạy vào `backup-history.jsonl`:
+- Windows: `scripts/scheduled-backup.ps1`
+- Linux: `scripts/scheduled-backup.sh`
+
+### Windows Task Scheduler (chạy 02:00 mỗi ngày)
+1. Thiết lập biến môi trường hệ thống (hoặc tài khoản dịch vụ chạy Task) `MYSQL_ROOT_PASSWORD` và `MYSQL_DATABASE=quan_ly_thuctap`.
+2. Đăng ký tác vụ định kỳ:
+```powershell
+$action = New-ScheduledTaskAction -Execute "powershell.exe" `
+  -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\path\to\repo\scripts\scheduled-backup.ps1 -BackupDir D:\backups\ql_thuctap -RetentionDays 14"
+$trigger = New-ScheduledTaskTrigger -Daily -At 2:00AM
+Register-ScheduledTask -TaskName "QLThucTap_MySQL_DailyBackup" -Action $action -Trigger $trigger -Description "Daily MySQL logical backup"
+```
+3. **Cảnh báo lỗi:** kiểm tra exit code khác 0 của Task Scheduler hoặc giám sát dòng `"status":"FAILED"` trong `D:\backups\ql_thuctap\backup-history.jsonl`.
+
+### Linux Cron (chạy 02:00 mỗi ngày)
+```cron
+0 2 * * * MYSQL_DATABASE=quan_ly_thuctap MYSQL_ROOT_PASSWORD="$(cat /etc/ql_thuctap/mysql_root_pwd)" BACKUP_DIR=/var/backups/ql_thuctap /opt/ql_thuctap/scripts/scheduled-backup.sh || echo "QLThucTap backup FAILED on $(hostname)" | mail -s "[ALERT] Backup MySQL Failed" ops@example.local
+```
+*(Bảo đảm quyền file `/etc/ql_thuctap/mysql_root_pwd` là `chmod 600`.)*
