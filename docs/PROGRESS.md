@@ -177,6 +177,38 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 | `git diff --stat ba9721c..HEAD -- server/src/main/resources/static` | 0 | **0 file thay đổi** (rỗng hoàn toàn từ GĐ0 `ba9721c` đến `HEAD`) |
 | `git diff --stat ba9721c..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller` | 0 | 3 file chỉ đổi trong GĐ3 (`ba9721c..3f6ce5f`, đã duyệt trước khi khóa phạm vi Swing+Socket): `AuthApiController.java` (cookie `QLTT_SESSION` + `SessionStore` 256-bit), `InternshipController.java` (`LoginRateLimiter` REST/RMI + `SessionStore`), `SecurityHeadersFilter.java` (header bảo mật HTTP) |
 
+### Bước B — Chạy Docker thật (`docker compose` + TLS `9443`)
+- Commits sửa lỗi phát hiện khi chạy thật: `ee6f46d` (chạy Flyway khi `UnifiedServerMain` khởi chạy `mysql`), `de0433f` (strip CRLF khỏi `gradlew` trong builder Linux), `917ce9b` (khớp `*-plain.jar`).
+- Lệnh đã chạy & kết quả thật:
+  - `docker compose build` → **EXIT 0** (`Image qldanhgiaquatrinhhoctap-app Built`).
+  - `docker compose up -d` → `qldanhgiaquatrinhhoctap-mysql-1` (`healthy`) + `qldanhgiaquatrinhhoctap-app-1` (`healthy`, chỉ mở `0.0.0.0:9443->9443/tcp`, Flyway chạy xong 10 migration, `tls=true`, `mode=mysql`).
+  - `SocketHealthCheck` TLS từ máy host ngoài container → **`EXTERNAL_HEALTHCHECK_EXIT=0`**.
+  - Đăng nhập thử qua `UnifiedSocketClient` TLS (`LOGIN` `demo01`/`Demo@12345` + `ME` + `LOGOUT`) → **`DOCKER_TLS_LOGIN_OK role=SINH_VIEN` (`EXTERNAL_LOGIN_EXIT=0`)**.
+  - `docker compose down -v` + xóa `.env`, `certs/server-keystore.p12` tạm → sạch sẽ, không đụng `qdrant`.
+
+### Bước C — Chuyển cổng cũ `9091` (Grade) & `9090` (Document) sang `9443`
+- Commits: `5a93b53` (`UnifiedGradeClient` + `GradeClientMain` → `9443`), `e3d2182` (`UnifiedDocumentClient` + `DocumentClientMain` → `9443`), `88fb858` (gắn `@Deprecated` + log cảnh báo cho `9090`/`9091`, không xóa).
+- Kết quả thật: `UnifiedGradeAndDocumentMigrationTest` **2/2 PASSED** (nghiệm thu HAI 0 vs ô trống, 7.60, tranh chấp phiên bản, khóa sau gửi + ký đề cương 3 bên); `:server:nhapDiemSmoke` (`53 assertions`) và `:server:vanbanSmoke` đều **PASS** kèm cảnh báo `[DEPRECATED]`.
+
+### Bước D — Minh chứng theo mảnh qua Socket `9443` cho `WorkflowWindow`
+- Commits: `53542c5` (`SocketEvidenceTransferService`, `UnifiedEvidenceClient`, hardening `WorkflowEvidence`, `SocketEvidenceTransferTest`), `267b22a` (`WorkflowWindow.upload()` chuyển sang `UnifiedEvidenceClient.uploadFile` qua `9443`).
+- Kết quả thật: `SocketEvidenceTransferTest` **2/2 PASSED** (tệp 2.5 MB nhiều mảnh, SHA-256 sai, thiếu mảnh, trùng mảnh, > 20 MB, `.exe` bị cấm, tải trái phép, đường dẫn `../`); `:client:academicWindowsUiSmoke` và `:client:roleUiRbacSmoke` **PASS**.
+
+### Bước E — Coverage vùng Socket (JaCoCo LINE thật, 51/51 test `:server:test` PASSED)
+| Lớp vùng Socket | Trước Bước E | Sau Bước E (`84da107`) |
+|---|---:|---:|
+| `ClientSessionManager` | 94.0% (63/67) | **94.0%** (63/67) |
+| `UnifiedSocketServer` | 89.1% (90/101) | **89.1%** (90/101) |
+| `RequestDispatcher` | 75.0% (186/248) | **85.1%** (211/248) |
+| `SocketEvidenceTransferService` | 82.6% (114/138) | **82.6%** (114/138) |
+| `AcademicSocketHandlers` | 75.6% (133/176) | **76.1%** (134/176) |
+| `WorkflowSocketHandlers` | 72.4% (247/341) | **73.0%** (249/341) |
+| **Toàn bộ `:server`** | **61.8%** (5832/9442) | **62.6%** (6059/9674) |
+
+### Bước F — Chuẩn bị Pull Request (KHÔNG merge, KHÔNG tự tạo tag/PR)
+- Đã tạo [docs/PR_DESCRIPTION.md](PR_DESCRIPTION.md) và [CHANGELOG.md](../CHANGELOG.md).
+
+
 
 
 

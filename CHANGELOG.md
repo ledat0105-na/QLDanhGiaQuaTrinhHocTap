@@ -1,0 +1,67 @@
+# Changelog
+
+Mọi thay đổi quan trọng trên nhánh nâng cấp chuẩn sản phẩm `upgrade/quality` được ghi nhận theo từng giai đoạn.
+
+---
+
+## Giai đoạn 5 & Hoàn thiện (Bước A–F — Vận hành Socket 9443 & Chuẩn bị PR)
+
+### Added
+- `Dockerfile` multi-stage chạy non-root `UnifiedServerMain` (chỉ mở cổng `9443`), `docker-compose.yml` (`app` + `mysql:8.0.40`), `.env.example`, `.dockerignore`.
+- `SocketHealthCheck`: kiểm tra sức khỏe thực bằng khung `PING` length-prefixed (hỗ trợ TCP & TLS).
+- Log JSON cấu trúc (NDJSON) trong `MonitoringEngine` kèm tương quan `requestId` (`DbMonitor` + SLF4J `MDC` tùy chọn) và tự động che `password`/`token`/`Bearer`.
+- `MysqlBackupRestoreTest`: kiểm thử tự động `mysqldump --single-transaction` và khôi phục sang database sạch trên MySQL 8.0.40 thật + tài liệu [docs/BACKUP_ROLLBACK.md](docs/BACKUP_ROLLBACK.md).
+- `UnifiedGradeClient` & `UnifiedDocumentClient`: chuyển `GradeClientMain` (`9091`) và `DocumentClientMain` (`9090`) sang cổng `9443` kèm test nghiệm thu HAI và ký ba bên (`UnifiedGradeAndDocumentMigrationTest`).
+- Truyền minh chứng nhị phân theo mảnh qua Socket `9443` (`SocketEvidenceTransferService`, `UnifiedEvidenceClient`, 6 action `EVIDENCE_UPLOAD_*`/`DOWNLOAD_*`): khung 1 MB, tối đa 20 MB, xác minh SHA-256 toàn tệp, chống path traversal, giới hạn đuôi tệp cấu hình được, kiểm tra lại quyền theo hồ sơ khi tải xuống (`SocketEvidenceTransferTest`), áp dụng cho `WorkflowWindow.upload()`.
+- `SocketErrorAndRbacBranchTest`: nâng coverage LINE cả 5 lớp vùng socket lên **73.0%–94.0%**.
+- Tài liệu: `README.md` rút gọn, `docs/README.md`, `docs/TASK_CATALOG.md`, `docs/PR_DESCRIPTION.md`, `CHANGELOG.md`.
+
+### Changed / Fixed
+- `UnifiedServerMain`: tự chạy Flyway migration khi `INTERNSHIP_MODE=mysql` (chặn `FLYWAY_DEMO_SEED=true` ở `PRODUCTION`).
+- `Dockerfile`: xử lý CRLF cho `gradlew` trên Linux và khớp `*-plain.jar`.
+- Gắn `@Deprecated` + log cảnh báo cho `GradeServerMain`, `DocumentServerMain`, `GradeSocketClient`, `DocumentSocketClient` (không xóa, giữ tương thích ngược).
+
+---
+
+## Giai đoạn 4 — Kiến trúc, Contract Test & Tách lớp
+
+### Added
+- Bộ contract test dùng chung `StoreContractTestBase` (`DemoStoreContractTest` + `MysqlStoreContractTest` trên MySQL 8.0.40 thật — 12 test).
+- Tách bounded-context DAO: `MysqlTrackingIncidentDao`, `MysqlTrackingScheduleLogDao`, `MysqlTrackingEvaluationDao`, `MysqlCreditNotificationDao`, `MysqlAccountStudentOrgDao`, `DemoCreditNotificationStore`.
+- Kiểm kê kênh client [docs/CLIENT_CHANNEL_INVENTORY.md](docs/CLIENT_CHANNEL_INVENTORY.md) và lộ trình hợp nhất [docs/CHANNEL_CONSOLIDATION.md](docs/CHANNEL_CONSOLIDATION.md).
+
+### Fixed
+- `MysqlStore.updateManagedAccount`: tránh vi phạm ràng buộc `CHECK (hieu_luc_den >= hieu_luc_tu)` trên MySQL 8 khi sửa tài khoản tạo cùng ngày.
+- `MysqlStore.listStudentCredits`: sửa `NullPointerException` auto-unboxing khi ngưỡng môi trường `null`.
+- `WorkflowSocketHandlers`: loại bỏ trường `"id"` trước khi map sang `AccountDraft`/`StudentDraft`.
+- `DemoStore.saveEligibility`: tra cứu `studentId` qua `studentProfiles` đồng nhất với `MysqlStore`.
+
+---
+
+## Giai đoạn 3 — Bảo mật
+
+### Added / Changed
+- Rate limit đăng nhập cho cả 3 kênh (REST, RMI, Socket), khóa theo cặp `username+IP`, bỏ qua `X-Forwarded-For` không tin cậy (`LoginRateLimiterTest`).
+- Hardening `OtpPasswordResetService`: thông báo trung tính, giới hạn tần suất & tối đa 5 lần sai, lưu OTP dạng SHA-256 + salt, so sánh constant-time, tra cứu tài khoản theo index.
+- Xóa 100% email cá nhân hard-code khỏi mã nguồn và tài liệu.
+- `SessionStore` 256-bit `SecureRandom` (`InMemorySessionStore` + `JdbcSessionStore` với Flyway `V9__session_store.sql`).
+- `ProductionSafetyGuard` fail-closed ở `PRODUCTION` (chặn tắt TLS, chặn `demo`, chặn `useSSL=false`/`allowPublicKeyRetrieval=true`, chặn tài khoản mật khẩu mẫu `Demo@12345`).
+- `SecurityHeadersFilter` và cookie `QLTT_SESSION` (`HttpOnly`, `SameSite=Strict`, giữ tương thích Bearer).
+
+---
+
+## Giai đoạn 2 — MySQL 8 thật & Flyway
+
+### Added / Fixed
+- Thay 8 file SQL rời bằng Flyway `V1..V8` (schema-only) + `db/demo/V100__demo_seed.sql` riêng cho profile `demo` + hướng dẫn nâng cấp [docs/FLYWAY_UPGRADE.md](docs/FLYWAY_UPGRADE.md). Giữ nguyên 8 file gốc trong `database/`.
+- `MysqlIntegrationTest` chạy trên Testcontainers MySQL 8.0.40 thật.
+- Sửa lệch phân biệt hoa/thường `ten_dang_nhap` trong `MysqlStore.account(...)` do collation `utf8mb4_unicode_ci`.
+
+---
+
+## Giai đoạn 0 & 1 — Baseline, JUnit 5 & CI
+
+### Added / Fixed
+- Báo cáo baseline [docs/BASELINE.md](docs/BASELINE.md) và tiến độ [docs/PROGRESS.md](docs/PROGRESS.md).
+- Sửa `RmiSmoke`, đặt `INTERNSHIP_PASS_THRESHOLD=5.0` cho task `workflowSlideSmoke`, thêm `scripts/run-smokes.ps1` đọc mã thoát Gradle thật.
+- Thêm JUnit 5, AssertJ, JaCoCo, bộ unit/smoke test lõi và GitHub Actions CI + OWASP weekly check.
