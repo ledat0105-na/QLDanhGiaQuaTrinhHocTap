@@ -166,6 +166,18 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 - **Coverage JaCoCo LINE toàn module `:server`:** `0%` (GĐ0) → `35.7%` (GĐ1) → `38.4%` (GĐ3) → **61.8%** (`5832 / 9442` dòng, GĐ5).
 - **Kích thước 3 lớp lớn (dòng không tính dòng trống):** `MysqlTrackingDao` `1210 → 467`, `MysqlStore` `1525 → 1019`, `DemoStore` `910 → 754`.
 
+---
+
+## Đợt hoàn thiện sau GĐ5 (Bước A → Bước F — phạm vi Swing + Socket)
+
+### Bước A — Kiểm chứng phạm vi `controller/` và `static/`
+| Lệnh | Exit | Kết quả thật |
+|---|---:|---|
+| `git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller` | 0 | **0 file thay đổi** (rỗng hoàn toàn sau GĐ3 `3f6ce5f`) |
+| `git diff --stat ba9721c..HEAD -- server/src/main/resources/static` | 0 | **0 file thay đổi** (rỗng hoàn toàn từ GĐ0 `ba9721c` đến `HEAD`) |
+| `git diff --stat ba9721c..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller` | 0 | 3 file chỉ đổi trong GĐ3 (`ba9721c..3f6ce5f`, đã duyệt trước khi khóa phạm vi Swing+Socket): `AuthApiController.java` (cookie `QLTT_SESSION` + `SessionStore` 256-bit), `InternshipController.java` (`LoginRateLimiter` REST/RMI + `SessionStore`), `SecurityHeadersFilter.java` (header bảo mật HTTP) |
+
+
 
 
 
