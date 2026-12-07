@@ -146,12 +146,28 @@ public final class RequestDispatcher {
         String action = (request != null && request.action() != null) ? request.action().trim() : "";
 
         vn.quanlythuctap.server.monitoring.DbMonitor.setRequestId(reqId);
-        org.slf4j.MDC.put("requestId", reqId);
+        bindMdcRequestId(reqId);
         try {
             return dispatchWithRequestId(clientId, remoteIp, request, reqId, action, startNs);
         } finally {
             vn.quanlythuctap.server.monitoring.DbMonitor.clearRequestId();
+            clearMdcRequestId();
+        }
+    }
+
+    private static void bindMdcRequestId(String reqId) {
+        try {
+            org.slf4j.MDC.put("requestId", reqId);
+        } catch (NoClassDefFoundError ignored) {
+            // Optional when RequestDispatcher is embedded on minimal test classpaths without slf4j-api
+        }
+    }
+
+    private static void clearMdcRequestId() {
+        try {
             org.slf4j.MDC.remove("requestId");
+        } catch (NoClassDefFoundError ignored) {
+            // Optional when RequestDispatcher is embedded on minimal test classpaths without slf4j-api
         }
     }
 
