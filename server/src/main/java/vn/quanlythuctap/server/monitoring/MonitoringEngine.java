@@ -358,16 +358,19 @@ public final class MonitoringEngine implements SocketEventListener, AutoCloseabl
         }
     }
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper LOG_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+    private static final java.util.regex.Pattern SENSITIVE_KEY = java.util.regex.Pattern.compile(
+            "(?i)(password|passwd|mat_?khau|token|secret|otp|authorization|bearer|cookie|session)");
+    private static final java.util.regex.Pattern BEARER_VALUE = java.util.regex.Pattern.compile(
+            "(?i)(Bearer\\s+)[A-Za-z0-9._\\-+/=]+");
+
     private void writeLogSafely(MonitoringEvent event) {
         if (logFile == null) return;
         try {
             Path parent = logFile.getParent();
             if (parent != null) Files.createDirectories(parent);
             rotateIfNeeded();
-            String line = String.format("%s [%s] [%s] req=%s cli=%s user=%s mod=%s dur=%dms status=%s meta=%s%n",
-                    event.timestamp(), event.severity(), event.eventType(), event.requestId(),
-                    event.clientId(), event.userId(), event.module(), event.durationMs(),
-                    event.status(), event.safeMetadata());
+            String line = formatStructuredJsonLine(event) + System.lineSeparator();
             try (BufferedWriter writer = Files.newBufferedWriter(logFile, StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
                 writer.write(line);
@@ -375,6 +378,37 @@ public final class MonitoringEngine implements SocketEventListener, AutoCloseabl
         } catch (IOException e) {
             System.err.println("[MonitoringEngine] Log write warning: " + e.getMessage());
         }
+    }
+
+    /** Formats a monitoring event as a single-line JSON record with sensitive keys/tokens redacted. */
+    public static String formatStructuredJsonLine(MonitoringEvent event) throws IOException {
+        Map<String, Object> row = new java.util.LinkedHashMap<>();
+        row.put("ts", event.timestamp().toString());
+        row.put("severity", event.severity().name());
+        row.put("eventType", event.eventType().name());
+        row.put("requestId", nonBlank(event.requestId(), "-"));
+        row.put("clientId", nonBlank(event.clientId(), "-"));
+        row.put("user", nonBlank(event.userId(), "-"));
+        row.put("module", nonBlank(event.module(), "-"));
+        row.put("durationMs", event.durationMs());
+        row.put("status", nonBlank(event.status(), "-"));
+        row.put("meta", maskSensitiveMetadata(event.safeMetadata()));
+        return LOG_JSON.writeValueAsString(row);
+    }
+
+    static Map<String, String> maskSensitiveMetadata(Map<String, String> raw) {
+        if (raw == null || raw.isEmpty()) return Map.of();
+        Map<String, String> clean = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, String> e : raw.entrySet()) {
+            String k = e.getKey() == null ? "" : e.getKey();
+            String v = e.getValue() == null ? "" : e.getValue();
+            if (SENSITIVE_KEY.matcher(k).find()) {
+                clean.put(k, "***");
+            } else {
+                clean.put(k, BEARER_VALUE.matcher(v).replaceAll("$1***"));
+            }
+        }
+        return clean;
     }
 
     private void rotateIfNeeded() throws IOException {

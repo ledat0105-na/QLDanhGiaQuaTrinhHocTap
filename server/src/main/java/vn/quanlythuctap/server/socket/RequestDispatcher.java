@@ -141,9 +141,22 @@ public final class RequestDispatcher {
     public Response dispatch(String clientId, String remoteIp, Request request) {
         long startNs = System.nanoTime();
         String reqId = (request != null && request.requestId() != null && !request.requestId().isBlank())
-                ? request.requestId() : "-";
+                ? request.requestId().trim()
+                : "req-" + java.util.UUID.randomUUID().toString().substring(0, 8);
         String action = (request != null && request.action() != null) ? request.action().trim() : "";
 
+        vn.quanlythuctap.server.monitoring.DbMonitor.setRequestId(reqId);
+        org.slf4j.MDC.put("requestId", reqId);
+        try {
+            return dispatchWithRequestId(clientId, remoteIp, request, reqId, action, startNs);
+        } finally {
+            vn.quanlythuctap.server.monitoring.DbMonitor.clearRequestId();
+            org.slf4j.MDC.remove("requestId");
+        }
+    }
+
+    private Response dispatchWithRequestId(String clientId, String remoteIp, Request request,
+                                           String reqId, String action, long startNs) {
         if (request == null || action.isEmpty()) {
             return finish(clientId, reqId, "INVALID", 0, null, startNs,
                     Response.error(reqId, ErrorCode.INVALID_REQUEST, "Yêu cầu không hợp lệ hoặc thiếu action."));
