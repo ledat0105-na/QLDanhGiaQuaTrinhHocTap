@@ -99,6 +99,7 @@ tasks.register('workflowSlideSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.WorkflowSlideSmoke'
+    environment 'INTERNSHIP_PASS_THRESHOLD', System.getenv('INTERNSHIP_PASS_THRESHOLD') ?: '5.0'
     args (project.findProperty('smokeMode') ?: 'demo')
 }
 tasks.register('trackingPolicySmoke', JavaExec) {
