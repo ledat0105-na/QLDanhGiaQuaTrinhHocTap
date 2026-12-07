@@ -157,6 +157,13 @@ public final class DemoStore implements WorkflowStore {
         return managedAccounts.values().stream().sorted(java.util.Comparator.comparingLong(ManagedAccount::id)).toList();
     }
 
+    @Override public synchronized Optional<ManagedAccount> findManagedAccountByUsername(String username) {
+        if (username == null || username.isBlank()) return Optional.empty();
+        Account acc = accounts.get(username);
+        if (acc == null) return Optional.empty();
+        return Optional.ofNullable(managedAccounts.get(acc.id()));
+    }
+
     @Override public synchronized ManagedAccount createManagedAccount(AccountDraft draft)
             throws BusinessException, vn.quanlythuctap.api.ConflictException {
         if (managedAccounts.values().stream().anyMatch(a -> a.username().equalsIgnoreCase(draft.username())))

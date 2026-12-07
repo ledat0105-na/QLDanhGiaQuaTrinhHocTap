@@ -407,7 +407,7 @@ public final class MysqlStore implements WorkflowStore {
                 throw e;
             }
         }
-        return findManagedAccountByUsername(draft.username());
+        return findManagedAccountByUsername(draft.username()).orElseThrow();
     }
 
     @Override public ManagedAccount updateManagedAccount(long id, AccountDraft draft)
@@ -563,7 +563,8 @@ public final class MysqlStore implements WorkflowStore {
                 .stream().findFirst().orElse(null);
     }
 
-    private ManagedAccount findManagedAccountByUsername(String username) throws SQLException {
+    @Override public Optional<ManagedAccount> findManagedAccountByUsername(String username) throws SQLException {
+        if (username == null || username.isBlank()) return Optional.empty();
         return query("""
             SELECT t.id_tai_khoan,t.ten_dang_nhap,t.ho_ten,t.email,t.ma_vai_tro,t.trang_thai,
               (SELECT v.id_don_vi FROM vai_tro_theo_pham_vi v WHERE v.id_tai_khoan=t.id_tai_khoan AND v.ma_vai_tro=t.ma_vai_tro
@@ -572,7 +573,7 @@ public final class MysqlStore implements WorkflowStore {
                 AND v.hieu_luc_tu<=CURRENT_DATE AND (v.hieu_luc_den IS NULL OR v.hieu_luc_den>=CURRENT_DATE) ORDER BY v.id_phan_quyen DESC LIMIT 1)
             FROM tai_khoan t WHERE t.ten_dang_nhap=?
             """, r -> new ManagedAccount(r.getLong(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),nullableLong(r,7),nullableLong(r,8)),username)
-                .stream().findFirst().orElse(null);
+                .stream().filter(a -> a.username().equals(username)).findFirst();
     }
 
     @Override public List<EligibilityResult> listEligibility(long roundId) throws SQLException {

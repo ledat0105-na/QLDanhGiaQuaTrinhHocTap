@@ -102,6 +102,10 @@ public interface WorkflowStore extends InternshipStore {
     Optional<PublicDossierStatus> findPublicDossierByStudentCode(String studentCode) throws SQLException;
     List<UserSummary> listAdvisors() throws SQLException;
     List<ManagedAccount> listManagedAccounts() throws SQLException;
+    default Optional<ManagedAccount> findManagedAccountByUsername(String username) throws SQLException {
+        if (username == null || username.isBlank()) return Optional.empty();
+        return listManagedAccounts().stream().filter(a -> a.username().equals(username)).findFirst();
+    }
     ManagedAccount createManagedAccount(AccountDraft draft) throws SQLException, BusinessException, ConflictException;
     ManagedAccount updateManagedAccount(long id, AccountDraft draft)
             throws SQLException, BusinessException, ConflictException;
