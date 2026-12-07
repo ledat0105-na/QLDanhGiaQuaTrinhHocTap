@@ -27,7 +27,7 @@ final class ForgotPasswordDialog extends JDialog {
     private final JLabel status = new JLabel(" ");
 
     private final JTextField usernameField = new JTextField(22);
-    private final JTextField emailField = new JTextField("lenguyenhai43@gmail.com", 22);
+    private final JTextField emailField = new JTextField(22);
     private final JButton sendOtpBtn = new JButton("Gửi mã OTP");
 
     private final JLabel deliveryLabel = new JLabel(" ");

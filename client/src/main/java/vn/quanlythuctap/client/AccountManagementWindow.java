@@ -362,7 +362,7 @@ final class AccountManagementWindow extends JDialog {
         var usernameField = new JTextField(creating ? "" : text(existing, "username"), 22);
         var passwordField = new JPasswordField(22);
         var fullNameField = new JTextField(creating ? "" : text(existing, "fullName"), 22);
-        var emailField = new JTextField(creating ? "lenguyenhai43@gmail.com" : text(existing, "email"), 22);
+        var emailField = new JTextField(creating ? "" : text(existing, "email"), 22);
 
         var roleCombo = new JComboBox<>(ROLE_CHOICES.toArray(RoleChoice[]::new));
         if (!creating) {
@@ -453,7 +453,7 @@ final class AccountManagementWindow extends JDialog {
         usernameField.setEnabled(creating);
         var passwordField = new JPasswordField(22);
         var fullNameField = new JTextField(creating ? "" : text(existing, "fullName"), 22);
-        var emailField = new JTextField(creating ? "lenguyenhai43@gmail.com" : text(existing, "email"), 22);
+        var emailField = new JTextField(creating ? "" : text(existing, "email"), 22);
         var codeField = new JTextField(creating ? "" : text(existing, "studentCode"), 22);
         var facultyCombo = new JComboBox<RefItem>();
         for (RefItem f : activeFaculties) facultyCombo.addItem(f);

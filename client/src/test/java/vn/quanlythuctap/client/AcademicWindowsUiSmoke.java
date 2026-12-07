@@ -153,7 +153,7 @@ public final class AcademicWindowsUiSmoke {
                 if (!wrongEmailRejected) throw new AssertionError("Wrong email should be rejected.");
 
                 var otpReq1 = socket.send("FORGOT_PASSWORD_REQUEST", "", Map.of(
-                        "username", "demo01", "email", "lenguyenhai43@gmail.com")).payload();
+                        "username", "demo01", "email", "demo01@example.invalid")).payload();
                 String otp1 = otpReq1.path("devOtp").asText("");
                 if (!otp1.matches("\\d{6}") || otpReq1.path("expiresInSeconds").asInt() != 60) {
                     throw new AssertionError("Expected 6-digit OTP with 60s expiry.");
@@ -168,7 +168,7 @@ public final class AcademicWindowsUiSmoke {
                 if (!expiredRejected) throw new AssertionError("Expired OTP (>60s) should be rejected.");
 
                 var otpReq2 = socket.send("FORGOT_PASSWORD_REQUEST", "", Map.of(
-                        "username", "demo01", "email", "lenguyenhai43@gmail.com")).payload();
+                        "username", "demo01", "email", "demo01@example.invalid")).payload();
                 String otp2 = otpReq2.path("devOtp").asText("");
                 var verifyRes = socket.send("FORGOT_PASSWORD_VERIFY", "", Map.of("username", "demo01", "otp", otp2)).payload();
                 String resetToken = verifyRes.path("resetToken").asText("");

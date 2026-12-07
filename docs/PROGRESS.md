@@ -63,5 +63,5 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 
 ### Rủi ro còn lại sau Giai đoạn 2
 - `MysqlTrackingDao` và `MysqlGradeApprovalStore` sẽ được đưa vào bộ **contract test** chung ở Giai đoạn 4 để kiểm tra toàn diện mọi method giữa `Demo` và `MySQL`.
-- Các mục bảo mật (rate limit REST/RMI, email hard-code `lenguyenhai43@gmail.com`, session store bền, XSS `innerHTML`, fail-closed production) sẽ xử lý ở Giai đoạn 3.
+- Các mục bảo mật (rate limit REST/RMI, email cá nhân hard-code, session store bền, XSS `innerHTML`, fail-closed production) sẽ xử lý ở Giai đoạn 3.
 
