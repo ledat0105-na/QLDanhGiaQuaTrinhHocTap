@@ -369,4 +369,170 @@ abstract class StoreContractTestBase {
         var r3 = tracking().academicRecordResult(pdt.accountId(), dossierId, "Phòng Đào tạo công nhận");
         assertThat(r3.status()).isEqualTo("DA_GHI_NHAN");
     }
+
+    @Test
+    void organisationCrudAndCatalogQueriesContractViaSocket() throws Exception {
+        Session admin = login("demo_admin", "Demo@12345");
+        Session student = login("demo01", "Demo@12345");
+
+        // Managed organisations CRUD + status change
+        String orgName = "Công ty Hợp đồng " + (System.nanoTime() % 100_000);
+        var createdOrg = store().createManagedOrganisation(new WorkflowStore.OrganisationDraft(
+                orgName, "123 Đường Kiểm Thử", "Nguyễn Văn Đại Diện", "0901234567"));
+        assertThat(createdOrg.id()).isPositive();
+        assertThat(createdOrg.status()).isEqualTo("HOAT_DONG");
+
+        var updatedOrg = store().updateManagedOrganisation(createdOrg.id(), new WorkflowStore.OrganisationDraft(
+                orgName + " (Sửa)", "456 Đường Mới", "Trần Thị Đại Diện", "0907654321"));
+        assertThat(updatedOrg.address()).isEqualTo("456 Đường Mới");
+
+        var pausedOrg = store().changeManagedOrganisationStatus(createdOrg.id(), "NGUNG_HOAT_DONG");
+        assertThat(pausedOrg.status()).isEqualTo("NGUNG_HOAT_DONG");
+        var resumedOrg = store().changeManagedOrganisationStatus(createdOrg.id(), "HOAT_DONG");
+        assertThat(resumedOrg.status()).isEqualTo("HOAT_DONG");
+
+        // Advisors, rounds, published grades, public dossier status
+        assertThat(store().listAdvisors()).isNotEmpty();
+        assertThat(store().rounds(student.accountId())).isNotNull();
+        assertThat(store().listPublishedGrades(student.accountId())).isNotNull();
+        var dossiers = store().listWorkflowDossiers(admin.accountId());
+        assertThat(dossiers).isNotEmpty();
+        var firstDossier = dossiers.get(0);
+        assertThat(store().findPublicDossierByStudentCode(firstDossier.studentCode())).isPresent();
+    }
+
+    @Test
+    void dossierSubmissionVerificationDecisionAndHostUnitContract() throws Exception {
+        Session admin = login("demo_admin", "Demo@12345");
+        Session pdt = login("demo_pdt", "Demo@12345");
+        Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
+        Session ctsv = login("demo_ctsv", "Demo@12345");
+        Session deputyCtsv = login("demo_phophongctsv", "Demo@12345");
+        Session clerk = login("demo_giaovu", "Demo@12345");
+        Session deputyHead = login("demo_phokhoa", "Demo@12345");
+        Session head = login("demo_truongkhoa", "Demo@12345");
+        Session advisor = login("demo_gv", "Demo@12345");
+
+        long facultyId = store().listDepartments().get(0).id();
+        long orgId = store().listManagedOrganisations().stream()
+                .filter(o -> "HOAT_DONG".equals(o.status()))
+                .map(WorkflowStore.ManagedOrganisation::id).findFirst().orElseThrow();
+
+        // 1. Create a brand-new student & qualify credits + preliminary transfer to Faculty
+        String svCode = "SVLC" + (System.nanoTime() % 100_000);
+        String svUser = svCode.toLowerCase();
+        var svProfile = store().createStudentProfile(new WorkflowStore.StudentDraft(
+                svUser, "ContractPass1", "Sinh viên luồng đầy đủ", svUser + "@example.invalid",
+                svCode, facultyId, "CTK88", "Công nghệ thông tin", LocalDate.of(2004, 5, 10), "DANG_HOC"));
+        Session student = login(svUser, "ContractPass1");
+
+        store().saveCreditThreshold(deputyPdt.accountId(), "Công nghệ thông tin", 90);
+        store().saveStudentCredit(pdt.accountId(), svProfile.id(), 110, "Đủ tín chỉ hợp đồng");
+        store().verifyStudentCredit(deputyPdt.accountId(), svProfile.id(), true, "Xác minh đạt");
+
+        String evHocVu = "asset:" + evidence().upload(pdt.accountId(), "sinh-vien", svProfile.id(), "bang-diem-lc.txt", "HOC_VU", "Dat".getBytes()).id();
+        String evCtsv = "asset:" + evidence().upload(ctsv.accountId(), "sinh-vien", svProfile.id(), "ren-luyen-lc.txt", "CTSV", "Dat".getBytes()).id();
+        ok("WF_CREDIT_PROPOSE", pdt.token(), Map.of("studentIds", List.of(svProfile.id()), "note", "Đề xuất luồng đầy đủ"));
+        ok("WF_PRELIMINARY", pdt.token(), Map.of("studentId", svProfile.id(), "command", Map.of("action", "SO_BO_DAO_TAO", "result", "DAT", "note", "Đạt ĐT", "evidence", evHocVu)));
+        ok("WF_PRELIMINARY", deputyPdt.token(), Map.of("studentId", svProfile.id(), "command", Map.of("action", "SO_BO_DAO_TAO", "result", "DAT", "note", "Phó phòng ĐT duyệt", "evidence", evHocVu)));
+        ok("WF_PRELIMINARY", ctsv.token(), Map.of("studentId", svProfile.id(), "command", Map.of("action", "SO_BO_CTSV", "result", "DAT", "note", "Đạt CTSV", "evidence", evCtsv)));
+        ok("WF_PRELIMINARY", deputyCtsv.token(), Map.of("studentId", svProfile.id(), "command", Map.of("action", "SO_BO_CTSV", "result", "DAT", "note", "Phó phòng CTSV duyệt", "evidence", evCtsv)));
+        ok("WF_PRELIMINARY", pdt.token(), Map.of("studentId", svProfile.id(), "command", Map.of("action", "BAN_GIAO_KHOA", "note", "Bàn giao khoa", "evidence", evHocVu)));
+
+        // 2. Create & open a fresh round, save & list eligibility
+        LocalDate base = LocalDate.now().plusDays(1);
+        var round = store().createPlanRound(clerk.accountId(), new WorkflowStore.RoundDraft(
+                facultyId, "Đợt đầy đủ " + (System.nanoTime() % 100_000), "HK2", "2026-2027",
+                base, base.plusDays(60),
+                LocalDateTime.now().minusDays(1).withNano(0),
+                LocalDateTime.now().plusDays(10).withNano(0),
+                LocalDateTime.now().plusDays(75).withNano(0),
+                "Kế hoạch luồng đầy đủ"));
+        store().changePlanRoundStatus(clerk.accountId(), round.id(), "CHO_PHE_DUYET");
+        ok("WF_PLAN_STEP", deputyHead.token(), Map.of("roundId", round.id(), "command", Map.of("action", "THAM_DINH_KE_HOACH", "note", "Rà soát đạt", "evidence", "Biên bản")));
+        store().changePlanRoundStatus(head.accountId(), round.id(), "DA_PHE_DUYET");
+        store().changePlanRoundStatus(pdt.accountId(), round.id(), "MO_DANG_KY");
+
+        var elig = store().saveEligibility(clerk.accountId(), round.id(), new WorkflowStore.EligibilityDraft(
+                svProfile.id(), true, "Đủ điều kiện tham gia đợt",
+                List.of(new WorkflowStore.CriterionDraft("Tín chỉ", ">= 90", "110", evHocVu, true))));
+        assertThat(elig.conclusion()).isEqualTo("DAT");
+        assertThat(store().listEligibility(round.id())).isNotEmpty();
+
+        // 3. Student submits dossier without org (CHO_GOI_DON_VI) -> Faculty assigns org & advisor
+        store().submit(student.accountId(), round.id(), 0L, "Lập trình viên thực tập", "Phát triển backend Java");
+        var myDossier = store().listWorkflowDossiers(student.accountId()).stream()
+                .filter(d -> d.roundId() == round.id() && d.studentId() == svProfile.id())
+                .findFirst().orElseThrow();
+        long dossierId = myDossier.id();
+        store().assignOrganisation(head.accountId(), dossierId, orgId);
+        store().assignAdvisor(head.accountId(), dossierId, advisor.accountId());
+
+        // Upload dossier-scoped evidence for verification & supplement
+        String evDossierDt = "asset:" + evidence().upload(pdt.accountId(), "ho-so", dossierId, "xac-minh-dt.txt", "HOC_VU", "Dat".getBytes()).id();
+        String evDossierCtsv = "asset:" + evidence().upload(ctsv.accountId(), "ho-so", dossierId, "xac-minh-ctsv.txt", "CTSV", "Dat".getBytes()).id();
+        String evDossierSv = "asset:" + evidence().upload(student.accountId(), "ho-so", dossierId, "bo-sung-sv.txt", "HOC_VU", "Bo sung".getBytes()).id();
+
+        // Clerk round-1 check -> PDT requests supplement -> Student supplements -> Clerk round-1 check again
+        ok("WF_DOSSIER_PROCESS", clerk.token(), Map.of("dossierId", dossierId, "command", Map.of(
+                "action", "KIEM_TRA_VONG_1", "note", "Hồ sơ đủ giấy tờ vòng 1", "evidence", evDossierDt,
+                "checklist", List.of("DON_DANG_KY", "MINH_CHUNG"))));
+        store().verifyDossier(pdt.accountId(), dossierId, "DAO_TAO",
+                new WorkflowStore.VerificationDraft(false, "Cần bổ sung mô tả công việc", evDossierDt, "CAN_BO_SUNG", LocalDate.now().plusDays(5)));
+        store().supplementDossier(student.accountId(), dossierId, "Lập trình viên Java", "Phát triển backend Java + kiểm thử", evDossierSv);
+        ok("WF_DOSSIER_PROCESS", clerk.token(), Map.of("dossierId", dossierId, "command", Map.of(
+                "action", "KIEM_TRA_VONG_1", "note", "Hồ sơ bổ sung đủ vòng 1", "evidence", evDossierSv,
+                "checklist", List.of("DON_DANG_KY", "MINH_CHUNG"))));
+
+        // 2-level independent verification: DAO_TAO (staff + deputy) & CTSV (staff + deputy)
+        store().verifyDossier(pdt.accountId(), dossierId, "DAO_TAO",
+                new WorkflowStore.VerificationDraft(true, "Hồ sơ học vụ đạt", evDossierDt));
+        store().verifyDossier(deputyPdt.accountId(), dossierId, "DAO_TAO",
+                new WorkflowStore.VerificationDraft(true, "Phó phòng ĐT phê duyệt xác minh", evDossierDt));
+        store().verifyDossier(ctsv.accountId(), dossierId, "CTSV",
+                new WorkflowStore.VerificationDraft(true, "Hồ sơ CTSV đạt", evDossierCtsv));
+        store().verifyDossier(deputyCtsv.accountId(), dossierId, "CTSV",
+                new WorkflowStore.VerificationDraft(true, "Phó phòng CTSV phê duyệt xác minh", evDossierCtsv));
+        assertThat(store().listDossierVerifications(pdt.accountId(), dossierId)).hasSizeGreaterThanOrEqualTo(5);
+
+        // 4. Clerk round-2 checklist -> Deputy head reviews -> Head approves -> Release letter -> Clerk hands off (receiveDossier)
+        ok("WF_DOSSIER_PROCESS", clerk.token(), Map.of("dossierId", dossierId, "command", Map.of(
+                "action", "KIEM_TRA_VONG_2", "note", "Đủ điều kiện vòng 2", "evidence", evDossierDt,
+                "checklist", List.of("DON_VI", "VI_TRI", "MO_TA", "THOI_GIAN", "NGUOI_HUONG_DAN", "DIEU_KIEN"))));
+        store().reviewDossier(deputyHead.accountId(), dossierId, "Chuyên môn đạt yêu cầu");
+        store().decide(head.accountId(), dossierId, true, "Khoa phê duyệt hồ sơ");
+
+        // Advance pipeline to DA_PHAT_HANH (introduction letter issued) so clerk can hand off to host unit
+        store().pipeline().change(vn.quanlythuctap.server.model.WorkflowPipeline.dossier(dossierId),
+                (c, old) -> old.transfer(store().activeActor(clerk.accountId()), "PHAT_HANH_GIAY_GIOI_THIEU",
+                        List.of(), "Đã phát hành giấy giới thiệu", evDossierDt, Map.of("stage", "DA_PHAT_HANH")));
+        store().receiveDossier(clerk.accountId(), dossierId);
+
+        // 5. Host unit: find DON_VI_THUC_TAP account scoped to orgId -> listUnitContacts -> decideByHostUnit
+        var accounts = store().listManagedAccounts();
+        long unitRepId = accounts.stream()
+                .filter(a -> "HOAT_DONG".equals(a.status()) && Long.valueOf(orgId).equals(a.internshipUnitId())
+                        && "DON_VI_THUC_TAP".equals(a.role()))
+                .map(WorkflowStore.ManagedAccount::id).findFirst()
+                .orElse(admin.accountId());
+        var unitContacts = store().listUnitContacts(unitRepId, dossierId);
+        assertThat(unitContacts).isNotEmpty();
+
+        long managerId = unitContacts.stream()
+                .filter(u -> "NGUOI_QUAN_LY_THUC_TAP".equals(u.role()))
+                .map(WorkflowStore.UnitContactSummary::accountId).findFirst()
+                .orElse(unitContacts.get(0).accountId());
+        long instructorId = unitContacts.stream()
+                .filter(u -> "NGUOI_HUONG_DAN".equals(u.role()))
+                .map(WorkflowStore.UnitContactSummary::accountId).findFirst()
+                .orElse(unitContacts.get(0).accountId());
+
+        store().decideByHostUnit(unitRepId, dossierId, new WorkflowStore.UnitDecisionDraft(
+                true, "Đơn vị tiếp nhận sinh viên", managerId, instructorId,
+                base, base.plusDays(60), "Tầng 5, Tòa nhà Kỹ thuật", "Tuân thủ nội quy giờ hành chính"));
+
+        var updatedDossier = store().listWorkflowDossiers(student.accountId()).stream()
+                .filter(d -> d.id() == dossierId).findFirst().orElseThrow();
+        assertThat(updatedDossier.status()).isEqualTo("DANG_THUC_TAP");
+    }
 }
