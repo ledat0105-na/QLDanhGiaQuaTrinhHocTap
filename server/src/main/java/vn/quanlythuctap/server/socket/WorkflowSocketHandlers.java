@@ -349,7 +349,9 @@ final class WorkflowSocketHandlers {
     private Object updateAccount(Session actor, JsonNode payload) throws Exception {
         requireRole(actor, "QUAN_TRI");
         long id = reqPositiveLong(payload, "id", "Mã tài khoản");
-        AccountDraft raw = json.treeToValue(payload, AccountDraft.class);
+        com.fasterxml.jackson.databind.node.ObjectNode copy = payload.deepCopy();
+        copy.remove("id");
+        AccountDraft raw = json.treeToValue(copy, AccountDraft.class);
         String status = raw == null || blank(raw.status()) ? "HOAT_DONG" : raw.status().trim();
         if (!List.of("HOAT_DONG", "BI_KHOA").contains(status)) {
             throw new IllegalArgumentException("Trạng thái tài khoản không hợp lệ.");
@@ -381,7 +383,9 @@ final class WorkflowSocketHandlers {
     private Object updateStudent(Session actor, JsonNode payload) throws Exception {
         requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
         long id = reqPositiveLong(payload, "id", "Mã sinh viên");
-        StudentDraft raw = json.treeToValue(payload, StudentDraft.class);
+        com.fasterxml.jackson.databind.node.ObjectNode copy = payload.deepCopy();
+        copy.remove("id");
+        StudentDraft raw = json.treeToValue(copy, StudentDraft.class);
         StudentDraft clean = validateAndCleanStudent(raw, false);
         StudentProfile old = store.listStudentProfiles("", null).stream()
                 .filter(s -> s.id() == id)

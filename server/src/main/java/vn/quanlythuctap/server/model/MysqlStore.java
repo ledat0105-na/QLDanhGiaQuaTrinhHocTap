@@ -437,7 +437,8 @@ public final class MysqlStore implements WorkflowStore {
                     else { p.setString(5, Passwords.encode(draft.password().toCharArray())); p.setLong(6, id); }
                     if (p.executeUpdate() != 1) throw new BusinessException("Không tìm thấy tài khoản.");
                 }
-                try (var p = statement(c, "UPDATE vai_tro_theo_pham_vi SET hieu_luc_den=DATE_SUB(CURRENT_DATE,INTERVAL 1 DAY) WHERE id_tai_khoan=? AND (hieu_luc_den IS NULL OR hieu_luc_den>=CURRENT_DATE)", id)) { p.executeUpdate(); }
+                try (var p = statement(c, "DELETE FROM vai_tro_theo_pham_vi WHERE id_tai_khoan=? AND hieu_luc_tu>=CURRENT_DATE", id)) { p.executeUpdate(); }
+                try (var p = statement(c, "UPDATE vai_tro_theo_pham_vi SET hieu_luc_den=DATE_SUB(CURRENT_DATE,INTERVAL 1 DAY) WHERE id_tai_khoan=? AND hieu_luc_tu<CURRENT_DATE AND (hieu_luc_den IS NULL OR hieu_luc_den>=CURRENT_DATE)", id)) { p.executeUpdate(); }
                 insertRoleScope(c, id, draft.role(), draft.facultyId(), draft.internshipUnitId());
                 c.commit();
             } catch (SQLException | BusinessException | RuntimeException e) {
@@ -1299,8 +1300,8 @@ public final class MysqlStore implements WorkflowStore {
             var out = new ArrayList<StudentCreditRecord>();
             Integer envDefault = defaultEnvThreshold();
             while (r.next()) {
-                Integer credits = r.getObject(6) == null ? null : r.getInt(6);
-                Integer threshold = r.getObject(7) == null ? envDefault : r.getInt(7);
+                Integer credits = r.getObject(6) == null ? null : Integer.valueOf(r.getInt(6));
+                Integer threshold = r.getObject(7) == null ? envDefault : Integer.valueOf(r.getInt(7));
                 String eval = credits == null ? "CHUA_NHAP"
                         : threshold == null ? "CAN_KIEM_TRA"
                         : credits >= threshold ? "DAT" : "KHONG_DAT";
