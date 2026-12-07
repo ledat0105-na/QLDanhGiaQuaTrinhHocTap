@@ -43,3 +43,25 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 ### Rủi ro còn lại sau Giai đoạn 1
 - Toàn bộ 23 test JUnit ở GĐ1 mới xác nhận trên `DemoStore` / bộ nhớ; **chưa có kết quả MySQL thật** (sẽ xử lý ở Giai đoạn 2 với Flyway + Testcontainers MySQL 8).
 - `dependencyCheckAnalyze` đã cấu hình trong `build.gradle` và `.github/workflows/ci.yml` (cần `NVD_API_KEY` trên GitHub Secrets để tránh giới hạn tần suất NVD).
+
+---
+
+## Giai đoạn 2 — MySQL thật + Flyway + Testcontainers (Hoàn thành)
+### Thay đổi chính
+- **Flyway schema-only (`server/src/main/resources/db/migration/V1__core_schema.sql` .. `V8__tin_chi_so_bo_schema.sql`):** chuyển toàn bộ DDL từ 8 file SQL trong `database/` theo đúng thứ tự, bỏ `CREATE DATABASE`/`USE`, **không** chèn dữ liệu demo. Giữ nguyên 8 file gốc trong `database/` (không xóa).
+- **Profile `demo` riêng (`server/src/main/resources/db/demo/V100__demo_seed.sql` + `application-demo.properties`):** dữ liệu mẫu (`Demo@12345`) chỉ chạy khi bật profile `demo`, tuyệt đối không chạy ở production.
+- **Testcontainers MySQL 8.0.40 (`MysqlIntegrationTest` + `docker-java.properties` `api.version=1.44` cho Docker 29):** không đụng cổng 3306 trên máy host.
+- **Lệch hành vi `DemoStore` vs `MysqlStore` đã phát hiện & sửa:**
+  - *Phát hiện:* MySQL collation mặc định `utf8mb4_unicode_ci` không phân biệt hoa/thường nên `MysqlStore.byUsername("Demo01")` trả về tài khoản `demo01`, lệch với `DemoStore.byUsername("Demo01")` (trả `null`).
+  - *Sửa:* Kiểm tra khớp chính xác `ten_dang_nhap` ở Java sau khi tra cứu theo `UNIQUE KEY` trong `MysqlStore.account(...)`, kèm test đối chiếu trong `MysqlIntegrationTest`.
+
+### Lệnh đã chạy & kết quả thật
+| Lệnh | Exit | Kết quả thật |
+|---|---|---|
+| `.\gradlew.bat :server:test --tests "*MysqlIntegrationTest*" --rerun-tasks --console=plain` | 0 | **2/2 PASSED** trên MySQL 8.0.40 thật (`productionFlywayMigrationsRunCleanlyWithZeroDemoAccounts` xác nhận 8 migration và 0 dòng `tai_khoan`; `demoFlywaySeedAndMysqlStoresWorkEndToEndOnRealMysql8` xác nhận login, tạo tài khoản, OTP reset mật khẩu, danh mục, lớp học phần, sĩ số lớp) |
+| `.\gradlew.bat clean build --console=plain` | 0 | `BUILD SUCCESSFUL in 3m 41s`, **25/25 test JUnit 5 PASSED** (23 unit/demo-smoke + 2 MySQL 8 thật), JaCoCo báo cáo thành công |
+
+### Rủi ro còn lại sau Giai đoạn 2
+- `MysqlTrackingDao` và `MysqlGradeApprovalStore` sẽ được đưa vào bộ **contract test** chung ở Giai đoạn 4 để kiểm tra toàn diện mọi method giữa `Demo` và `MySQL`.
+- Các mục bảo mật (rate limit REST/RMI, email hard-code `lenguyenhai43@gmail.com`, session store bền, XSS `innerHTML`, fail-closed production) sẽ xử lý ở Giai đoạn 3.
+

@@ -132,9 +132,15 @@ public final class MysqlStore implements WorkflowStore {
              ) AS sv,
              EXISTS(SELECT 1 FROM vai_tro_theo_pham_vi v WHERE v.id_tai_khoan=t.id_tai_khoan
                     AND v.ma_vai_tro='TRUONG_KHOA' AND v.id_don_vi IS NOT NULL
-            """ + ACTIVE + ") AS tk FROM tai_khoan t WHERE t.trang_thai='HOAT_DONG' AND " + column + "=?";
-        return query(sql, r -> new Account(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
-                r.getBoolean(5), r.getBoolean(6)), value).stream().findFirst().orElse(null);
+            """ + ACTIVE + ") AS tk, t.ten_dang_nhap FROM tai_khoan t WHERE t.trang_thai='HOAT_DONG' AND " + column + "=?";
+        boolean exactUsername = "t.ten_dang_nhap".equals(column);
+        return query(sql, r -> {
+            if (exactUsername && !java.util.Objects.equals(r.getString(7), value)) {
+                return null;
+            }
+            return new Account(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
+                    r.getBoolean(5), r.getBoolean(6));
+        }, value).stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
     }
 
     @Override public Round[] rounds(long accountId) throws SQLException {
