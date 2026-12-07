@@ -95,4 +95,51 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 - `JdbcSessionStore`: **76.4%** (42/55) · `OtpPasswordResetService`: **73.1%** (98/134) · `AuthApiController`: **67.2%** (45/67) · `WorkflowPipeline`: **60.0%** (24/40)
 - **Toàn bộ `:server`**: **3531 / 9196 (38.4%)** (tăng từ 0% ở GĐ0 → 35.7% ở GĐ1 → 38.4% ở GĐ3).
 
+---
+
+## Bước 0 (Bổ sung sau GĐ3 — phạm vi Swing + Socket) & Giai đoạn 4 — Kiến trúc & Tách lớp (Hoàn thành)
+
+### Phạm vi tuân thủ
+- **Không** sửa `server/src/main/resources/static/**`, `@RestController`, `SecurityHeadersFilter`, cookie `QLTT_SESSION`.
+- **Không** xóa kênh nào (`REST`, `RMI`, `9090/9091`), **không** xóa file/tài liệu/nhánh, **không** dùng MySQL cổng `3306` trên máy host.
+
+### Commits (mỗi việc nhỏ một commit)
+- `f0bb23a` `security(socket): lock rate limit by username+IP and ignore untrusted X-Forwarded-For` (`LoginRateLimiter`, `RequestDispatcher`, `LoginRateLimiterTest`)
+- `d04daab` `chore(db): add controlled Flyway baselineOnMigrate, upgrade guide, and legacy SQL notices` (`application.properties`, `docs/FLYWAY_UPGRADE.md`, chú thích đầu 8 file `database/*.sql`)
+- `6af41b9` `ci: move OWASP dependency-check to separate weekly workflow and skip cleanly without NVD_API_KEY`
+- `aa8f6fe` `docs: add Swing client channel inventory (HTTP/RMI/legacy socket audit)` (`docs/CLIENT_CHANNEL_INVENTORY.md`)
+- `2fc4930` `fix(mysql,socket): fix same-day role CHECK violation, credit threshold NPE, and update payload id field`
+- `05cbe27` `test(contract): add shared DemoStore and MySQL 8 socket contract tests`
+- `72bdc45` `refactor(tracking): extract MysqlTrackingIncidentDao bounded context from MysqlTrackingDao`
+- `793938d` `refactor(tracking): extract MysqlTrackingScheduleLogDao bounded context from MysqlTrackingDao`
+- `b6facd0` `refactor(tracking): extract MysqlTrackingEvaluationDao bounded context from MysqlTrackingDao`
+- `df1831f` `fix(demo): resolve studentId via studentProfiles in DemoStore.saveEligibility for MySQL parity`
+- `4dc1dc5` `test(contract): expand Demo vs MySQL 8 contract tests to full dossier lifecycle (86.5% MysqlStore coverage)`
+- `28bf31c` `refactor(mysql): extract MysqlCreditNotificationDao bounded context from MysqlStore`
+- `214a0f0` `refactor(mysql): extract MysqlAccountStudentOrgDao bounded context from MysqlStore`
+- `dbcf0b1` `refactor(demo): extract DemoCreditNotificationStore bounded context from DemoStore`
+
+### Lệch hành vi & lỗi thật đã phát hiện qua Contract Test (Demo vs MySQL 8)
+1. **`MysqlStore.updateManagedAccount`:** `UPDATE vai_tro_theo_pham_vi SET hieu_luc_den=DATE_SUB(CURRENT_DATE, INTERVAL 1 DAY)` vi phạm `CHECK (hieu_luc_den IS NULL OR hieu_luc_den >= hieu_luc_tu)` trên MySQL 8 khi cập nhật tài khoản tạo trong cùng ngày → sửa bằng xóa dòng `hieu_luc_tu >= CURRENT_DATE` và chỉ đóng dòng `hieu_luc_tu < CURRENT_DATE`.
+2. **`MysqlStore.listStudentCredits`:** phép toán ba ngôi `r.getObject(7) == null ? envDefault : r.getInt(7)` gây `NullPointerException` do auto-unboxing khi `envDefault == null` → sửa thành `Integer.valueOf(r.getInt(7))`.
+3. **`WorkflowSocketHandlers.updateAccount` & `updateStudent`:** `treeToValue(payload, Draft.class)` lỗi `UnrecognizedPropertyException` với trường `"id"` → loại bỏ `"id"` trên bản sao `ObjectNode` trước khi map.
+4. **`DemoStore.saveEligibility`:** tra cứu trực tiếp `byId(draft.studentId())` thay vì qua `studentProfiles.get(draft.studentId())` nên thất bại với sinh viên tạo mới (`studentId != accountId`), lệch với `MysqlStore` → đã sửa đồng bộ.
+
+### Lệnh đã chạy & kết quả thật (GĐ4)
+| Lệnh | Exit | Kết quả thật |
+|---|---|---|
+| `.\gradlew.bat :server:test --tests "*StoreContractTest*" :server:jacocoTestReport --rerun-tasks --console=plain` | 0 | **12/12 PASSED** (`DemoStoreContractTest` 6/6 + `MysqlStoreContractTest` 6/6 trên MySQL 8.0.40 thật) |
+| `.\gradlew.bat build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` *(chạy lại sau mỗi bước tách DAO)* | 0 | **42/42 JUnit 5 PASSED** + `academicWindowsUiSmoke` PASS + `roleUiRbacSmoke` PASS (`BUILD SUCCESSFUL in 4m 57s`) |
+
+### Số liệu trước / sau Giai đoạn 4 (số dòng không tính dòng trống & JaCoCo LINE coverage thật)
+| Lớp gốc | Dòng trước | Dòng sau | Lớp bounded context đã tách | Coverage JaCoCo thật |
+|---|---:|---:|---|---:|
+| `MysqlTrackingDao.java` | 1210 | **467** (-61.4%) | `MysqlTrackingIncidentDao` (123), `MysqlTrackingScheduleLogDao` (319), `MysqlTrackingEvaluationDao` (503) | 89.4% / 94.0% / 91.2% / 89.0% |
+| `MysqlStore.java` | 1525 | **1019** (-33.2%) | `MysqlCreditNotificationDao` (360), `MysqlAccountStudentOrgDao` (339) | **86.5%** (tăng từ 47.8%) |
+| `DemoStore.java` | 910 | **754** (-17.1%) | `DemoCreditNotificationStore` (221) | **86.1%** (tăng từ 73.0%) |
+
+### Rủi ro còn lại sau Giai đoạn 4
+- Còn 3 mục trong `client/src/main` chưa đi qua cổng `9443` (`WorkflowWindow.java` HTTP multipart/fallback, `DocumentClientMain.java` 9090, `GradeClientMain.java` 9091) — đã liệt kê tại [CLIENT_CHANNEL_INVENTORY.md](CLIENT_CHANNEL_INVENTORY.md) và [CHANNEL_CONSOLIDATION.md](CHANNEL_CONSOLIDATION.md), chờ chủ dự án quyết định.
+
+
 
