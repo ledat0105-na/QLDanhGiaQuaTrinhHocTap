@@ -234,7 +234,7 @@ public final class RequestDispatcher {
         String passwordStr = text(payload, "password");
         char[] password = passwordStr == null ? new char[0] : passwordStr.toCharArray();
         try {
-            Session session = authAndCore.login(username, password);
+            Session session = authAndCore.login(username, password, remoteIp, false);
             rateLimiter.recordSuccess(remoteIp, username);
             sessionManager.bindAuthenticatedUser(clientId, username, session);
             events.onUserAuthenticated(clientId, remoteIp, session.accountId(), username, session.role());

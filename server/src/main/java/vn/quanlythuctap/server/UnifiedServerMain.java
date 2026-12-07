@@ -137,7 +137,12 @@ public final class UnifiedServerMain {
             default -> throw new IllegalArgumentException("INTERNSHIP_MODE phải là demo hoặc mysql.");
         }
 
-        InternshipController coreController = new InternshipController(store);
+        vn.quanlythuctap.server.model.ProductionSafetyGuard.validate(
+                appEnv.name(), mode, tlsEnabled, dbUrl, store);
+
+        InternshipController coreController = "mysql".equals(mode)
+                ? new InternshipController(store, new vn.quanlythuctap.server.model.JdbcSessionStore(dbUrl, dbUser, dbPass), new LoginRateLimiter())
+                : new InternshipController(store);
         DocumentService documentService = new DocumentService(store, store.documents());
         GradeService gradeService = new GradeService(store, new GradeRepository(new ObjectMapper(), dbUrl, dbUser, dbPass));
         TrackingStore trackingStore = TrackingConfig.create(mode, store, dbUrl, dbUser, dbPass);

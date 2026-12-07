@@ -1,47 +1,79 @@
 package vn.quanlythuctap.server.controller;
 
 import java.rmi.RemoteException;
+import java.rmi.server.RemoteServer;
+import java.rmi.server.ServerNotActiveException;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.InternshipRemote;
+import vn.quanlythuctap.server.model.InMemorySessionStore;
 import vn.quanlythuctap.server.model.InternshipStore.Account;
 import vn.quanlythuctap.server.model.Passwords;
+import vn.quanlythuctap.server.model.SessionStore;
 import vn.quanlythuctap.server.model.WorkflowStore;
 import vn.quanlythuctap.server.model.WorkflowStore.*;
+import vn.quanlythuctap.server.socket.LoginRateLimiter;
 
 public final class InternshipController implements InternshipRemote {
-    private record Login(long accountId, Instant expiresAt) {}
     @FunctionalInterface private interface Action<T> { T run() throws SQLException, BusinessException; }
 
     private static final System.Logger LOGGER = System.getLogger(InternshipController.class.getName());
     private final WorkflowStore store;
-    private final ConcurrentHashMap<String, Login> sessions = new ConcurrentHashMap<>();
+    private final SessionStore sessions;
+    private final LoginRateLimiter rateLimiter;
     private final String absentAccountHash = Passwords.encode(UUID.randomUUID().toString().toCharArray());
 
-    public InternshipController(WorkflowStore store) { this.store = store; }
+    public InternshipController(WorkflowStore store) {
+        this(store, new InMemorySessionStore(), new LoginRateLimiter());
+    }
+
+    public InternshipController(WorkflowStore store, SessionStore sessions, LoginRateLimiter rateLimiter) {
+        this.store = store;
+        this.sessions = sessions == null ? new InMemorySessionStore() : sessions;
+        this.rateLimiter = rateLimiter == null ? new LoginRateLimiter() : rateLimiter;
+    }
 
     @Override public Session login(String username, char[] password) throws RemoteException, BusinessException {
+        String remoteIp;
+        try {
+            remoteIp = RemoteServer.getClientHost();
+        } catch (ServerNotActiveException ignored) {
+            remoteIp = "local";
+        }
+        return login(username, password, remoteIp, true);
+    }
+
+    public Session login(String username, char[] password, String remoteIp) throws RemoteException, BusinessException {
+        return login(username, password, remoteIp, true);
+    }
+
+    public Session login(String username, char[] password, String remoteIp, boolean enforceRateLimit)
+            throws RemoteException, BusinessException {
+        String ip = (remoteIp == null || remoteIp.isBlank()) ? "unknown" : remoteIp.trim();
         try {
             return run(() -> {
+                if (enforceRateLimit && rateLimiter.isBlocked(ip, username)) {
+                    throw new BusinessException("Bạn đã đăng nhập sai quá số lần quy định. Vui lòng thử lại sau ít phút.");
+                }
                 String user = field(username, "Tên đăng nhập", 100, true);
-                if (password == null || password.length == 0)
+                if (password == null || password.length == 0) {
+                    if (enforceRateLimit) rateLimiter.recordFailure(ip, user);
                     throw new BusinessException("Thông tin đăng nhập không hợp lệ.");
+                }
                 Account account = store.byUsername(user);
                 boolean match = Passwords.matches(password, account == null ? absentAccountHash : account.hash());
-                if (account == null || account.role().isBlank() || !match)
+                if (account == null || account.role().isBlank() || !match) {
+                    if (enforceRateLimit) rateLimiter.recordFailure(ip, user);
                     throw new BusinessException("Thông tin đăng nhập không hợp lệ.");
-                Instant now = Instant.now();
-                sessions.entrySet().removeIf(e -> !e.getValue().expiresAt.isAfter(now));
-                String token = UUID.randomUUID().toString();
-                sessions.put(token, new Login(account.id(), now.plus(Duration.ofHours(2))));
+                }
+                if (enforceRateLimit) rateLimiter.recordSuccess(ip, user);
+                String token = sessions.create(account.id(), Duration.ofHours(2));
                 return new Session(token, account.id(), account.name(), account.role(), account.student(), account.facultyHead());
             });
         } finally {
@@ -50,7 +82,11 @@ public final class InternshipController implements InternshipRemote {
     }
 
     @Override public void logout(String token) {
-        if (token != null) sessions.remove(token);
+        if (token != null) sessions.revoke(token);
+    }
+
+    public void revokeAllSessions(long accountId) {
+        sessions.revokeAllForAccount(accountId);
     }
 
     public Session currentSession(String token) throws RemoteException, BusinessException {
@@ -245,12 +281,12 @@ public final class InternshipController implements InternshipRemote {
     }
 
     private Account account(String token) throws BusinessException, SQLException {
-        Login session = token == null ? null : sessions.get(token);
-        if (session == null || !session.expiresAt.isAfter(Instant.now())) {
+        Long accountId = sessions.resolveAccountId(token).orElse(null);
+        if (accountId == null) {
             logout(token);
             throw new BusinessException("Phiên đã hết hạn. Hãy đăng nhập lại.");
         }
-        Account account = store.byId(session.accountId);
+        Account account = store.byId(accountId);
         if (account == null || account.role().isBlank()) {
             logout(token);
             throw new BusinessException("Tài khoản không còn quyền truy cập.");
