@@ -75,6 +75,7 @@ public final class RequestDispatcher {
     private volatile WorkflowSocketHandlers workflowHandlers;
     private volatile OtpPasswordResetService otpResetService;
     private volatile vn.quanlythuctap.server.report.ReportExportService reportExportService;
+    private volatile vn.quanlythuctap.server.report.ExecutiveDashboardService dashboardService;
     private volatile vn.quanlythuctap.server.monitoring.AuditLogService auditLogService;
     private volatile vn.quanlythuctap.server.notification.AsyncEmailNotificationService emailNotificationService =
             vn.quanlythuctap.server.notification.AsyncEmailNotificationService.fromEnv();
@@ -133,6 +134,7 @@ public final class RequestDispatcher {
         this.workflowHandlers = new WorkflowSocketHandlers(json, store, process, extensions, evidence, tracking);
         if (store != null) {
             this.reportExportService = new vn.quanlythuctap.server.report.ReportExportService(store, gradeService);
+            this.dashboardService = new vn.quanlythuctap.server.report.ExecutiveDashboardService(store);
         }
         if (store != null && this.otpResetService == null) {
             this.otpResetService = new OtpPasswordResetService(store);
@@ -504,6 +506,13 @@ public final class RequestDispatcher {
                         text(payload, "toDate"),
                         payload.path("page").asInt(0),
                         payload.path("pageSize").asInt(20));
+            }
+
+            case "EXECUTIVE_DASHBOARD" -> {
+                if (dashboardService == null) {
+                    throw new BusinessException("Dịch vụ bảng điều khiển chưa được kích hoạt.");
+                }
+                yield dashboardService.build(actor);
             }
 
             case "EMAIL_PREF_GET" -> Map.of(
