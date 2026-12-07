@@ -9,6 +9,40 @@ allprojects {
 }
 subprojects {
     apply plugin: 'java'
+    apply plugin: 'jacoco'
+
+    dependencies {
+        testImplementation platform('org.junit:junit-bom:5.11.4')
+        testImplementation 'org.junit.jupiter:junit-jupiter'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        testImplementation 'org.assertj:assertj-core:3.27.2'
+    }
+
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        systemProperty 'file.encoding', 'UTF-8'
+        environment 'INTERNSHIP_PASS_THRESHOLD', System.getenv('INTERNSHIP_PASS_THRESHOLD') ?: '5.0'
+        testLogging {
+            events 'passed', 'skipped', 'failed'
+        }
+    }
+
+    jacoco {
+        toolVersion = '0.8.12'
+    }
+
+    tasks.named('jacocoTestReport', JacocoReport).configure {
+        dependsOn tasks.named('test')
+        reports {
+            xml.required = true
+            html.required = true
+        }
+    }
+
+    tasks.named('test').configure {
+        finalizedBy tasks.named('jacocoTestReport')
+    }
+
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
         options.release = 17
