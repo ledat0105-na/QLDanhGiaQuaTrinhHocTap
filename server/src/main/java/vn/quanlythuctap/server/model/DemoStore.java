@@ -477,12 +477,14 @@ public final class DemoStore implements WorkflowStore {
     public synchronized EligibilityResult saveEligibility(long actorAccountId, long roundId,
                                                           EligibilityDraft draft) throws BusinessException {
         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
-        Account student = byId(draft.studentId());
+        StudentProfile profile = studentProfiles.get(draft.studentId());
+        Account student = profile != null ? byId(profile.accountId()) : byId(draft.studentId());
         if (student == null || !student.student()) throw new BusinessException("Không tìm thấy sinh viên.");
+        long ownerAccountId = student.id();
         PlanRound round = planRounds.stream().filter(item -> item.id() == roundId).findFirst().orElse(null);
         if (round == null)
             throw new BusinessException("Không tìm thấy đợt thực tập.");
-        if (records.stream().anyMatch(entry -> entry.owner() == draft.studentId()
+        if (records.stream().anyMatch(entry -> entry.owner() == ownerAccountId
                 && entry.dossier().round().equals(round.name())))
             throw new BusinessException("Không thể sửa kết quả xét sau khi sinh viên đã nộp hồ sơ.");
         var details = new ArrayList<Criterion>();
@@ -490,10 +492,10 @@ public final class DemoStore implements WorkflowStore {
         for (var criterion : draft.criteria())
             details.add(new Criterion(criterionId++, criterion.name(), criterion.threshold(),
                     criterion.comparedValue(), criterion.evidence(), criterion.passed(), LocalDateTime.now()));
-        String code = "SV" + String.format("%04d", student.id());
+        String code = profile != null ? profile.studentCode() : "SV" + String.format("%04d", student.id());
         var result = new EligibilityResult(draft.studentId(), roundId, draft.studentId(), code, student.name(),
                 draft.eligible() ? "DAT" : "KHONG_DAT", draft.reason(), LocalDateTime.now(), List.copyOf(details));
-        eligibility.put(roundId + ":" + draft.studentId(), result);
+        eligibility.put(roundId + ":" + ownerAccountId, result);
         return result;
     }
 
