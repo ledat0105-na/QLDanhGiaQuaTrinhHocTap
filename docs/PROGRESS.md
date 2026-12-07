@@ -141,5 +141,31 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 ### Rủi ro còn lại sau Giai đoạn 4
 - Còn 3 mục trong `client/src/main` chưa đi qua cổng `9443` (`WorkflowWindow.java` HTTP multipart/fallback, `DocumentClientMain.java` 9090, `GradeClientMain.java` 9091) — đã liệt kê tại [CLIENT_CHANNEL_INVENTORY.md](CLIENT_CHANNEL_INVENTORY.md) và [CHANNEL_CONSOLIDATION.md](CHANNEL_CONSOLIDATION.md), chờ chủ dự án quyết định.
 
+---
+
+## Giai đoạn 5 — Vận hành (chỉ Socket 9443, hoàn thành)
+
+### Commits
+- `233f3b6` `ops(docker): add non-root socket-only Dockerfile, docker-compose.yml, .env.example, and SocketHealthCheck`
+- `16e6b0a` `ops(logging): add request-id MDC/DbMonitor correlation and masked JSON monitoring logs`
+- `ec5115d` `ops(backup): add real MySQL 8 mysqldump/restore test and backup/rollback runbook`
+- `91d4fa3` `docs(ops): rewrite concise README, move task catalog to docs/TASK_CATALOG.md, and index all reports in docs/README.md`
+- *(commit hiện tại)* `fix(socket): make SLF4J MDC optional for minimal client smoke classpath` & cập nhật `docs/PROGRESS.md`
+
+### Lệnh đã chạy & kết quả thật (GĐ5)
+| Lệnh | Exit | Kết quả thật |
+|---|---|---|
+| `docker compose --env-file .env.example config --quiet` | 0 | `COMPOSE_EXIT=0` (cấu hình `app` + `mysql:8.0.40` hợp lệ, chỉ mở cổng `9443`, không mở `8080`, không có mật khẩu thật) |
+| `.\gradlew.bat :server:test --tests "*SocketOperationsTest*" --rerun-tasks --console=plain` | 0 | **2/2 PASSED** (`SocketHealthCheck` `PING` → `pong: true`, log JSON có `requestId` + che `password`/`token`/`Bearer`) |
+| `.\gradlew.bat :server:test --tests "*MysqlBackupRestoreTest*" --rerun-tasks --console=plain` | 0 | **1/1 PASSED** (`mysqldump --single-transaction` + restore vào database sạch `ql_thuctap_restored` trên MySQL 8.0.40 thật) |
+| `.\gradlew.bat build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | 0 | `BUILD SUCCESSFUL in 5m 45s` — **45/45 JUnit 5 PASSED** (gồm MySQL 8.0.40 thật) + `academicWindowsUiSmoke` PASS + `roleUiRbacSmoke` PASS |
+| `git diff --name-only 3f6ce5f..HEAD -- server/src/main/resources/static server/src/main/java/vn/quanlythuctap/server/web` | 0 | **0 file bị sửa** (tuân thủ tuyệt đối phạm vi Swing + Socket) |
+
+### Tổng kết trước / sau toàn dự án (GĐ0 → GĐ5)
+- **Số test JUnit 5 chạy tự động trong `gradlew build`:** `0` (GĐ0) → **45 test PASSED** (GĐ5, gồm 12 contract test Demo/MySQL 8, 2 Flyway MySQL 8 integration, 1 backup/restore MySQL 8 thật, 2 socket ops, 5 bảo mật, 10 core smoke, 13 unit test lõi).
+- **Coverage JaCoCo LINE toàn module `:server`:** `0%` (GĐ0) → `35.7%` (GĐ1) → `38.4%` (GĐ3) → **61.8%** (`5832 / 9442` dòng, GĐ5).
+- **Kích thước 3 lớp lớn (dòng không tính dòng trống):** `MysqlTrackingDao` `1210 → 467`, `MysqlStore` `1525 → 1019`, `DemoStore` `910 → 754`.
+
+
 
 
