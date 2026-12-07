@@ -56,7 +56,7 @@ public final class OtpPasswordResetService {
         }
         ManagedAccount account = store.listManagedAccounts().stream()
                 .filter(a -> "HOAT_DONG".equals(a.status()))
-                .filter(a -> a.username().equalsIgnoreCase(username))
+                .filter(a -> a.username().equals(username))
                 .findFirst()
                 .orElse(null);
         if (account == null || account.email() == null || !account.email().trim().equalsIgnoreCase(email)) {
@@ -65,7 +65,7 @@ public final class OtpPasswordResetService {
 
         String code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
         Instant expiresAt = clock.instant().plusSeconds(OTP_TTL_SECONDS);
-        String key = account.username().toLowerCase(Locale.ROOT);
+        String key = account.username();
         pendingOtps.put(key, new OtpEntry(account.id(), account.username(), account.email().trim(), code, expiresAt, 0));
 
         boolean smtpSent = trySendGmailOtp(account.email().trim(), account.username(), code);
@@ -89,7 +89,7 @@ public final class OtpPasswordResetService {
         if (username.isEmpty() || !otp.matches("\\d{6}")) {
             throw new IllegalArgumentException("Mã OTP phải gồm đúng 6 chữ số.");
         }
-        String key = username.toLowerCase(Locale.ROOT);
+        String key = username;
         OtpEntry entry = pendingOtps.get(key);
         if (entry == null) {
             throw new BusinessException("Chưa có yêu cầu OTP hoặc mã OTP đã hết hiệu lực. Vui lòng gửi lại mã.");
@@ -124,7 +124,7 @@ public final class OtpPasswordResetService {
                 throw new IllegalArgumentException("Thiếu phiên xác thực đặt lại mật khẩu.");
             }
             ResetEntry entry = resetTokens.get(token);
-            if (entry == null || !entry.username().equalsIgnoreCase(username)) {
+            if (entry == null || !entry.username().equals(username)) {
                 throw new BusinessException("Phiên đặt lại mật khẩu không hợp lệ hoặc đã được sử dụng.");
             }
             if (clock.instant().isAfter(entry.expiresAt())) {
