@@ -7,7 +7,9 @@ COPY gradlew gradlew.bat settings.gradle build.gradle ./
 COPY gradle ./gradle
 COPY common ./common
 COPY server ./server
-RUN chmod +x ./gradlew \
+RUN mkdir -p client \
+    && sed -i 's/\r$//' ./gradlew \
+    && chmod +x ./gradlew \
     && ./gradlew :server:jar :server:copyRuntimeLibs -x test --no-daemon --console=plain
 
 FROM eclipse-temurin:17-jre-jammy AS runtime
