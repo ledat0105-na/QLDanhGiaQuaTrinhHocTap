@@ -5,40 +5,35 @@
 
 ---
 
-## 1. Hiện trạng kênh giao tiếp
+## 1. Hiện trạng kênh giao tiếp (cập nhật sau GĐ4)
 
 | Kênh | Cổng | Trạng thái hiện tại | Vai trò trong kiến trúc mục tiêu |
 |---|---:|---|---|
-| **Unified TLS Socket Gateway** (`UnifiedSocketServer` + `RequestDispatcher` + `ProtocolEnvelope`) | `9443` | **Kênh chính** của hầu hết màn hình Swing (`LoginWindow`, `InternshipWindow`, `AcademicCatalogWindow`, `CourseClassWindow`, `ClassRosterWindow`, `TrackingWindow`, `GradeApprovalWindow`, `WorkflowWindow` phần chính) | **Kênh duy nhất cho toàn bộ ứng dụng Swing** |
-| **HTTP REST (`@RestController` + Web UI)** | `8080` | Đang hoạt động song song (đã hardening ở GĐ3) | **Ngoài phạm vi — giữ nguyên**, không xóa |
-| **Java RMI** (`RmiRegistry` / `InternshipRemote`) | `1099` | Đã không còn lời gọi nào trong `client/src/main` (chỉ còn server + `RmiSmoke` tương thích) | **Ngừng phát triển mới → Giai đoạn loại bỏ có kiểm soát** sau khi xác nhận không còn bên thứ 3 phụ thuộc |
-| **Legacy Raw Socket Tài liệu** (`DocumentServerMain` / `DocumentClientMain`) | `9090` | Còn `client/.../DocumentClientMain.java` độc lập | **Hợp nhất vào 9443** (action `DOC_*` trên `UnifiedSocketServer` đã có sẵn) |
-| **Legacy Raw Socket Điểm** (`GradeServerMain` / `GradeClientMain`) | `9091` | Còn `client/.../GradeClientMain.java` độc lập | **Hợp nhất vào 9443** (action `GRADE_*` trên `UnifiedSocketServer` đã có sẵn) |
+| **Unified TLS Socket Gateway** (`UnifiedSocketServer` + `RequestDispatcher` + `ProtocolEnvelope`) | `9443` | **ĐÃ HỢP NHẤT TOÀN BỘ SWING** (`LoginWindow`, `InternshipWindow`, `AcademicCatalogWindow`, `CourseClassWindow`, `ClassRosterWindow`, `TrackingWindow`, `GradeApprovalWindow`, `WorkflowWindow` kể cả upload/download minh chứng chunked, `GradeClientMain` qua `UnifiedGradeClient`, `DocumentClientMain` qua `UnifiedDocumentClient`, `AuditLogWindow`, `ExecutiveDashboardWindow`, `SessionManagementWindow`) | **Kênh duy nhất cho toàn bộ ứng dụng Swing** |
+| **HTTP REST (`@RestController` + Web UI)** | `8080` | Đang hoạt động song song (đã hardening ở GĐ3, không chạm vào từ GĐ4 trở đi) | **Ngoài phạm vi — giữ nguyên**, không xóa |
+| **Java RMI** (`RmiRegistry` / `InternshipRemote`) | `1099` | Không còn lời gọi nào trong `client/src/main` (giữ server + `RmiSmoke` tương thích) | **Ngừng phát triển mới**; đóng cổng trên production |
+| **Legacy Raw Socket Tài liệu** (`DocumentServerMain` / `DocumentClientMain`) | `9090` | **ĐÃ CHUYỂN `DocumentClientMain` sang `9443`** (`UnifiedDocumentClient`); server `9090` đã gắn `@Deprecated` + cảnh báo log (chưa xóa, giữ `vanbanSmoke` xanh) | **Đã thay thế bởi `9443` (`DOC_*`)**; chỉ giữ cho tương thích ngược |
+| **Legacy Raw Socket Điểm** (`GradeServerMain` / `GradeClientMain`) | `9091` | **ĐÃ CHUYỂN `GradeClientMain` sang `9443`** (`UnifiedGradeClient`); server `9091` đã gắn `@Deprecated` + cảnh báo log (chưa xóa, giữ `nhapDiemSmoke` xanh) | **Đã thay thế bởi `9443` (`GRADE_*`)**; chỉ giữ cho tương thích ngược |
 
 Chi tiết kiểm kê từng file trong `client/` xem tại [CLIENT_CHANNEL_INVENTORY.md](CLIENT_CHANNEL_INVENTORY.md).
 
 ---
 
-## 2. Các hạng mục còn lại cần quyết định trước khi di trú (KHÔNG tự ý chuyển)
+## 2. Trạng thái 3 điểm di trú đã hoàn tất
 
-Theo kiểm kê ở [CLIENT_CHANNEL_INVENTORY.md](CLIENT_CHANNEL_INVENTORY.md), còn đúng **3 điểm** trong `client/src/main` chưa đi hoàn toàn qua cổng `9443`:
-
-1. **`WorkflowWindow.java` (HTTP `HttpClient`)**:
-   - Đang dùng HTTP cho **upload/download file minh chứng multipart** (`/api/minh-chung/...`) và một số nhánh fallback khi `socket == null`.
-   - *Phương án đề xuất:* Bổ sung action nhị phân/Base64 có giới hạn kích thước (ví dụ `EVIDENCE_UPLOAD` / `EVIDENCE_DOWNLOAD` ≤ 5 MB) trên `UnifiedSocketServer:9443` và bỏ fallback HTTP khi chạy chế độ socket thuần.
-2. **`DocumentClientMain.java` (Raw Socket `9090`)**:
-   - Công cụ dòng lệnh/cửa sổ độc lập cũ gọi trực tiếp cổng `9090`.
-   - *Phương án đề xuất:* Chuyển sang dùng `UnifiedSocketClient` cổng `9443` hoặc gắn cờ `@Deprecated` nếu không còn dùng trực tiếp.
-3. **`GradeClientMain.java` (Raw Socket `9091`)**:
-   - Công cụ độc lập cũ gọi trực tiếp cổng `9091`.
-   - *Phương án đề xuất:* Chuyển sang dùng `UnifiedSocketClient` cổng `9443` hoặc gắn cờ `@Deprecated`.
+1. **`WorkflowWindow.java` (upload/download minh chứng):**
+   - **ĐÃ HOÀN TẤT** (`53542c5`, `267b22a`): bổ sung truyền file minh chứng theo chunk có kiểm tra SHA-256, chống path traversal, giới hạn 10 MB và kiểm tra đuôi file (`EVIDENCE_UPLOAD_INIT`, `EVIDENCE_UPLOAD_CHUNK`, `EVIDENCE_UPLOAD_COMMIT`, `EVIDENCE_DOWNLOAD_INIT`, `EVIDENCE_DOWNLOAD_CHUNK`) qua `9443` (`SocketEvidenceTransferService` + `UnifiedEvidenceClient`), chuyển `WorkflowWindow.upload()` sang `9443` (đã chứng minh bởi `SocketEvidenceTransferTest` 2/2).
+2. **`DocumentClientMain.java` (Raw Socket `9090` → `9443`):**
+   - **ĐÃ HOÀN TẤT** (`e3d2182`): chuyển sang `UnifiedDocumentClient` qua `9443`, gắn `@Deprecated` + log cảnh báo cho cổng `9090` (đã chứng minh bởi `UnifiedGradeAndDocumentMigrationTest` + `vanbanSmoke`).
+3. **`GradeClientMain.java` (Raw Socket `9091` → `9443`):**
+   - **ĐÃ HOÀN TẤT** (`5a93b53`): chuyển sang `UnifiedGradeClient` qua `9443`, gắn `@Deprecated` + log cảnh báo cho cổng `9091` (đã chứng minh bởi `UnifiedGradeAndDocumentMigrationTest` + `nhapDiemSmoke`).
 
 ---
 
-## 3. Lộ trình hợp nhất theo 3 bước an toàn (không phá vỡ tương thích)
+## 3. Lộ trình vận hành trên production (không xóa mã nguồn legacy)
 
-| Bước | Nội dung | Điều kiện hoàn tất | Rollback |
+| Bước | Nội dung | Trạng thái | Rollback |
 |---|---|---|---|
-| **Bước A — Hoàn thiện 9443** | Bổ sung upload/download minh chứng qua `9443` (khi chủ dự án duyệt mục #1); giữ nguyên `8080`, `1099`, `9090`, `9091` chạy song song. | Contract test + Swing UI smoke pass với `8080` tắt hoàn toàn. | Đổi biến môi trường cấu hình client quay lại endpoint cũ. |
-| **Bước B — Đánh dấu ngừng phát triển kênh legacy** | Gắn cảnh báo log `[DEPRECATED]` khi có kết nối tới RMI (`1099`) và raw socket (`9090`, `9091`); chuyển mặc định khởi chạy sang `UnifiedServerMain` (chỉ mở `9443`). | 100% chức năng Swing hoạt động chỉ với `UnifiedServerMain:9443`. | Khởi chạy lại profile đầy đủ có bật `9090/9091/1099`. |
-| **Bước C — Đóng cổng legacy trên production** | Tắt mở cổng `1099`, `9090`, `9091` qua biến môi trường mặc định trên production (vẫn giữ mã nguồn cho đến khi xác nhận không còn nhu cầu tương thích ngược). | Giám sát 1 chu kỳ không có lưu lượng legacy. | Bật lại cờ env trong `docker-compose.yml` / `server.env`. |
+| **Bước A — Hoàn thiện 9443** | Upload/download minh chứng chunked + chuyển `GradeClientMain` & `DocumentClientMain` sang `9443`. | **ĐÃ XONG** | Dùng biến môi trường chuyển lại endpoint cũ nếu cần. |
+| **Bước B — Đánh dấu legacy** | Gắn `@Deprecated` + cảnh báo log cho `9090`/`9091`; `Dockerfile` & `docker-compose.yml` chỉ khởi chạy `UnifiedServerMain` và chỉ mở cổng `9443`. | **ĐÃ XONG** | Khởi chạy lại profile đầy đủ có bật `9090/9091/1099`. |
+| **Bước C — Giám sát trước khi gỡ bỏ** | Theo dõi 1 học kỳ production không có lưu lượng legacy rồi mới đề xuất xóa mã nguồn `9090`/`9091`/`1099` trong đợt phát hành sau. | **Chờ vận hành thực tế** | Không áp dụng (chưa xóa). |
