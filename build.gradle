@@ -1,6 +1,14 @@
 plugins {
     id 'org.springframework.boot' version '3.5.8' apply false
     id 'io.spring.dependency-management' version '1.1.7' apply false
+    id 'org.owasp.dependencycheck' version '12.1.0'
+}
+dependencyCheck {
+    formats = ['HTML', 'JSON']
+    failBuildOnCVSS = 7.0f
+    nvd {
+        apiKey = System.getProperty('nvdApiKey') ?: System.getenv('NVD_API_KEY') ?: ''
+    }
 }
 allprojects {
     group = 'vn.quanlythuctap'

@@ -53,4 +53,9 @@ class CoreSmokeJUnitTest {
     void phase91AcceptanceSmokePasses() throws Exception {
         Phase91AcceptanceSmoke.main(new String[0]);
     }
+
+    @Test
+    void courseGradeSmokePasses() throws Exception {
+        CourseGradeApiSmoke.main(new String[0]);
+    }
 }
