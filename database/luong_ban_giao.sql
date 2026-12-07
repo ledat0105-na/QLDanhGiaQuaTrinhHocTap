@@ -1,3 +1,4 @@
+﻿-- Đã thay thế bởi db/migration (Flyway); giữ lại để tham khảo, không xóa.
 -- Additive migration: run after the main schema. Does not reset existing records.
 USE quan_ly_thuc_tap;
 CREATE TABLE IF NOT EXISTS luong_ban_giao (

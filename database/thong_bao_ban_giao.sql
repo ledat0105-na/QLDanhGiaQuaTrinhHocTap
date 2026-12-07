@@ -1,3 +1,4 @@
+﻿-- Đã thay thế bởi db/migration (Flyway); giữ lại để tham khảo, không xóa.
 -- Bảng lưu thông báo bàn giao theo người nhận (Phương án 2)
 -- Tách riêng khỏi thong_bao_he_thong (dùng cho thông báo công khai của MysqlPublicContentStore).
 

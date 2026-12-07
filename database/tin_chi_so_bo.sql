@@ -1,3 +1,4 @@
+﻿-- Đã thay thế bởi db/migration (Flyway); giữ lại để tham khảo, không xóa.
 -- Migration an toàn cho Bước 1 (Nhập tín chỉ thủ công theo ngành/lớp & xác minh 2 cấp Phòng Đào tạo)
 -- Không thay đổi dữ liệu cũ, không gắn bắt buộc với id_dot.
 

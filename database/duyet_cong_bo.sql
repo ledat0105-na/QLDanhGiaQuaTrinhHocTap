@@ -1,3 +1,4 @@
+﻿-- Đã thay thế bởi db/migration (Flyway); giữ lại để tham khảo, không xóa.
 -- Chạy sau database/csdl_quan_ly_thuc_tap_sv.sql và database/lop_hoc_phan.sql trong database quan_ly_thuc_tap.
 -- Phân hệ TRA-01, TRA-02, TRA-03: Duyệt, công bố bảng điểm và thống kê kết quả học tập (Trương Văn Trà).
 -- Chỉ yêu cầu quyền SELECT, INSERT, UPDATE trên database.
