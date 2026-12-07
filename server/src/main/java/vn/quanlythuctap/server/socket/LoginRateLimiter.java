@@ -2,11 +2,13 @@ package vn.quanlythuctap.server.socket;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Thread-safe sliding-window anti-brute-force limiter for LOGIN attempts.
- * Tracks failures per (remoteIp + username) and per remoteIp with bounded memory.
+ * Locks strictly by (remoteIp + username) pair so one user's lock never blocks other users behind a shared NAT IP.
+ * Does not trust X-Forwarded-For unless the direct peer IP is explicitly configured in trustedProxies.
  */
 public final class LoginRateLimiter {
     private static final int MAX_ENTRIES = 5000;
@@ -34,14 +36,23 @@ public final class LoginRateLimiter {
 
     public boolean isBlocked(String remoteIp, String username) {
         long now = System.currentTimeMillis();
-        return isKeyBlocked(key(remoteIp, username), now) || isKeyBlocked(ipKey(remoteIp), now);
+        return isKeyBlocked(key(remoteIp, username), now);
     }
 
     public void recordFailure(String remoteIp, String username) {
         long now = System.currentTimeMillis();
         evictIfNeeded(now);
         increment(key(remoteIp, username), now, maxFailures);
-        increment(ipKey(remoteIp), now, maxFailures * 3);
+    }
+
+    public static String resolveClientIp(String socketRemoteIp, String xForwardedFor, Set<String> trustedProxies) {
+        String direct = (socketRemoteIp == null || socketRemoteIp.isBlank()) ? "unknown" : socketRemoteIp.trim();
+        if (xForwardedFor == null || xForwardedFor.isBlank()
+                || trustedProxies == null || !trustedProxies.contains(direct)) {
+            return direct;
+        }
+        String first = xForwardedFor.split(",")[0].trim();
+        return first.isEmpty() ? direct : first;
     }
 
     public void recordSuccess(String remoteIp, String username) {

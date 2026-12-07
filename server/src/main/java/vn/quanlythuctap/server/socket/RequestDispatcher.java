@@ -224,8 +224,9 @@ public final class RequestDispatcher {
 
     private Response handleLogin(String clientId, String remoteIp, String reqId, JsonNode payload, long startNs) {
         String username = text(payload, "username");
-        if (rateLimiter.isBlocked(remoteIp, username)) {
-            events.onSecurityEvent(clientId, remoteIp, username,
+        String effectiveIp = LoginRateLimiter.resolveClientIp(remoteIp, text(payload, "xForwardedFor"), trustedProxies());
+        if (rateLimiter.isBlocked(effectiveIp, username)) {
+            events.onSecurityEvent(clientId, effectiveIp, username,
                     "Tạm khóa đăng nhập do thử sai nhiều lần.", ErrorCode.RATE_LIMITED.name());
             return finish(clientId, reqId, "LOGIN", 0, username, startNs,
                     Response.error(reqId, ErrorCode.RATE_LIMITED,
@@ -234,15 +235,15 @@ public final class RequestDispatcher {
         String passwordStr = text(payload, "password");
         char[] password = passwordStr == null ? new char[0] : passwordStr.toCharArray();
         try {
-            Session session = authAndCore.login(username, password, remoteIp, false);
-            rateLimiter.recordSuccess(remoteIp, username);
+            Session session = authAndCore.login(username, password, effectiveIp, false);
+            rateLimiter.recordSuccess(effectiveIp, username);
             sessionManager.bindAuthenticatedUser(clientId, username, session);
-            events.onUserAuthenticated(clientId, remoteIp, session.accountId(), username, session.role());
+            events.onUserAuthenticated(clientId, effectiveIp, session.accountId(), username, session.role());
             return finish(clientId, reqId, "LOGIN", session.accountId(), username, startNs,
                     Response.ok(reqId, session));
         } catch (BusinessException e) {
-            rateLimiter.recordFailure(remoteIp, username);
-            events.onSecurityEvent(clientId, remoteIp, username, "Đăng nhập thất bại: " + e.getMessage(),
+            rateLimiter.recordFailure(effectiveIp, username);
+            events.onSecurityEvent(clientId, effectiveIp, username, "Đăng nhập thất bại: " + e.getMessage(),
                     ErrorCode.UNAUTHORIZED.name());
             return finish(clientId, reqId, "LOGIN", 0, username, startNs,
                     Response.error(reqId, ErrorCode.UNAUTHORIZED, e.getMessage()));
@@ -254,6 +255,15 @@ public final class RequestDispatcher {
         } finally {
             java.util.Arrays.fill(password, '\0');
         }
+    }
+
+    private static Set<String> trustedProxies() {
+        String raw = System.getProperty("trusted.proxies", System.getenv("TRUSTED_PROXIES"));
+        if (raw == null || raw.isBlank()) return Set.of();
+        return java.util.Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(java.util.stream.Collectors.toSet());
     }
 
     private Response handleForgotPassword(
