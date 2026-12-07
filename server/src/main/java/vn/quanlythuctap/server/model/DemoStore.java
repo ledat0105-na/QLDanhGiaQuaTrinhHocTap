@@ -107,14 +107,14 @@ public final class DemoStore implements WorkflowStore {
                 "demo_gv","demo_gv2","demo_pdt","demo_ctsv","demo_truongkhoa","demo_phokhoa","demo_admin","demo_baoluu",
                 "demo_donvi","demo_tiepnhan","demo_quanlytt","demo_huongdan")) {
             Account account = accounts.get(username);
-            managedAccounts.put(account.id(), new ManagedAccount(account.id(), username, account.name(), username + "@example.edu.vn",
+            managedAccounts.put(account.id(), new ManagedAccount(account.id(), username, account.name(), "lenguyenhai43@gmail.com",
                     account.role(), "HOAT_DONG", account.student() || account.facultyHead() ? 1L : null,
                     List.of("DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN").contains(account.role()) ? 1L : null));
         }
         for (int i=1; i<=10; i++) {
             Account account=accounts.get("demo"+String.format("%02d",i));
             studentProfiles.put((long)i,new StudentProfile(i,account.id(),"demo"+String.format("%02d",i),account.name(),
-                    "demo"+String.format("%02d",i)+"@example.edu.vn","SV2025"+String.format("%04d",i),1,
+                    "lenguyenhai43@gmail.com","SV2025"+String.format("%04d",i),1,
                     "Khoa mẫu","CTK"+String.format("%02d",i),"Công nghệ thông tin",LocalDate.of(2005,1,1).plusDays(i),
                     "DANG_HOC","HOAT_DONG"));
         }
@@ -122,7 +122,7 @@ public final class DemoStore implements WorkflowStore {
         String[] roles={"GIAO_VU","HANH_CHINH","PHO_PHONG_DAO_TAO","PHO_PHONG_CTSV","BAN_GIAM_HIEU"};
         for(int i=0;i<names.length;i++) {
             long id=23+i;accounts.put(names[i],new Account(id,names[i],hash,roles[i],false,false));
-            managedAccounts.put(id,new ManagedAccount(id,names[i],names[i],names[i]+"@example.invalid",roles[i],"HOAT_DONG",i==0?1L:null,null));
+            managedAccounts.put(id,new ManagedAccount(id,names[i],names[i],"lenguyenhai43@gmail.com",roles[i],"HOAT_DONG",i==0?1L:null,null));
         }
         var deputy=managedAccounts.get(18L);managedAccounts.put(18L,new ManagedAccount(deputy.id(),deputy.username(),deputy.fullName(),deputy.email(),deputy.role(),deputy.status(),1L,null));
         for(long student=1;student<=10;student++)if(student!=2) {
