@@ -76,6 +76,7 @@ public final class RequestDispatcher {
     private volatile OtpPasswordResetService otpResetService;
     private volatile vn.quanlythuctap.server.report.ReportExportService reportExportService;
     private volatile vn.quanlythuctap.server.report.ExecutiveDashboardService dashboardService;
+    private volatile vn.quanlythuctap.server.report.BulkExcelImportService bulkImportService;
     private volatile vn.quanlythuctap.server.monitoring.AuditLogService auditLogService;
     private volatile vn.quanlythuctap.server.notification.AsyncEmailNotificationService emailNotificationService =
             vn.quanlythuctap.server.notification.AsyncEmailNotificationService.fromEnv();
@@ -135,6 +136,7 @@ public final class RequestDispatcher {
         if (store != null) {
             this.reportExportService = new vn.quanlythuctap.server.report.ReportExportService(store, gradeService);
             this.dashboardService = new vn.quanlythuctap.server.report.ExecutiveDashboardService(store);
+            this.bulkImportService = new vn.quanlythuctap.server.report.BulkExcelImportService(store, gradeService);
         }
         if (store != null && this.otpResetService == null) {
             this.otpResetService = new OtpPasswordResetService(store);
@@ -513,6 +515,16 @@ public final class RequestDispatcher {
                     throw new BusinessException("Dịch vụ bảng điều khiển chưa được kích hoạt.");
                 }
                 yield dashboardService.build(actor);
+            }
+
+            case "IMPORT_STUDENTS_EXCEL" -> {
+                if (bulkImportService == null) throw new BusinessException("Dịch vụ nhập Excel chưa được kích hoạt.");
+                yield bulkImportService.importStudents(actor, text(payload, "dataBase64"), payload.path("commit").asBoolean(false));
+            }
+            case "IMPORT_GRADES_EXCEL" -> {
+                if (bulkImportService == null) throw new BusinessException("Dịch vụ nhập Excel chưa được kích hoạt.");
+                yield bulkImportService.importGrades(actor, reqLong(payload, "roundId"), reqLong(payload, "revision"),
+                        text(payload, "dataBase64"), payload.path("commit").asBoolean(false));
             }
 
             case "EMAIL_PREF_GET" -> Map.of(
