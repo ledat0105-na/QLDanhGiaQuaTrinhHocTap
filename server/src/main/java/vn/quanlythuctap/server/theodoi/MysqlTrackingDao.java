@@ -36,19 +36,20 @@ final class MysqlTrackingDao implements TrackingStore {
         AND (p.ngay_ket_thuc IS NULL OR p.ngay_ket_thuc >= CURRENT_DATE)
         """;
 
-    private record DossierContext(
+    record DossierContext(
             long dossierId, long roundId, long departmentId, long studentAccountId,
             Long organisationId, Long advisorAccountId, String status,
             LocalDate actualStart, LocalDate actualEnd, LocalDate roundStart, LocalDate roundEnd) {}
 
-    @FunctionalInterface private interface Mapper<T> { T map(ResultSet r) throws SQLException; }
-    @FunctionalInterface private interface TxWork<T> { T apply(Connection c) throws SQLException, BusinessException; }
+    @FunctionalInterface interface Mapper<T> { T map(ResultSet r) throws SQLException; }
+    @FunctionalInterface interface TxWork<T> { T apply(Connection c) throws SQLException, BusinessException; }
 
     private final String url;
     private final String user;
     private final String password;
     private final WorkflowStore workflow;
     private final WorkflowPipeline pipeline;
+    private final MysqlTrackingIncidentDao incidentDao = new MysqlTrackingIncidentDao(this);
 
     MysqlTrackingDao(String url, String user, String password) {
         this.url = url;
@@ -57,11 +58,11 @@ final class MysqlTrackingDao implements TrackingStore {
         this.workflow=new MysqlStore(url,user,password);this.pipeline=workflow.pipeline();
     }
 
-    private Connection open() throws SQLException {
+    Connection open() throws SQLException {
         return vn.quanlythuctap.server.monitoring.DbMonitor.connect(url, user, password, "TrackingDao");
     }
 
-    private static PreparedStatement stmt(Connection c, String sql, Object... args) throws SQLException {
+    static PreparedStatement stmt(Connection c, String sql, Object... args) throws SQLException {
         var p = c.prepareStatement(sql);
         try {
             for (int i = 0; i < args.length; i++) p.setObject(i + 1, args[i]);
@@ -72,7 +73,7 @@ final class MysqlTrackingDao implements TrackingStore {
         }
     }
 
-    private <T> List<T> query(Connection c, String sql, Mapper<T> mapper, Object... args) throws SQLException {
+    <T> List<T> query(Connection c, String sql, Mapper<T> mapper, Object... args) throws SQLException {
         List<T> rows = new ArrayList<>();
         try (var p = stmt(c, sql, args); var r = p.executeQuery()) {
             while (r.next()) rows.add(mapper.map(r));
@@ -80,7 +81,7 @@ final class MysqlTrackingDao implements TrackingStore {
         return rows;
     }
 
-    private <T> T inTx(TxWork<T> work) throws SQLException, BusinessException {
+    <T> T inTx(TxWork<T> work) throws SQLException, BusinessException {
         try (var c = open()) {
             c.setAutoCommit(false);
             try {
@@ -461,115 +462,25 @@ final class MysqlTrackingDao implements TrackingStore {
 
     @Override
     public List<IncidentItem> listIncidents(long actorAccountId, long dossierId) throws SQLException, BusinessException {
-        try (var c = open()) {
-            DossierContext ctx = loadDossier(c, dossierId, false);
-            requireCanView(c, actorAccountId, ctx);
-            return fetchIncidents(c, dossierId);
-        }
+        return incidentDao.listIncidents(actorAccountId, dossierId);
     }
 
     @Override
     public IncidentItem createIncident(long actorAccountId, long dossierId, IncidentDraft draft)
             throws SQLException, BusinessException {
-        if (!TrackingCalculations.VALID_INCIDENT_TYPE.contains(draft.eventType())) {
-            throw new BusinessException("Loại sự kiện phải là GIAM_SAT hoặc SU_CO.");
-        }
-        return inTx(c -> {
-            DossierContext ctx = loadDossier(c, dossierId, true);
-            requireCanView(c, actorAccountId, ctx);
-            if (draft.assigneeAccountId() != null) requireStaffAccount(c, draft.assigneeAccountId());
-            String status = draft.assigneeAccountId() != null ? "DANG_XU_LY" : "MO";
-            long id;
-            try (var p = c.prepareStatement("""
-                INSERT INTO su_co_va_giam_sat
-                  (id_ho_so, id_nguoi_bao, id_nguoi_xu_ly, loai_su_kien, noi_dung, huong_xu_ly, trang_thai, ngay_ghi_nhan)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                """, Statement.RETURN_GENERATED_KEYS)) {
-                p.setLong(1, dossierId);
-                p.setLong(2, actorAccountId);
-                if (draft.assigneeAccountId() == null) p.setNull(3, Types.BIGINT); else p.setLong(3, draft.assigneeAccountId());
-                p.setString(4, draft.eventType());
-                p.setString(5, draft.content());
-                p.setString(6, draft.resolution() == null ? "" : draft.resolution());
-                p.setString(7, status);
-                p.executeUpdate();
-                try (var keys = p.getGeneratedKeys()) {
-                    if (!keys.next()) throw new SQLException("Không đọc được mã sự cố.");
-                    id = keys.getLong(1);
-                }
-            }
-            writeHistory(c, dossierId, ctx.roundId(), actorAccountId, "GIAM_SAT_SU_CO", "GHI_NHAN_" + draft.eventType(),
-                    "", status, draft.content());
-            return fetchIncidents(c, dossierId).stream().filter(i -> i.id() == id).findFirst()
-                    .orElseThrow(() -> new SQLException("Không đọc lại được sự cố vừa tạo."));
-        });
+        return incidentDao.createIncident(actorAccountId, dossierId, draft);
     }
 
     @Override
     public IncidentItem updateIncident(long actorAccountId, long incidentId, IncidentUpdate update)
             throws SQLException, BusinessException {
-        if (!TrackingCalculations.VALID_INCIDENT_STATUS.contains(update.status())) {
-            throw new BusinessException("Trạng thái sự cố phải là MO, DANG_XU_LY hoặc DA_XU_LY.");
-        }
-        return inTx(c -> {
-            if (hasRole(c, actorAccountId, "SINH_VIEN") && !hasAnyStaffRole(c, actorAccountId)) {
-                throw new BusinessException("Sinh viên không có quyền cập nhật trạng thái xử lý sự cố.");
-            }
-            long dossierId;
-            Long oldAssignee;
-            String oldResolution, oldStatus;
-            try (var p = stmt(c, """
-                SELECT id_ho_so, id_nguoi_xu_ly, huong_xu_ly, trang_thai
-                FROM su_co_va_giam_sat WHERE id_su_co = ? FOR UPDATE
-                """, incidentId); var r = p.executeQuery()) {
-                if (!r.next()) throw new BusinessException("Không tìm thấy phản ánh hoặc sự cố.");
-                dossierId = r.getLong(1);
-                oldAssignee = nullableLong(r, 2);
-                oldResolution = r.getString(3);
-                oldStatus = r.getString(4);
-            }
-            DossierContext ctx = loadDossier(c, dossierId, true);
-            requireCanView(c, actorAccountId, ctx);
-            String resolution = update.resolution() == null ? oldResolution : update.resolution();
-            if ("DA_XU_LY".equals(update.status()) && resolution.isBlank()) {
-                throw new BusinessException("Không thể đóng sự cố khi chưa ghi hướng xử lý.");
-            }
-            Long assigneeId = update.assigneeAccountId() != null ? update.assigneeAccountId() : oldAssignee;
-            if (assigneeId != null) requireStaffAccount(c, assigneeId);
-            try (var p = c.prepareStatement("""
-                UPDATE su_co_va_giam_sat SET id_nguoi_xu_ly=?, huong_xu_ly=?, trang_thai=? WHERE id_su_co=?
-                """)) {
-                if (assigneeId == null) p.setNull(1, Types.BIGINT); else p.setLong(1, assigneeId);
-                p.setString(2, resolution);
-                p.setString(3, update.status());
-                p.setLong(4, incidentId);
-                p.executeUpdate();
-            }
-            writeHistory(c, dossierId, ctx.roundId(), actorAccountId, "GIAM_SAT_SU_CO", "CAP_NHAT_SU_CO",
-                    oldStatus, update.status(), resolution);
-            return fetchIncidents(c, dossierId).stream().filter(i -> i.id() == incidentId).findFirst()
-                    .orElseThrow(() -> new SQLException("Không đọc lại được sự cố sau cập nhật."));
-        });
+        return incidentDao.updateIncident(actorAccountId, incidentId, update);
     }
 
     @Override
     public List<HistoryItem> listDossierHistory(long actorAccountId, long dossierId)
             throws SQLException, BusinessException {
-        try (var c = open()) {
-            DossierContext ctx = loadDossier(c, dossierId, false);
-            requireCanView(c, actorAccountId, ctx);
-            return query(c, """
-                SELECT l.id_lich_su, l.id_ho_so, l.id_dot, l.id_nguoi_xu_ly, t.ho_ten,
-                       l.buoc_xu_ly, l.hanh_dong, l.trang_thai_cu, l.trang_thai_moi, l.ly_do, l.thoi_gian
-                FROM lich_su_xu_ly l
-                JOIN tai_khoan t ON t.id_tai_khoan = l.id_nguoi_xu_ly
-                WHERE l.id_ho_so = ?
-                ORDER BY l.thoi_gian DESC, l.id_lich_su DESC LIMIT 200
-                """, r -> new HistoryItem(
-                    r.getLong(1), nullableLong(r, 2), nullableLong(r, 3), r.getLong(4), r.getString(5),
-                    r.getString(6), r.getString(7), r.getString(8), r.getString(9),
-                    r.getString(10), r.getTimestamp(11).toLocalDateTime()), dossierId);
-        }
+        return incidentDao.listDossierHistory(actorAccountId, dossierId);
     }
 
     @Override
@@ -942,7 +853,7 @@ final class MysqlTrackingDao implements TrackingStore {
         }
     }
 
-    private DossierContext loadDossier(Connection c, long dossierId, boolean lock) throws SQLException, BusinessException {
+    DossierContext loadDossier(Connection c, long dossierId, boolean lock) throws SQLException, BusinessException {
         String sql = """
             SELECT h.id_ho_so, d.id_dot, d.id_khoa, s.id_tai_khoan, h.id_don_vi_tt, h.id_gvhd,
                    h.trang_thai, h.ngay_bat_dau_thuc_te, h.ngay_ket_thuc_thuc_te, d.ngay_bat_dau, d.ngay_ket_thuc
@@ -1007,7 +918,7 @@ final class MysqlTrackingDao implements TrackingStore {
                 toLocalDateTime(r.getTimestamp(15))), dossierId);
     }
 
-    private List<IncidentItem> fetchIncidents(Connection c, long dossierId) throws SQLException {
+    List<IncidentItem> fetchIncidents(Connection c, long dossierId) throws SQLException {
         return query(c, """
             SELECT sc.id_su_co, sc.id_ho_so, sc.id_nguoi_bao, tb.ho_ten,
                    sc.id_nguoi_xu_ly, COALESCE(tx.ho_ten, ''), sc.loai_su_kien,
@@ -1119,14 +1030,14 @@ final class MysqlTrackingDao implements TrackingStore {
         }
     }
 
-    private void requireStaffAccount(Connection c, long accountId) throws SQLException, BusinessException {
+    void requireStaffAccount(Connection c, long accountId) throws SQLException, BusinessException {
         try (var p = stmt(c, "SELECT 1 FROM tai_khoan WHERE id_tai_khoan=? AND trang_thai='HOAT_DONG' AND ma_vai_tro<>'SINH_VIEN'", accountId);
              var r = p.executeQuery()) {
             if (!r.next()) throw new BusinessException("Người được giao xử lý không hợp lệ.");
         }
     }
 
-    private void requireCanView(Connection c, long accountId, DossierContext ctx) throws SQLException, BusinessException {
+    void requireCanView(Connection c, long accountId, DossierContext ctx) throws SQLException, BusinessException {
         if (ctx.studentAccountId() == accountId) return;
         if (isAssignedSupervisor(c, accountId, ctx)) return;
         if (hasGlobalRole(c, accountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO",
@@ -1227,11 +1138,11 @@ final class MysqlTrackingDao implements TrackingStore {
         }
     }
 
-    private boolean hasRole(Connection c, long accountId, String role) throws SQLException {
+    boolean hasRole(Connection c, long accountId, String role) throws SQLException {
         return hasGlobalRole(c, accountId, role);
     }
 
-    private boolean hasAnyStaffRole(Connection c, long accountId) throws SQLException {
+    boolean hasAnyStaffRole(Connection c, long accountId) throws SQLException {
         try (var p = stmt(c, """
             SELECT 1 FROM vai_tro_theo_pham_vi v
             WHERE v.id_tai_khoan = ? AND v.ma_vai_tro <> 'SINH_VIEN'
@@ -1258,7 +1169,7 @@ final class MysqlTrackingDao implements TrackingStore {
         }
     }
 
-    private static void writeHistory(Connection c, Long dossierId, Long roundId, long actorId, String step, String action,
+    static void writeHistory(Connection c, Long dossierId, Long roundId, long actorId, String step, String action,
                                      String oldStatus, String newStatus, String reason) throws SQLException {
         try (var p = c.prepareStatement("""
             INSERT INTO lich_su_xu_ly
@@ -1280,7 +1191,7 @@ final class MysqlTrackingDao implements TrackingStore {
         }
     }
 
-    private static Long nullableLong(ResultSet r, int col) throws SQLException {
+    static Long nullableLong(ResultSet r, int col) throws SQLException {
         long v = r.getLong(col);
         return r.wasNull() ? null : v;
     }
