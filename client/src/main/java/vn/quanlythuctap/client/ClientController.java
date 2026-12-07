@@ -47,6 +47,7 @@ final class ClientController {
         this.apiUrl = config.apiUrl();
         updateConnectionBadge(ConnectionState.DISCONNECTED);
         view.login.addActionListener(e -> signIn());
+        view.forgotPassword.addActionListener(e -> openForgotPassword());
         view.logout.addActionListener(e -> signOut());
         view.refresh.addActionListener(e -> refresh());
         view.notificationsBtn.addActionListener(e -> openNotifications());
@@ -115,12 +116,8 @@ final class ClientController {
         view.password.setText("");
         work(() -> {
             try {
-                if (socketClient == null) {
-                    socketClient = config.createSocketClient();
-                    socketClient.setStateListener(state -> SwingUtilities.invokeLater(() -> updateConnectionBadge(state)));
-                }
-                socketClient.connect();
-                var service = new UnifiedRemoteAdapter(socketClient);
+                var socket = ensureSocketConnected();
+                var service = new UnifiedRemoteAdapter(socket);
                 return new Login(service, service.login(username, password));
             } finally {
                 Arrays.fill(password, '\0');
@@ -134,6 +131,25 @@ final class ClientController {
                 refreshPdtCatalog();
             refresh();
         });
+    }
+
+    private UnifiedSocketClient ensureSocketConnected() throws Exception {
+        if (socketClient == null) {
+            socketClient = config.createSocketClient();
+            socketClient.setStateListener(state -> SwingUtilities.invokeLater(() -> updateConnectionBadge(state)));
+        }
+        socketClient.connect();
+        return socketClient;
+    }
+
+    private void openForgotPassword() {
+        var dialog = new ForgotPasswordDialog(view, view.username.getText(), this::ensureSocketConnected);
+        dialog.setVisible(true);
+        if (dialog.completedUsername() != null) {
+            view.username.setText(dialog.completedUsername());
+            view.password.setText("");
+            view.password.requestFocusInWindow();
+        }
     }
 
     private void signOut() {

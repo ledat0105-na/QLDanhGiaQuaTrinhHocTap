@@ -21,6 +21,7 @@ import vn.quanlythuctap.server.model.ClassRosterStore;
 import vn.quanlythuctap.server.model.CourseClassStore;
 import vn.quanlythuctap.server.model.DocumentService;
 import vn.quanlythuctap.server.model.GradeService;
+import vn.quanlythuctap.server.model.OtpPasswordResetService;
 import vn.quanlythuctap.server.model.WorkflowEvidence;
 import vn.quanlythuctap.server.model.WorkflowExtensions;
 import vn.quanlythuctap.server.model.WorkflowProcessService;
@@ -72,6 +73,7 @@ public final class RequestDispatcher {
     private final LoginRateLimiter rateLimiter;
     private volatile AcademicSocketHandlers academicHandlers;
     private volatile WorkflowSocketHandlers workflowHandlers;
+    private volatile OtpPasswordResetService otpResetService;
 
     private final Map<String, CachedResponse> idempotencyCache = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -125,6 +127,14 @@ public final class RequestDispatcher {
             TrackingStore tracking
     ) {
         this.workflowHandlers = new WorkflowSocketHandlers(json, store, process, extensions, evidence, tracking);
+        if (store != null && this.otpResetService == null) {
+            this.otpResetService = new OtpPasswordResetService(store);
+        }
+        return this;
+    }
+
+    public RequestDispatcher withOtpResetService(OtpPasswordResetService otpResetService) {
+        this.otpResetService = otpResetService;
         return this;
     }
 
@@ -157,6 +167,11 @@ public final class RequestDispatcher {
 
         if ("LOGIN".equals(action)) {
             return handleLogin(clientId, remoteIp, reqId, payload, startNs);
+        }
+        if ("FORGOT_PASSWORD_REQUEST".equals(action)
+                || "FORGOT_PASSWORD_VERIFY".equals(action)
+                || "FORGOT_PASSWORD_RESET".equals(action)) {
+            return handleForgotPassword(clientId, remoteIp, reqId, action, payload, startNs);
         }
 
         // Idempotency check for mutating actions
@@ -238,6 +253,43 @@ public final class RequestDispatcher {
                     Response.error(reqId, ErrorCode.INTERNAL_ERROR, "Không thể xác thực tài khoản lúc này."));
         } finally {
             java.util.Arrays.fill(password, '\0');
+        }
+    }
+
+    private Response handleForgotPassword(
+            String clientId, String remoteIp, String reqId, String action, JsonNode payload, long startNs
+    ) {
+        String username = text(payload, "username");
+        try {
+            if (otpResetService == null) {
+                throw new BusinessException("Dịch vụ đặt lại mật khẩu chưa được kích hoạt.");
+            }
+            Object result = switch (action) {
+                case "FORGOT_PASSWORD_REQUEST" ->
+                        otpResetService.requestOtp(username, text(payload, "email"));
+                case "FORGOT_PASSWORD_VERIFY" ->
+                        otpResetService.verifyOtp(username, text(payload, "otp"));
+                case "FORGOT_PASSWORD_RESET" -> {
+                    String newPass = text(payload, "newPassword");
+                    char[] chars = newPass == null ? new char[0] : newPass.toCharArray();
+                    yield otpResetService.resetPassword(username, text(payload, "resetToken"), chars);
+                }
+                default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
+            };
+            return finish(clientId, reqId, action, 0, username, startNs, Response.ok(reqId, result));
+        } catch (BusinessException e) {
+            events.onSecurityEvent(clientId, remoteIp, username, "Quên mật khẩu (" + action + "): " + e.getMessage(),
+                    ErrorCode.VALIDATION_ERROR.name());
+            return finish(clientId, reqId, action, 0, username, startNs,
+                    Response.error(reqId, ErrorCode.VALIDATION_ERROR, e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return finish(clientId, reqId, action, 0, username, startNs,
+                    Response.error(reqId, ErrorCode.VALIDATION_ERROR, e.getMessage()));
+        } catch (Exception e) {
+            events.onServerError(clientId, reqId, username, "ForgotPassword", ErrorCode.INTERNAL_ERROR.name(),
+                    "Lỗi xử lý quên mật khẩu.", e);
+            return finish(clientId, reqId, action, 0, username, startNs,
+                    Response.error(reqId, ErrorCode.INTERNAL_ERROR, "Không thể xử lý yêu cầu đặt lại mật khẩu."));
         }
     }
 

@@ -444,6 +444,16 @@ public final class MysqlStore implements WorkflowStore {
         return findManagedAccount(id);
     }
 
+    @Override public void resetPassword(long accountId, String passwordHash) throws SQLException, BusinessException {
+        try (var c = open();
+             var p = statement(c, "UPDATE tai_khoan SET mat_khau_bam=? WHERE id_tai_khoan=? AND trang_thai='HOAT_DONG'",
+                     passwordHash, accountId)) {
+            if (p.executeUpdate() == 0) {
+                throw new BusinessException("Không tìm thấy tài khoản đang hoạt động.");
+            }
+        }
+    }
+
     @Override public List<StudentProfile> listStudentProfiles(String search, Long facultyId) throws SQLException {
         String query = search == null ? "" : search.trim();
         String sql = """

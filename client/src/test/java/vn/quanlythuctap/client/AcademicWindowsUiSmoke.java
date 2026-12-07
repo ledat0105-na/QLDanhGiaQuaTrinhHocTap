@@ -8,6 +8,7 @@ import vn.quanlythuctap.server.model.DemoAcademicCatalogStore;
 import vn.quanlythuctap.server.model.DemoClassRosterStore;
 import vn.quanlythuctap.server.model.DemoCourseClassStore;
 import vn.quanlythuctap.server.model.DemoStore;
+import vn.quanlythuctap.server.model.OtpPasswordResetService;
 import vn.quanlythuctap.server.monitoring.MonitoringEngine;
 import vn.quanlythuctap.server.socket.ClientSessionManager;
 import vn.quanlythuctap.server.socket.RequestDispatcher;
@@ -38,9 +39,16 @@ public final class AcademicWindowsUiSmoke {
         DemoClassRosterStore roster = new DemoClassRosterStore(classes, store);
         MonitoringEngine monitoring = new MonitoringEngine(Files.createTempDirectory("ui-acad-").resolve("mon.log"));
         ClientSessionManager sm = new ClientSessionManager();
+        var nowRef = new AtomicReference<>(java.time.Instant.parse("2026-12-07T05:00:00Z"));
+        java.time.Clock testClock = new java.time.Clock() {
+            @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public java.time.Instant instant() { return nowRef.get(); }
+        };
         RequestDispatcher dispatcher = new RequestDispatcher(new InternshipController(store), null, null, sm, monitoring)
                 .withAcademicStores(catalog, classes, roster)
-                .withWorkflowServices(store, null, null, null, null);
+                .withWorkflowServices(store, null, null, null, null)
+                .withOtpResetService(new OtpPasswordResetService(store, testClock));
 
         try (UnifiedSocketServer server = new UnifiedSocketServer("127.0.0.1", 0, 20, 10_000,
                 ProtocolEnvelope.DEFAULT_MAX_FRAME_BYTES, ServerSocketFactory.getDefault(), sm, dispatcher, monitoring);
@@ -134,6 +142,52 @@ public final class AcademicWindowsUiSmoke {
                 var accWin = accRef.get();
                 waitFor(() -> countTableRows(accWin) >= 15, "AccountManagementWindow failed to load accounts");
                 edt(() -> { accWin.dispose(); return null; });
+
+                // 5. Forgot Password 6-digit OTP + 60s expiry + reset + ForgotPasswordDialog
+                boolean wrongEmailRejected = false;
+                try {
+                    socket.send("FORGOT_PASSWORD_REQUEST", "", Map.of("username", "demo01", "email", "wrong@gmail.com"));
+                } catch (vn.quanlythuctap.api.BusinessException expected) {
+                    wrongEmailRejected = true;
+                }
+                if (!wrongEmailRejected) throw new AssertionError("Wrong email should be rejected.");
+
+                var otpReq1 = socket.send("FORGOT_PASSWORD_REQUEST", "", Map.of(
+                        "username", "demo01", "email", "lenguyenhai43@gmail.com")).payload();
+                String otp1 = otpReq1.path("devOtp").asText("");
+                if (!otp1.matches("\\d{6}") || otpReq1.path("expiresInSeconds").asInt() != 60) {
+                    throw new AssertionError("Expected 6-digit OTP with 60s expiry.");
+                }
+                nowRef.set(nowRef.get().plusSeconds(61));
+                boolean expiredRejected = false;
+                try {
+                    socket.send("FORGOT_PASSWORD_VERIFY", "", Map.of("username", "demo01", "otp", otp1));
+                } catch (vn.quanlythuctap.api.BusinessException expected) {
+                    expiredRejected = expected.getMessage().contains("hết hạn");
+                }
+                if (!expiredRejected) throw new AssertionError("Expired OTP (>60s) should be rejected.");
+
+                var otpReq2 = socket.send("FORGOT_PASSWORD_REQUEST", "", Map.of(
+                        "username", "demo01", "email", "lenguyenhai43@gmail.com")).payload();
+                String otp2 = otpReq2.path("devOtp").asText("");
+                var verifyRes = socket.send("FORGOT_PASSWORD_VERIFY", "", Map.of("username", "demo01", "otp", otp2)).payload();
+                String resetToken = verifyRes.path("resetToken").asText("");
+                socket.send("FORGOT_PASSWORD_RESET", "", Map.of(
+                        "username", "demo01", "resetToken", resetToken, "newPassword", "NewPass@2026"));
+
+                Session relogin = ProtocolEnvelope.mapper().treeToValue(
+                        socket.send("LOGIN", "", Map.of("username", "demo01", "password", "NewPass@2026")).payload(),
+                        Session.class);
+                if (relogin.accountId() != 1) throw new AssertionError("Relogin with new password failed.");
+
+                AtomicReference<ForgotPasswordDialog> fpRef = new AtomicReference<>();
+                SwingUtilities.invokeLater(() -> {
+                    var d = new ForgotPasswordDialog(owner, "demo01", () -> socket);
+                    fpRef.set(d);
+                    d.setVisible(true);
+                });
+                waitFor(() -> fpRef.get() != null && fpRef.get().isVisible(), "ForgotPasswordDialog did not appear");
+                edt(() -> { fpRef.get().dispose(); return null; });
             } finally {
                 edt(() -> {
                     for (Window w : Window.getWindows()) w.dispose();

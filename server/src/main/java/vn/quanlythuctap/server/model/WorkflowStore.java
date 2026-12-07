@@ -105,6 +105,7 @@ public interface WorkflowStore extends InternshipStore {
     ManagedAccount createManagedAccount(AccountDraft draft) throws SQLException, BusinessException, ConflictException;
     ManagedAccount updateManagedAccount(long id, AccountDraft draft)
             throws SQLException, BusinessException, ConflictException;
+    void resetPassword(long accountId, String passwordHash) throws SQLException, BusinessException;
     List<StudentProfile> listStudentProfiles(String search, Long facultyId) throws SQLException;
     StudentProfile createStudentProfile(StudentDraft draft) throws SQLException, BusinessException, ConflictException;
     StudentProfile updateStudentProfile(long id, StudentDraft draft)

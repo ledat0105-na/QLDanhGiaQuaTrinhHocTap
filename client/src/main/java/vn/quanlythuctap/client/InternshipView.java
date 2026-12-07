@@ -11,6 +11,7 @@ final class InternshipView extends JFrame {
     final JTextField username = new JTextField(20);
     final JPasswordField password = new JPasswordField(20);
     final JButton login = new JButton("Đăng nhập");
+    final JButton forgotPassword = new JButton("Quên mật khẩu?");
     final JButton logout = new JButton("Đăng xuất");
     final JButton refresh = new JButton("Làm mới");
     final JButton notificationsBtn = new JButton("Thông báo (0)");
@@ -102,6 +103,7 @@ final class InternshipView extends JFrame {
         UiTheme.stylePrimaryButton(login);
         login.setFont(UiTheme.FONT_BOLD.deriveFont(14f));
         login.setPreferredSize(new Dimension(300, 42));
+        UiTheme.styleSecondaryButton(forgotPassword);
 
         var lc = new GridBagConstraints();
         lc.gridx = 0; lc.weightx = 1; lc.fill = GridBagConstraints.HORIZONTAL;
@@ -117,13 +119,15 @@ final class InternshipView extends JFrame {
         loginCard.add(new vn.quanlythuctap.client.ui.LabeledField("Mật khẩu", passwordInput(password)), lc);
         lc.gridy = 4; lc.insets = new Insets(UiTheme.SP_1, 0, 0, 0);
         loginCard.add(login, lc);
+        lc.gridy = 5; lc.insets = new Insets(UiTheme.SP_1, 0, 0, 0);
+        loginCard.add(forgotPassword, lc);
 
         var rightWrap = new JPanel(new GridBagLayout());
         rightWrap.setBackground(UiTheme.BG_APP);
         var holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
         holder.add(loginCard, BorderLayout.CENTER);
-        holder.setPreferredSize(new Dimension(400, 380));
+        holder.setPreferredSize(new Dimension(400, 420));
         rightWrap.add(holder);
         loginPanel.add(rightWrap);
 

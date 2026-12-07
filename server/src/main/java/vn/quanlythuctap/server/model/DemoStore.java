@@ -197,6 +197,18 @@ public final class DemoStore implements WorkflowStore {
         return managed;
     }
 
+    @Override public synchronized void resetPassword(long accountId, String passwordHash) throws BusinessException {
+        ManagedAccount managed = managedAccounts.get(accountId);
+        Account previous = accounts.values().stream().filter(a -> a.id() == accountId).findFirst().orElse(null);
+        if (managed == null || previous == null) {
+            throw new BusinessException("Không tìm thấy tài khoản.");
+        }
+        Account updated = new Account(previous.id(), previous.name(), passwordHash,
+                previous.role(), previous.student(), previous.facultyHead());
+        accounts.entrySet().removeIf(e -> e.getValue().id() == accountId);
+        accounts.put(managed.username(), updated);
+    }
+
     @Override public synchronized List<StudentProfile> listStudentProfiles(String search, Long facultyId) {
         String needle=search==null?"":search.trim().toLowerCase(java.util.Locale.ROOT);
         return studentProfiles.values().stream().filter(s->facultyId==null||s.facultyId()==facultyId)
