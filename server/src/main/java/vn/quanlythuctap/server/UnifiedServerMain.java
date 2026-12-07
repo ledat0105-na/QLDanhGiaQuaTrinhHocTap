@@ -158,9 +158,10 @@ public final class UnifiedServerMain {
         vn.quanlythuctap.server.model.ProductionSafetyGuard.validate(
                 appEnv.name(), mode, tlsEnabled, dbUrl, store);
 
-        InternshipController coreController = "mysql".equals(mode)
-                ? new InternshipController(store, new vn.quanlythuctap.server.model.JdbcSessionStore(dbUrl, dbUser, dbPass), new LoginRateLimiter())
-                : new InternshipController(store);
+        vn.quanlythuctap.server.model.SessionStore sessionStore = "mysql".equals(mode)
+                ? new vn.quanlythuctap.server.model.JdbcSessionStore(dbUrl, dbUser, dbPass)
+                : new vn.quanlythuctap.server.model.InMemorySessionStore();
+        InternshipController coreController = new InternshipController(store, sessionStore, new LoginRateLimiter());
         DocumentService documentService = new DocumentService(store, store.documents());
         GradeService gradeService = new GradeService(store, new GradeRepository(new ObjectMapper(), dbUrl, dbUser, dbPass));
         TrackingStore trackingStore = TrackingConfig.create(mode, store, dbUrl, dbUser, dbPass);
@@ -173,7 +174,8 @@ public final class UnifiedServerMain {
                 coreController, documentService, gradeService, sessionManager, monitoring, new LoginRateLimiter()
         ).withAcademicStores(catalogStore, courseClassStore, classRosterStore)
          .withWorkflowServices(store, workflowProcess, workflowExtensions, workflowEvidence, trackingStore)
-         .withAuditLogService(new vn.quanlythuctap.server.monitoring.AuditLogService(monitoring, dbUrl, dbUser, dbPass));
+         .withAuditLogService(new vn.quanlythuctap.server.monitoring.AuditLogService(monitoring, dbUrl, dbUser, dbPass))
+         .withSessionStore(sessionStore);
 
         UnifiedSocketServer server = new UnifiedSocketServer(
                 host, port, 200, 60_000, ProtocolEnvelope.DEFAULT_MAX_FRAME_BYTES,

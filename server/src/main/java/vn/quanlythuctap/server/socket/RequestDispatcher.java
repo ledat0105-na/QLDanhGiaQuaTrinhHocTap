@@ -78,6 +78,7 @@ public final class RequestDispatcher {
     private volatile vn.quanlythuctap.server.report.ExecutiveDashboardService dashboardService;
     private volatile vn.quanlythuctap.server.report.BulkExcelImportService bulkImportService;
     private volatile vn.quanlythuctap.server.monitoring.AuditLogService auditLogService;
+    private volatile vn.quanlythuctap.server.model.SessionStore sessionStore;
     private volatile vn.quanlythuctap.server.notification.AsyncEmailNotificationService emailNotificationService =
             vn.quanlythuctap.server.notification.AsyncEmailNotificationService.fromEnv();
 
@@ -151,6 +152,11 @@ public final class RequestDispatcher {
 
     public RequestDispatcher withAuditLogService(vn.quanlythuctap.server.monitoring.AuditLogService auditLogService) {
         this.auditLogService = auditLogService;
+        return this;
+    }
+
+    public RequestDispatcher withSessionStore(vn.quanlythuctap.server.model.SessionStore sessionStore) {
+        this.sessionStore = sessionStore;
         return this;
     }
 
@@ -535,6 +541,42 @@ public final class RequestDispatcher {
                 boolean optOut = payload.path("optOut").asBoolean(false);
                 emailNotificationService.setOptOut(actor.accountId(), optOut);
                 yield Map.of("enabled", emailNotificationService.isEnabled(), "optedOut", optOut);
+            }
+
+            case "SESSIONS_LIST" -> {
+                if (sessionStore == null) throw new BusinessException("Dịch vụ quản lý tài khoản chưa được kích hoạt.");
+                long targetId = optLong(payload, "accountId", actor.accountId());
+                if (targetId <= 0) targetId = actor.accountId();
+                if (targetId != actor.accountId() && !"QUAN_TRI".equals(actor.role())) {
+                    throw new BusinessException("Không có quyền quản trị tài khoản khác.");
+                }
+                List<vn.quanlythuctap.server.model.SessionStore.SessionInfo> items =
+                        sessionStore.listActiveSessions(targetId, targetId == actor.accountId() ? token : "");
+                yield Map.of("accountId", targetId, "count", items.size(), "items", items);
+            }
+            case "SESSION_REVOKE" -> {
+                if (sessionStore == null) throw new BusinessException("Dịch vụ quản lý tài khoản chưa được kích hoạt.");
+                long targetId = optLong(payload, "accountId", actor.accountId());
+                if (targetId <= 0) targetId = actor.accountId();
+                if (targetId != actor.accountId() && !"QUAN_TRI".equals(actor.role())) {
+                    throw new BusinessException("Không có quyền quản trị tài khoản khác.");
+                }
+                String sessionId = text(payload, "sessionId");
+                if (!vn.quanlythuctap.server.model.SessionStore.isValidSessionIdPrefix(sessionId)) {
+                    throw new BusinessException("Mã định danh không hợp lệ (cần 8-16 ký tự hex).");
+                }
+                boolean revoked = sessionStore.revokeBySessionId(targetId, sessionId);
+                yield Map.of("accountId", targetId, "sessionId", sessionId, "revoked", revoked);
+            }
+            case "SESSION_REVOKE_ALL" -> {
+                if (sessionStore == null) throw new BusinessException("Dịch vụ quản lý tài khoản chưa được kích hoạt.");
+                long targetId = optLong(payload, "accountId", actor.accountId());
+                if (targetId <= 0) targetId = actor.accountId();
+                if (targetId != actor.accountId() && !"QUAN_TRI".equals(actor.role())) {
+                    throw new BusinessException("Không có quyền quản trị tài khoản khác.");
+                }
+                sessionStore.revokeAllForAccount(targetId);
+                yield Map.of("accountId", targetId, "revokedAll", true);
             }
 
             default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
