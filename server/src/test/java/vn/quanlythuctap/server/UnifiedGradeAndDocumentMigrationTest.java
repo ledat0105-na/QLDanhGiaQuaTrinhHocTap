@@ -109,4 +109,59 @@ class UnifiedGradeAndDocumentMigrationTest {
             }
         }
     }
+
+    @Test
+    void documentThreePartySigningViaUnified9443PreservesVbRules(@TempDir Path tempDir) throws Exception {
+        DemoStore store = new DemoStore();
+        vn.quanlythuctap.server.model.DemoWorkflowScenario.practicing(store, 1, 11);
+        ObjectMapper json = new ObjectMapper();
+        InternshipController core = new InternshipController(store);
+        DocumentService docSvc = new DocumentService(store, store.documents());
+        GradeService gradeSvc = new GradeService(store, new GradeRepository(json, null, null, null));
+        ClientSessionManager sessions = new ClientSessionManager();
+
+        try (MonitoringEngine monitoring = new MonitoringEngine(tempDir.resolve("doc-9443.log"))) {
+            RequestDispatcher dispatcher = new RequestDispatcher(core, docSvc, gradeSvc, sessions, monitoring);
+            try (UnifiedSocketServer server = new UnifiedSocketServer("127.0.0.1", 0, sessions, dispatcher, monitoring);
+                 vn.quanlythuctap.api.socket.UnifiedDocumentClient client =
+                         new vn.quanlythuctap.api.socket.UnifiedDocumentClient("127.0.0.1", server.port())) {
+
+                Session sv = client.login("demo01", "Demo@12345".toCharArray());
+                Session instructor = client.login("demo_huongdan", "Demo@12345".toCharArray());
+                Session ctsv = client.login("demo_ctsv", "Demo@12345".toCharArray());
+                Session adminStaff = client.login("demo_hanhchinh", "Demo@12345".toCharArray());
+
+                assertThat(client.templates(sv.token())).isNotEmpty();
+                var dossiers = client.dossiers(sv.token());
+                assertThat(dossiers).isNotEmpty();
+                long dossierId = dossiers[0].id();
+
+                // 1. Student creates a new DE_CUONG version and submits for 3-party signing
+                var created = client.create(sv.token(), dossierId, new vn.quanlythuctap.api.DocumentTypes.Draft(
+                        "DE_CUONG", "Đề cương 9443", "Mục tiêu 9443", "Nội dung chi tiết 9443", "Sản phẩm 9443", ""));
+                int rev = created.revision();
+                var submitted = client.act(sv.token(), dossierId, "DE_CUONG", rev, "SUBMIT", "Gửi ký ba bên");
+                assertThat(submitted.status()).isEqualTo("CHO_KY");
+
+                // 2. Unauthorized party (HANH_CHINH) cannot sign DE_CUONG
+                assertThatThrownBy(() -> client.act(adminStaff.token(), dossierId, "DE_CUONG", rev, "SIGN", "Ký trái phép"))
+                        .isInstanceOf(BusinessException.class);
+
+                // 3. 3-party signing: Student (SINH_VIEN) -> Instructor (NGUOI_HUONG_DAN) -> CTSV => DA_KY
+                var s1 = client.act(sv.token(), dossierId, "DE_CUONG", rev, "SIGN", "SV ký");
+                assertThat(s1.status()).isEqualTo("CHO_KY");
+                var s2 = client.act(instructor.token(), dossierId, "DE_CUONG", rev, "SIGN", "Người hướng dẫn ký");
+                assertThat(s2.status()).isEqualTo("CHO_KY");
+                var s3 = client.act(ctsv.token(), dossierId, "DE_CUONG", rev, "SIGN", "CTSV ký");
+                assertThat(s3.status()).isEqualTo("DA_KY");
+                assertThat(s3.signatures()).hasSize(3);
+                assertThat(client.versions(sv.token(), dossierId)).isNotEmpty();
+
+                client.logout(sv.token());
+                client.logout(instructor.token());
+                client.logout(ctsv.token());
+                client.logout(adminStaff.token());
+            }
+        }
+    }
 }
