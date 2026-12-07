@@ -7,11 +7,22 @@ import java.util.List;
 import vn.quanlythuctap.api.DocumentTypes.*;
 import vn.quanlythuctap.api.InternshipRemote.*;
 
-/** One bounded TCP request per connection. No RMI registry and no HTTP. */
+/**
+ * Legacy VB raw-socket client (port 9090).
+ * @deprecated Dùng {@link vn.quanlythuctap.api.socket.UnifiedDocumentClient} trên cổng 9443.
+ */
+@Deprecated
 public final class DocumentSocketClient {
+    private static volatile boolean warned;
     private final String host;
     private final int port;
-    public DocumentSocketClient(String host, int port) { this.host = host; this.port = port; }
+    public DocumentSocketClient(String host, int port) {
+        this.host = host; this.port = port;
+        if (!warned) {
+            warned = true;
+            System.err.println("[DEPRECATED] DocumentSocketClient (9090) sẽ được thay thế bởi UnifiedDocumentClient (9443).");
+        }
+    }
     public Object request(String action, String token, String... fields) throws IOException, BusinessException {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(host, port), 5000);

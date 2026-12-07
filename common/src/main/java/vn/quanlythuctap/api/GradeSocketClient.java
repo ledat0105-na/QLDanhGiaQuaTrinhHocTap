@@ -7,11 +7,22 @@ import java.util.List;
 import vn.quanlythuctap.api.GradeTypes.*;
 import vn.quanlythuctap.api.InternshipRemote.*;
 
-/** One bounded TCP request per connection. No RMI registry and no HTTP. */
+/**
+ * Legacy HAI raw-socket client (port 9091).
+ * @deprecated Dùng {@link vn.quanlythuctap.api.socket.UnifiedGradeClient} trên cổng 9443.
+ */
+@Deprecated
 public final class GradeSocketClient {
+    private static volatile boolean warned;
     private final String host;
     private final int port;
-    public GradeSocketClient(String host, int port) { this.host = host; this.port = port; }
+    public GradeSocketClient(String host, int port) {
+        this.host = host; this.port = port;
+        if (!warned) {
+            warned = true;
+            System.err.println("[DEPRECATED] GradeSocketClient (9091) sẽ được thay thế bởi UnifiedGradeClient (9443).");
+        }
+    }
     public Object request(String action, String token, String... fields) throws IOException, BusinessException {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(host, port), 5000);

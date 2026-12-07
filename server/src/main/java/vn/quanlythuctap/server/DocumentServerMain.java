@@ -5,9 +5,14 @@ import java.util.concurrent.CountDownLatch;
 import vn.quanlythuctap.server.controller.InternshipController;
 import vn.quanlythuctap.server.model.*;
 
-/** Standalone Java Socket entry point. Does not start Spring, HTTP or RMI. */
+/**
+ * Standalone Java Socket entry point (legacy port 9090).
+ * @deprecated Dùng {@link UnifiedServerMain} trên cổng TLS Socket 9443.
+ */
+@Deprecated
 public final class DocumentServerMain {
     public static void main(String[] args) throws Exception {
+        System.err.println("[DEPRECATED] DocumentServerMain (cổng 9090) đã ngừng phát triển mới; hãy dùng UnifiedServerMain (cổng 9443).");
         String host = args.length > 0 ? args[0] : env("VB_SOCKET_HOST", "127.0.0.1");
         int port = Integer.parseInt(args.length > 1 ? args[1] : env("VB_SOCKET_PORT", "9090"));
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Cổng Socket phải từ 1 đến 65535.");
