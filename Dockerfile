@@ -17,7 +17,7 @@ RUN groupadd --system --gid 1001 appgroup \
     && useradd --system --uid 1001 --gid appgroup --home-dir /app --shell /usr/sbin/nologin appuser
 
 WORKDIR /app
-COPY --from=builder /workspace/server/build/libs/server-plain.jar /app/server.jar
+COPY --from=builder /workspace/server/build/libs/*-plain.jar /app/server.jar
 COPY --from=builder /workspace/server/build/runtime-libs/ /app/libs/
 
 RUN mkdir -p /app/logs /app/certs && chown -R appuser:appgroup /app
