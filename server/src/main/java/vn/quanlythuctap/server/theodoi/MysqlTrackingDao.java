@@ -49,6 +49,7 @@ final class MysqlTrackingDao implements TrackingStore {
     private final String password;
     private final WorkflowStore workflow;
     private final WorkflowPipeline pipeline;
+    private final MysqlTrackingScheduleLogDao scheduleLogDao = new MysqlTrackingScheduleLogDao(this);
     private final MysqlTrackingIncidentDao incidentDao = new MysqlTrackingIncidentDao(this);
 
     MysqlTrackingDao(String url, String user, String password) {
@@ -57,6 +58,8 @@ final class MysqlTrackingDao implements TrackingStore {
         this.password = password;
         this.workflow=new MysqlStore(url,user,password);this.pipeline=workflow.pipeline();
     }
+
+    WorkflowStore workflow() { return workflow; }
 
     Connection open() throws SQLException {
         return vn.quanlythuctap.server.monitoring.DbMonitor.connect(url, user, password, "TrackingDao");
@@ -158,12 +161,12 @@ final class MysqlTrackingDao implements TrackingStore {
                     readyForResult = 0, recordedResult = 0;
 
             for (BaseRow row : baseRows) {
-                List<ScheduleItem> sch = fetchSchedules(c, row.dossierId(), today);
+                List<ScheduleItem> sch = scheduleLogDao.fetchSchedules(c, row.dossierId(), today);
                 int totalSch = sch.size();
                 int compSch = (int) sch.stream().filter(s -> "HOAN_THANH".equals(s.status())).count();
                 int overdueSch = (int) sch.stream().filter(ScheduleItem::overdue).count();
 
-                List<LogItem> logItems = fetchLogs(c, row.dossierId());
+                List<LogItem> logItems = scheduleLogDao.fetchLogs(c, row.dossierId());
                 AttendanceSummary att = TrackingCalculations.summarizeAttendance(logItems);
 
                 List<IncidentItem> incItems = fetchIncidents(c, row.dossierId());
@@ -216,248 +219,42 @@ final class MysqlTrackingDao implements TrackingStore {
 
     @Override
     public List<ScheduleItem> listSchedules(long actorAccountId, long dossierId) throws SQLException, BusinessException {
-        try (var c = open()) {
-            DossierContext ctx = loadDossier(c, dossierId, false);
-            requireCanView(c, actorAccountId, ctx);
-            return fetchSchedules(c, dossierId, LocalDate.now());
-        }
+        return scheduleLogDao.listSchedules(actorAccountId, dossierId);
     }
 
     @Override
     public ScheduleItem createSchedule(long actorAccountId, long dossierId, ScheduleDraft draft)
             throws SQLException, BusinessException {
-        return inTx(c -> {
-            DossierContext ctx = loadDossier(c, dossierId, true);
-            requireCanManageSchedule(c, actorAccountId, ctx);
-            WorkflowIntegrity.editable(workflow,c,ctx.dossierId());
-            long outlineId = requireConfirmedOutline(c, dossierId);
-            validateScheduleDates(ctx, draft.startDate(), draft.endDate());
-            String status = draft.status() == null || draft.status().isBlank() ? "DU_KIEN" : draft.status();
-            if (!TrackingCalculations.VALID_SCHEDULE_STATUS.contains(status)) {
-                throw new BusinessException("Trạng thái mốc lịch không hợp lệ.");
-            }
-            long id;
-            try (var p = c.prepareStatement("""
-                INSERT INTO lich_bieu_thuc_tap (id_de_cuong, tu_ngay, den_ngay, nhiem_vu, san_pham_du_kien, trang_thai)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, Statement.RETURN_GENERATED_KEYS)) {
-                p.setLong(1, outlineId);
-                p.setDate(2, Date.valueOf(draft.startDate()));
-                p.setDate(3, Date.valueOf(draft.endDate()));
-                p.setString(4, draft.task());
-                p.setString(5, draft.expectedDeliverable());
-                p.setString(6, status);
-                p.executeUpdate();
-                try (var keys = p.getGeneratedKeys()) {
-                    if (!keys.next()) throw new SQLException("Không đọc được mã lịch biểu.");
-                    id = keys.getLong(1);
-                }
-            }
-            writeHistory(c, dossierId, ctx.roundId(), actorAccountId, "LICH_BIEU", "TAO_LICH_BIEU", "", status, draft.task());
-            return new ScheduleItem(id, dossierId, outlineId, draft.startDate(), draft.endDate(),
-                    draft.task(), draft.expectedDeliverable(), status,
-                    TrackingCalculations.isOverdue(draft.endDate(), status, LocalDate.now()));
-        });
+        return scheduleLogDao.createSchedule(actorAccountId, dossierId, draft);
     }
 
     @Override
     public ScheduleItem updateSchedule(long actorAccountId, long scheduleId, ScheduleDraft draft)
             throws SQLException, BusinessException {
-        return inTx(c -> {
-            long dossierId, outlineId;
-            String oldStatus;
-            try (var p = stmt(c, """
-                SELECT dc.id_ho_so, l.id_de_cuong, l.trang_thai
-                FROM lich_bieu_thuc_tap l
-                JOIN de_cuong_thuc_tap dc ON dc.id_de_cuong = l.id_de_cuong
-                WHERE l.id_lich = ? FOR UPDATE
-                """, scheduleId); var r = p.executeQuery()) {
-                if (!r.next()) throw new BusinessException("Không tìm thấy mốc lịch biểu.");
-                dossierId = r.getLong(1);
-                outlineId = r.getLong(2);
-                oldStatus = r.getString(3);
-            }
-            DossierContext ctx = loadDossier(c, dossierId, true);
-            requireCanManageSchedule(c, actorAccountId, ctx);
-            validateScheduleDates(ctx, draft.startDate(), draft.endDate());
-            String status = draft.status() == null || draft.status().isBlank() ? oldStatus : draft.status();
-            if (!TrackingCalculations.VALID_SCHEDULE_STATUS.contains(status)) {
-                throw new BusinessException("Trạng thái mốc lịch không hợp lệ.");
-            }
-            try (var p = stmt(c, """
-                UPDATE lich_bieu_thuc_tap
-                SET tu_ngay=?, den_ngay=?, nhiem_vu=?, san_pham_du_kien=?, trang_thai=?
-                WHERE id_lich=?
-                """, Date.valueOf(draft.startDate()), Date.valueOf(draft.endDate()),
-                    draft.task(), draft.expectedDeliverable(), status, scheduleId)) {
-                p.executeUpdate();
-            }
-            writeHistory(c, dossierId, ctx.roundId(), actorAccountId, "LICH_BIEU", "CAP_NHAT_LICH_BIEU",
-                    oldStatus, status, draft.task());
-            return new ScheduleItem(scheduleId, dossierId, outlineId, draft.startDate(), draft.endDate(),
-                    draft.task(), draft.expectedDeliverable(), status,
-                    TrackingCalculations.isOverdue(draft.endDate(), status, LocalDate.now()));
-        });
+        return scheduleLogDao.updateSchedule(actorAccountId, scheduleId, draft);
     }
 
     @Override
     public DossierLogsView listLogsAndAttendance(long actorAccountId, long dossierId)
             throws SQLException, BusinessException {
-        try (var c = open()) {
-            DossierContext ctx = loadDossier(c, dossierId, false);
-            requireCanView(c, actorAccountId, ctx);
-            List<LogItem> logs = fetchLogs(c, dossierId);
-            return new DossierLogsView(logs, TrackingCalculations.summarizeAttendance(logs));
-        }
+        return scheduleLogDao.listLogsAndAttendance(actorAccountId, dossierId);
     }
 
     @Override
     public LogItem createLog(long actorAccountId, long dossierId, LogDraft draft)
             throws SQLException, BusinessException {
-        return inTx(c -> {
-            DossierContext ctx = loadDossier(c, dossierId, true);
-            WorkflowIntegrity.editable(workflow,c,dossierId);
-            if (ctx.studentAccountId() != actorAccountId) {
-                throw new BusinessException("Chỉ sinh viên sở hữu hồ sơ mới được ghi nhật ký thực tập.");
-            }
-            LocalDate schStart, schEnd;
-            String schTask;
-            try (var p = stmt(c, """
-                SELECT l.tu_ngay, l.den_ngay, l.nhiem_vu
-                FROM lich_bieu_thuc_tap l
-                JOIN de_cuong_thuc_tap dc ON dc.id_de_cuong = l.id_de_cuong
-                WHERE l.id_lich = ? AND dc.id_ho_so = ? FOR UPDATE
-                """, draft.scheduleId(), dossierId); var r = p.executeQuery()) {
-                if (!r.next()) throw new BusinessException("Mục lịch biểu không thuộc hồ sơ này.");
-                schStart = r.getDate(1).toLocalDate();
-                schEnd = r.getDate(2).toLocalDate();
-                schTask = r.getString(3);
-            }
-            validateLogRange(schStart, schEnd, draft);
-            long id;
-            try (var p = c.prepareStatement("""
-                INSERT INTO nhat_ky_va_chuyen_can
-                  (id_lich, id_nguoi_xac_nhan, ngay, noi_dung, ket_qua, trang_thai_chuyen_can,
-                   gio_vao, gio_ra, minh_chung, nhan_xet, thoi_gian_xac_nhan)
-                VALUES (?, NULL, ?, ?, ?, 'CHO_XAC_NHAN', ?, ?, ?, '', NULL)
-                """, Statement.RETURN_GENERATED_KEYS)) {
-                p.setLong(1, draft.scheduleId());
-                p.setDate(2, Date.valueOf(draft.date()));
-                p.setString(3, draft.content());
-                p.setString(4, draft.result());
-                if (draft.checkIn() == null) p.setNull(5, Types.TIMESTAMP); else p.setTimestamp(5, Timestamp.valueOf(draft.checkIn()));
-                if (draft.checkOut() == null) p.setNull(6, Types.TIMESTAMP); else p.setTimestamp(6, Timestamp.valueOf(draft.checkOut()));
-                p.setString(7, draft.evidence());
-                try {
-                    p.executeUpdate();
-                } catch (SQLIntegrityConstraintViolationException e) {
-                    if (e.getErrorCode() == 1062) {
-                        throw new BusinessException("Đã có nhật ký cho mục lịch này trong ngày " + draft.date() + ". Hãy chỉnh sửa bản ghi hiện có.");
-                    }
-                    throw e;
-                }
-                try (var keys = p.getGeneratedKeys()) {
-                    if (!keys.next()) throw new SQLException("Không đọc được mã nhật ký.");
-                    id = keys.getLong(1);
-                }
-            }
-            writeHistory(c, dossierId, ctx.roundId(), actorAccountId, "NHAT_KY", "GHI_NHAT_KY",
-                    "", "CHO_XAC_NHAN", "Ngày " + draft.date());
-            return new LogItem(id, dossierId, draft.scheduleId(), schTask, draft.date(), draft.content(),
-                    draft.result(), "CHO_XAC_NHAN", draft.checkIn(), draft.checkOut(),
-                    draft.evidence(), "", null, "", null);
-        });
+        return scheduleLogDao.createLog(actorAccountId, dossierId, draft);
     }
 
     @Override
     public LogItem updateLog(long actorAccountId, long logId, LogDraft draft) throws SQLException, BusinessException {
-        return inTx(c -> {
-            long dossierId, scheduleId;
-            LocalDate date, schStart, schEnd;
-            String oldStatus, schTask;
-            try (var p = stmt(c, """
-                SELECT dc.id_ho_so, n.id_lich, n.ngay, n.trang_thai_chuyen_can, l.tu_ngay, l.den_ngay, l.nhiem_vu
-                FROM nhat_ky_va_chuyen_can n
-                JOIN lich_bieu_thuc_tap l ON l.id_lich = n.id_lich
-                JOIN de_cuong_thuc_tap dc ON dc.id_de_cuong = l.id_de_cuong
-                WHERE n.id_nhat_ky = ? FOR UPDATE
-                """, logId); var r = p.executeQuery()) {
-                if (!r.next()) throw new BusinessException("Không tìm thấy bản ghi nhật ký.");
-                dossierId = r.getLong(1);
-                scheduleId = r.getLong(2);
-                date = r.getDate(3).toLocalDate();
-                oldStatus = r.getString(4);
-                schStart = r.getDate(5).toLocalDate();
-                schEnd = r.getDate(6).toLocalDate();
-                schTask = r.getString(7);
-            }
-            DossierContext ctx = loadDossier(c, dossierId, true);
-            WorkflowIntegrity.editable(workflow,c,dossierId);
-            if (ctx.studentAccountId() != actorAccountId) {
-                throw new BusinessException("Sinh viên khác không được chỉnh sửa nhật ký này.");
-            }
-            if (!"CHO_XAC_NHAN".equals(oldStatus)) {
-                throw new BusinessException("Nhật ký đã được xác nhận, không thể tự chỉnh sửa.");
-            }
-            validateLogRange(schStart, schEnd, new LogDraft(scheduleId, date, draft.content(), draft.result(),
-                    draft.checkIn(), draft.checkOut(), draft.evidence()));
-            try (var p = c.prepareStatement("""
-                UPDATE nhat_ky_va_chuyen_can
-                SET noi_dung=?, ket_qua=?, gio_vao=?, gio_ra=?, minh_chung=?
-                WHERE id_nhat_ky=?
-                """)) {
-                p.setString(1, draft.content());
-                p.setString(2, draft.result());
-                if (draft.checkIn() == null) p.setNull(3, Types.TIMESTAMP); else p.setTimestamp(3, Timestamp.valueOf(draft.checkIn()));
-                if (draft.checkOut() == null) p.setNull(4, Types.TIMESTAMP); else p.setTimestamp(4, Timestamp.valueOf(draft.checkOut()));
-                p.setString(5, draft.evidence());
-                p.setLong(6, logId);
-                p.executeUpdate();
-            }
-            writeHistory(c, dossierId, ctx.roundId(), actorAccountId, "NHAT_KY", "CAP_NHAT_NHAT_KY",
-                    oldStatus, oldStatus, "Ngày " + date);
-            return new LogItem(logId, dossierId, scheduleId, schTask, date, draft.content(), draft.result(),
-                    oldStatus, draft.checkIn(), draft.checkOut(), draft.evidence(), "", null, "", null);
-        });
+        return scheduleLogDao.updateLog(actorAccountId, logId, draft);
     }
 
     @Override
     public LogItem confirmLog(long actorAccountId, long logId, String attendanceStatus, String comment)
             throws SQLException, BusinessException {
-        if (!TrackingCalculations.VALID_CONFIRM_ATTENDANCE.contains(attendanceStatus)) {
-            throw new BusinessException("Trạng thái chuyên cần xác nhận phải là CO_MAT, VANG_CO_PHEP hoặc VANG_KHONG_PHEP.");
-        }
-        return inTx(c -> {
-            long dossierId;
-            String oldStatus;
-            try (var p = stmt(c, """
-                SELECT dc.id_ho_so, n.trang_thai_chuyen_can
-                FROM nhat_ky_va_chuyen_can n
-                JOIN lich_bieu_thuc_tap l ON l.id_lich = n.id_lich
-                JOIN de_cuong_thuc_tap dc ON dc.id_de_cuong = l.id_de_cuong
-                WHERE n.id_nhat_ky = ? FOR UPDATE
-                """, logId); var r = p.executeQuery()) {
-                if (!r.next()) throw new BusinessException("Không tìm thấy bản ghi nhật ký.");
-                dossierId = r.getLong(1);
-                oldStatus = r.getString(2);
-            }
-            DossierContext ctx = loadDossier(c, dossierId, true);
-            WorkflowIntegrity.editable(workflow,c,dossierId);
-            if (!isAssignedSupervisor(c, actorAccountId, ctx)) {
-                throw new BusinessException("Chỉ người được phân công phụ trách hồ sơ mới được xác nhận nhật ký.");
-            }
-            try (var p = stmt(c, """
-                UPDATE nhat_ky_va_chuyen_can
-                SET id_nguoi_xac_nhan=?, trang_thai_chuyen_can=?, nhan_xet=?, thoi_gian_xac_nhan=CURRENT_TIMESTAMP
-                WHERE id_nhat_ky=?
-                """, actorAccountId, attendanceStatus, comment == null ? "" : comment, logId)) {
-                p.executeUpdate();
-            }
-            writeHistory(c, dossierId, ctx.roundId(), actorAccountId, "NHAT_KY", "XAC_NHAN_NHAT_KY",
-                    oldStatus, attendanceStatus, comment == null ? "" : comment);
-            return fetchLogs(c, dossierId).stream().filter(l -> l.id() == logId).findFirst()
-                    .orElseThrow(() -> new SQLException("Không đọc lại được nhật ký sau khi xác nhận."));
-        });
+        return scheduleLogDao.confirmLog(actorAccountId, logId, attendanceStatus, comment);
     }
 
     @Override
@@ -694,10 +491,10 @@ final class MysqlTrackingDao implements TrackingStore {
             requireCanUnitConfirm(c, actorAccountId, ctx);
         var summary=pipeline.read(c,WorkflowPipeline.dossier(dossierId));if(summary.get("managerSummary").isBlank())throw new BusinessException("Người quản lý phải tổng hợp đánh giá trước khi đơn vị xác nhận.");
             vn.quanlythuctap.server.model.WorkflowEvidence.require(workflow,c,WorkflowPipeline.dossier(dossierId),note);
-            requireConfirmedOutline(c,dossierId);
-            var schedule=fetchSchedules(c,dossierId,LocalDate.now()).stream().filter(s->!s.status().equals("HUY")).toList();
+            scheduleLogDao.requireConfirmedOutline(c,dossierId);
+            var schedule=scheduleLogDao.fetchSchedules(c,dossierId,LocalDate.now()).stream().filter(s->!s.status().equals("HUY")).toList();
             if(schedule.isEmpty()||schedule.stream().anyMatch(s->!s.status().equals("HOAN_THANH")))throw new BusinessException("Lịch biểu phải hoàn thành trước khi đơn vị xác nhận kết quả.");
-            var logs=fetchLogs(c,dossierId);if(logs.isEmpty()||logs.stream().anyMatch(l->l.confirmedById()==null))throw new BusinessException("Nhật ký phải được xác nhận đầy đủ trước khi đơn vị xác nhận kết quả.");
+            var logs=scheduleLogDao.fetchLogs(c,dossierId);if(logs.isEmpty()||logs.stream().anyMatch(l->l.confirmedById()==null))throw new BusinessException("Nhật ký phải được xác nhận đầy đủ trước khi đơn vị xác nhận kết quả.");
             List<EvaluationSheet> all = fetchEvaluations(c, dossierId);
             EvaluationSheet commentSheet = all.stream()
                     .filter(s -> "NHAN_XET".equals(s.sheetType()) && ("DA_NOP".equals(s.status()) || "DA_XAC_NHAN".equals(s.status())))
@@ -872,52 +669,6 @@ final class MysqlTrackingDao implements TrackingStore {
         }
     }
 
-    private long requireConfirmedOutline(Connection c, long dossierId) throws SQLException, BusinessException {
-        try (var p = stmt(c, "SELECT id_de_cuong, trang_thai FROM de_cuong_thuc_tap WHERE id_ho_so = ? FOR UPDATE",
-                dossierId); var r = p.executeQuery()) {
-            if (!r.next() || !"DA_XAC_NHAN".equals(r.getString(2))) {
-                throw new BusinessException("Hồ sơ chưa có đề cương được xác nhận để lập lịch biểu.");
-            }
-            return r.getLong(1);
-        }
-    }
-
-    private List<ScheduleItem> fetchSchedules(Connection c, long dossierId, LocalDate today) throws SQLException {
-        return query(c, """
-            SELECT l.id_lich, dc.id_ho_so, l.id_de_cuong, l.tu_ngay, l.den_ngay,
-                   l.nhiem_vu, l.san_pham_du_kien, l.trang_thai
-            FROM lich_bieu_thuc_tap l
-            JOIN de_cuong_thuc_tap dc ON dc.id_de_cuong = l.id_de_cuong
-            WHERE dc.id_ho_so = ?
-            ORDER BY l.tu_ngay ASC, l.id_lich ASC
-            """, r -> {
-                LocalDate end = r.getDate(5).toLocalDate();
-                String status = r.getString(8);
-                return new ScheduleItem(r.getLong(1), r.getLong(2), r.getLong(3), r.getDate(4).toLocalDate(),
-                        end, r.getString(6), r.getString(7), status,
-                        TrackingCalculations.isOverdue(end, status, today));
-            }, dossierId);
-    }
-
-    private List<LogItem> fetchLogs(Connection c, long dossierId) throws SQLException {
-        return query(c, """
-            SELECT n.id_nhat_ky, dc.id_ho_so, n.id_lich, l.nhiem_vu, n.ngay, n.noi_dung, n.ket_qua,
-                   n.trang_thai_chuyen_can, n.gio_vao, n.gio_ra, n.minh_chung, n.nhan_xet,
-                   n.id_nguoi_xac_nhan, COALESCE(t.ho_ten, ''), n.thoi_gian_xac_nhan
-            FROM nhat_ky_va_chuyen_can n
-            JOIN lich_bieu_thuc_tap l ON l.id_lich = n.id_lich
-            JOIN de_cuong_thuc_tap dc ON dc.id_de_cuong = l.id_de_cuong
-            LEFT JOIN tai_khoan t ON t.id_tai_khoan = n.id_nguoi_xac_nhan
-            WHERE dc.id_ho_so = ?
-            ORDER BY n.ngay DESC, n.id_nhat_ky DESC
-            """, r -> new LogItem(
-                r.getLong(1), r.getLong(2), r.getLong(3), r.getString(4), r.getDate(5).toLocalDate(),
-                r.getString(6), r.getString(7), r.getString(8),
-                toLocalDateTime(r.getTimestamp(9)), toLocalDateTime(r.getTimestamp(10)),
-                r.getString(11), r.getString(12), nullableLong(r, 13), r.getString(14),
-                toLocalDateTime(r.getTimestamp(15))), dossierId);
-    }
-
     List<IncidentItem> fetchIncidents(Connection c, long dossierId) throws SQLException {
         return query(c, """
             SELECT sc.id_su_co, sc.id_ho_so, sc.id_nguoi_bao, tb.ho_ten,
@@ -1048,7 +799,7 @@ final class MysqlTrackingDao implements TrackingStore {
         throw new BusinessException("Bạn không có quyền truy cập hồ sơ này.");
     }
 
-    private void requireCanManageSchedule(Connection c, long accountId, DossierContext ctx) throws SQLException, BusinessException {
+    void requireCanManageSchedule(Connection c, long accountId, DossierContext ctx) throws SQLException, BusinessException {
         if (hasGlobalRole(c, accountId, "QUAN_TRI")) return;
         if (isAssignedSupervisor(c, accountId, ctx)) return;
         if (ctx.organisationId() != null && hasUnitRole(c, accountId, ctx.organisationId(), "DON_VI_THUC_TAP")) return;
@@ -1087,7 +838,7 @@ final class MysqlTrackingDao implements TrackingStore {
         if (!hasGlobalRole(c, accountId, roles)) throw new BusinessException("Bạn không có quyền thực hiện thao tác này.");
     }
 
-    private boolean isAssignedSupervisor(Connection c, long accountId, DossierContext ctx) throws SQLException {
+    boolean isAssignedSupervisor(Connection c, long accountId, DossierContext ctx) throws SQLException {
         if (ctx.advisorAccountId() != null && ctx.advisorAccountId() == accountId) return true;
         try (var p = stmt(c, """
             SELECT 1 FROM nguoi_phu_trach_ho_so p
@@ -1151,24 +902,6 @@ final class MysqlTrackingDao implements TrackingStore {
         }
     }
 
-    private void validateScheduleDates(DossierContext ctx, LocalDate start, LocalDate end) throws BusinessException {
-        if (end.isBefore(start)) throw new BusinessException("Ngày kết thúc không được trước ngày bắt đầu.");
-        LocalDate minDate = ctx.actualStart() != null ? ctx.actualStart() : ctx.roundStart();
-        LocalDate maxDate = ctx.actualEnd() != null ? ctx.actualEnd() : ctx.roundEnd();
-        if ((minDate != null && start.isBefore(minDate)) || (maxDate != null && end.isAfter(maxDate))) {
-            throw new BusinessException("Mốc lịch biểu phải nằm trong thời gian thực tập (" + minDate + " đến " + maxDate + ").");
-        }
-    }
-
-    private void validateLogRange(LocalDate start, LocalDate end, LogDraft draft) throws BusinessException {
-        if (draft.date().isBefore(start) || draft.date().isAfter(end)) {
-            throw new BusinessException("Ngày nhật ký phải nằm trong khoảng thời gian của mục lịch (" + start + " đến " + end + ").");
-        }
-        if (draft.checkIn() != null && draft.checkOut() != null && draft.checkOut().isBefore(draft.checkIn())) {
-            throw new BusinessException("Giờ ra không được trước giờ vào.");
-        }
-    }
-
     static void writeHistory(Connection c, Long dossierId, Long roundId, long actorId, String step, String action,
                                      String oldStatus, String newStatus, String reason) throws SQLException {
         try (var p = c.prepareStatement("""
@@ -1197,5 +930,5 @@ final class MysqlTrackingDao implements TrackingStore {
     }
 
     private static LocalDate toLocalDate(Date d) { return d == null ? null : d.toLocalDate(); }
-    private static LocalDateTime toLocalDateTime(Timestamp ts) { return ts == null ? null : ts.toLocalDateTime(); }
+    static LocalDateTime toLocalDateTime(Timestamp ts) { return ts == null ? null : ts.toLocalDateTime(); }
 }
