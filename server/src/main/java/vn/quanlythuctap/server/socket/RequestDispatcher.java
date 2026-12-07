@@ -75,6 +75,7 @@ public final class RequestDispatcher {
     private volatile WorkflowSocketHandlers workflowHandlers;
     private volatile OtpPasswordResetService otpResetService;
     private volatile vn.quanlythuctap.server.report.ReportExportService reportExportService;
+    private volatile vn.quanlythuctap.server.monitoring.AuditLogService auditLogService;
 
     private final Map<String, CachedResponse> idempotencyCache = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -134,6 +135,11 @@ public final class RequestDispatcher {
         if (store != null && this.otpResetService == null) {
             this.otpResetService = new OtpPasswordResetService(store);
         }
+        return this;
+    }
+
+    public RequestDispatcher withAuditLogService(vn.quanlythuctap.server.monitoring.AuditLogService auditLogService) {
+        this.auditLogService = auditLogService;
         return this;
     }
 
@@ -475,6 +481,22 @@ public final class RequestDispatcher {
                 Long rId = payload.has("roundId") && payload.get("roundId").isNumber() ? payload.get("roundId").asLong() : null;
                 Long dId = payload.has("dossierId") && payload.get("dossierId").isNumber() ? payload.get("dossierId").asLong() : null;
                 yield reportExportService.export(actor, text(payload, "type"), text(payload, "format"), rId, dId);
+            }
+
+            case "AUDIT_LOG_LIST" -> {
+                var svc = auditLogService != null ? auditLogService
+                        : (events instanceof vn.quanlythuctap.server.monitoring.MonitoringEngine me
+                                ? new vn.quanlythuctap.server.monitoring.AuditLogService(me, null, null, null) : null);
+                if (svc == null) {
+                    throw new BusinessException("Dịch vụ nhật ký thao tác chưa được kích hoạt.");
+                }
+                yield svc.query(actor,
+                        text(payload, "actor"),
+                        text(payload, "category"),
+                        text(payload, "fromDate"),
+                        text(payload, "toDate"),
+                        payload.path("page").asInt(0),
+                        payload.path("pageSize").asInt(20));
             }
 
             default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
