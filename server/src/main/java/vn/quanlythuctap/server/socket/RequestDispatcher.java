@@ -43,6 +43,8 @@ import java.util.Set;
  * and emits monitoring events.
  */
 public final class RequestDispatcher {
+    public static final String SERVER_VERSION = "1.0.0";
+    public static final String MIN_SUPPORTED_CLIENT_VERSION = "1.0.0";
     private static final int MAX_IDEMPOTENCY_ENTRIES = 2000;
     private static final long IDEMPOTENCY_TTL_MS = 5 * 60 * 1000L;
 
@@ -220,13 +222,30 @@ public final class RequestDispatcher {
                             "Phiên bản giao thức không được hỗ trợ: " + request.protocolVersion()));
         }
 
-        if ("PING".equals(action)) {
-            return finish(clientId, reqId, action, 0, null, startNs,
-                    Response.ok(reqId, Map.of("pong", true, "serverTime", Instant.now().toString())));
+        JsonNode payload = request.payload() == null ? json.createObjectNode() : request.payload();
+
+        if ("PING".equals(action) || "HANDSHAKE".equals(action)) {
+            String clientVersion = text(payload, "clientVersion");
+            boolean compatible = clientVersion.isBlank() || isVersionAtLeast(clientVersion, MIN_SUPPORTED_CLIENT_VERSION);
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("pong", true);
+            info.put("serverTime", Instant.now().toString());
+            info.put("serverVersion", SERVER_VERSION);
+            info.put("protocolVersion", ProtocolEnvelope.PROTOCOL_VERSION);
+            info.put("minClientVersion", MIN_SUPPORTED_CLIENT_VERSION);
+            info.put("compatible", compatible);
+            if (!compatible) {
+                info.put("message", "Phiên bản client (" + clientVersion + ") quá cũ. Yêu cầu tối thiểu " + MIN_SUPPORTED_CLIENT_VERSION + ".");
+            }
+            if ("HANDSHAKE".equals(action) && !compatible && payload.path("strict").asBoolean(false)) {
+                return finish(clientId, reqId, action, 0, null, startNs,
+                        Response.error(reqId, ErrorCode.UNSUPPORTED_VERSION,
+                                "Phiên bản client (" + clientVersion + ") quá cũ. Yêu cầu tối thiểu " + MIN_SUPPORTED_CLIENT_VERSION + "."));
+            }
+            return finish(clientId, reqId, action, 0, null, startNs, Response.ok(reqId, info));
         }
 
         String token = request.sessionToken() == null ? "" : request.sessionToken().trim();
-        JsonNode payload = request.payload() == null ? json.createObjectNode() : request.payload();
 
         if ("LOGIN".equals(action)) {
             return handleLogin(clientId, remoteIp, reqId, payload, startNs);
@@ -589,6 +608,24 @@ public final class RequestDispatcher {
                 yield Map.of("accountId", targetId, "revokedAll", true);
             }
 
+            case "OPS_METRICS" -> {
+                if (!"QUAN_TRI".equals(actor.role())) {
+                    throw new BusinessException("Không có quyền xem chỉ số vận hành hệ thống.");
+                }
+                Map<String, Object> res = new LinkedHashMap<>();
+                res.put("serverTime", Instant.now().toString());
+                res.put("serverVersion", SERVER_VERSION);
+                res.put("activeConnections", sessionManager.onlineCount());
+                res.put("totalClientsTracked", sessionManager.listAllClients().size());
+                Runtime rt = Runtime.getRuntime();
+                res.put("jvmMemoryUsedMb", (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L));
+                res.put("jvmMemoryMaxMb", rt.maxMemory() / (1024L * 1024L));
+                if (events instanceof vn.quanlythuctap.server.monitoring.MonitoringEngine engine) {
+                    res.put("metrics", engine.snapshot());
+                }
+                yield res;
+            }
+
             default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
         };
     }
@@ -675,5 +712,32 @@ public final class RequestDispatcher {
             throw new IllegalArgumentException("Thiếu trường boolean bắt buộc: " + field);
         }
         return node.get(field).asBoolean();
+    }
+
+    public static boolean isVersionAtLeast(String actual, String minimum) {
+        int[] a = parseSemver(actual);
+        int[] m = parseSemver(minimum);
+        if (a == null || m == null) return false;
+        for (int i = 0; i < 3; i++) {
+            if (a[i] != m[i]) return a[i] > m[i];
+        }
+        return true;
+    }
+
+    private static int[] parseSemver(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String clean = raw.trim().split("[-+]")[0];
+        String[] parts = clean.split("\\.");
+        if (parts.length == 0 || parts.length > 3) return null;
+        int[] nums = new int[3];
+        try {
+            for (int i = 0; i < parts.length; i++) {
+                nums[i] = Integer.parseInt(parts[i]);
+                if (nums[i] < 0) return null;
+            }
+            return nums;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

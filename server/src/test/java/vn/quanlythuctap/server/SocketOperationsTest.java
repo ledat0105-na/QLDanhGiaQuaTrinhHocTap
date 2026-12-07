@@ -100,4 +100,50 @@ class SocketOperationsTest {
         }
         assertThat(sawMaskedEvent).isTrue();
     }
+
+    @Test
+    void handshakeChecksClientVersionCompatibilityAndOpsMetricsEnforcesAdminRbac(@TempDir Path tempDir) throws Exception {
+        DemoStore store = new DemoStore();
+        ObjectMapper json = new ObjectMapper();
+        InternshipController core = new InternshipController(store);
+        DocumentService docSvc = new DocumentService(store, store.documents());
+        GradeService gradeSvc = new GradeService(store, new GradeRepository(json, null, null, null));
+        ClientSessionManager sessions = new ClientSessionManager();
+        try (MonitoringEngine monitoring = new MonitoringEngine(tempDir.resolve("ops-metrics.log"))) {
+            RequestDispatcher dispatcher = new RequestDispatcher(core, docSvc, gradeSvc, sessions, monitoring);
+
+            // Compatible client version
+            Response okHandshake = dispatcher.dispatch("cli-v", "127.0.0.1",
+                    Request.of("HANDSHAKE", "", Map.of("clientVersion", "1.0.0")));
+            assertThat(okHandshake.success()).isTrue();
+            assertThat(okHandshake.payload().path("compatible").asBoolean()).isTrue();
+            assertThat(okHandshake.payload().path("minClientVersion").asText()).isEqualTo(RequestDispatcher.MIN_SUPPORTED_CLIENT_VERSION);
+
+            // Outdated client version (warning vs strict reject)
+            Response oldHandshake = dispatcher.dispatch("cli-v", "127.0.0.1",
+                    Request.of("HANDSHAKE", "", Map.of("clientVersion", "0.9.5")));
+            assertThat(oldHandshake.success()).isTrue();
+            assertThat(oldHandshake.payload().path("compatible").asBoolean()).isFalse();
+
+            Response strictReject = dispatcher.dispatch("cli-v", "127.0.0.1",
+                    Request.of("HANDSHAKE", "", Map.of("clientVersion", "0.9.5", "strict", true)));
+            assertThat(strictReject.success()).isFalse();
+            assertThat(strictReject.errorCode()).isEqualTo("UNSUPPORTED_VERSION");
+
+            // OPS_METRICS: student forbidden, admin allowed
+            var student = core.login("demo01", "Demo@12345".toCharArray());
+            Response studentMetrics = dispatcher.dispatch("cli-sv", "127.0.0.1",
+                    Request.of("OPS_METRICS", student.token(), Map.of()));
+            assertThat(studentMetrics.success()).isFalse();
+            assertThat(studentMetrics.errorCode()).isEqualTo("FORBIDDEN");
+
+            var admin = core.login("demo_admin", "Demo@12345".toCharArray());
+            Response adminMetrics = dispatcher.dispatch("cli-adm", "127.0.0.1",
+                    Request.of("OPS_METRICS", admin.token(), Map.of()));
+            assertThat(adminMetrics.success()).isTrue();
+            assertThat(adminMetrics.payload().path("serverVersion").asText()).isEqualTo(RequestDispatcher.SERVER_VERSION);
+            assertThat(adminMetrics.payload().path("metrics").path("totalRequests").asLong()).isGreaterThanOrEqualTo(4L);
+            assertThat(adminMetrics.payload().path("jvmMemoryMaxMb").asLong()).isGreaterThan(0L);
+        }
+    }
 }
