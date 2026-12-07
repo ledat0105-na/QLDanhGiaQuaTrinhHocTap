@@ -144,13 +144,12 @@ public final class AcademicWindowsUiSmoke {
                 edt(() -> { accWin.dispose(); return null; });
 
                 // 5. Forgot Password 6-digit OTP + 60s expiry + reset + ForgotPasswordDialog
-                boolean wrongEmailRejected = false;
-                try {
-                    socket.send("FORGOT_PASSWORD_REQUEST", "", Map.of("username", "demo01", "email", "wrong@gmail.com"));
-                } catch (vn.quanlythuctap.api.BusinessException expected) {
-                    wrongEmailRejected = true;
+                var neutralResp = socket.send("FORGOT_PASSWORD_REQUEST", "",
+                        Map.of("username", "demo01", "email", "wrong@example.invalid")).payload();
+                if (!neutralResp.path("devOtp").asText("").isEmpty()) {
+                    throw new AssertionError("Wrong email must not issue an OTP.");
                 }
-                if (!wrongEmailRejected) throw new AssertionError("Wrong email should be rejected.");
+                nowRef.set(nowRef.get().plusSeconds(31));
 
                 var otpReq1 = socket.send("FORGOT_PASSWORD_REQUEST", "", Map.of(
                         "username", "demo01", "email", "demo01@example.invalid")).payload();

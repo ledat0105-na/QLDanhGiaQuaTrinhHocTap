@@ -54,7 +54,7 @@ class MysqlIntegrationTest {
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();
-        assertThat(result.migrationsExecuted).isEqualTo(8);
+        assertThat(result.migrationsExecuted).isEqualTo(9);
 
         try (var conn = DriverManager.getConnection(prodUrl, MYSQL.getUsername(), MYSQL.getPassword());
              var st = conn.createStatement();
@@ -132,5 +132,13 @@ class MysqlIntegrationTest {
         assertThat(mysqlStore.byUsername("Demo01")).isNull();
         assertThat(mysqlStore.byUsername("demo01")).isNotNull();
         assertThat(new vn.quanlythuctap.server.model.DemoStore().byUsername("Demo01")).isNull();
+
+        // Persistent JdbcSessionStore on real MySQL 8
+        var jdbcSessions = new vn.quanlythuctap.server.model.JdbcSessionStore(url, user, pass);
+        String persistentToken = jdbcSessions.create(created.id(), java.time.Duration.ofMinutes(30));
+        assertThat(persistentToken).hasSize(43);
+        assertThat(jdbcSessions.resolveAccountId(persistentToken)).contains(created.id());
+        jdbcSessions.revoke(persistentToken);
+        assertThat(jdbcSessions.resolveAccountId(persistentToken)).isEmpty();
     }
 }

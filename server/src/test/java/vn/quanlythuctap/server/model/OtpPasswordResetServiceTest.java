@@ -49,15 +49,24 @@ class OtpPasswordResetServiceTest {
     }
 
     @Test
-    void enforcesCaseSensitiveUsernameAndMaxFiveWrongAttempts() throws Exception {
-        String registeredEmail = store.listManagedAccounts().stream()
-                .filter(a -> a.username().equals("demo01"))
-                .findFirst().orElseThrow().email();
+    void enforcesNeutralResponseRateLimitAndMaxFiveWrongAttempts() throws Exception {
+        String registeredEmail = store.findManagedAccountByUsername("demo01").orElseThrow().email();
 
+        // Wrong case / unknown username returns neutral message (no enumeration) and no devOtp
+        var neutral = service.requestOtp("Demo01", registeredEmail);
+        assertThat(neutral.sent()).isTrue();
+        assertThat(neutral.message()).isEqualTo(OtpPasswordResetService.NEUTRAL_MESSAGE);
+        assertThat(neutral.devOtp()).isNull();
+
+        // Cooldown rate limit blocks immediate re-request within 30s
         assertThatThrownBy(() -> service.requestOtp("Demo01", registeredEmail))
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("30 giây");
 
+        now.set(now.get().plusSeconds(31));
         var req = service.requestOtp("demo01", registeredEmail);
+        assertThat(req.message()).isEqualTo(OtpPasswordResetService.NEUTRAL_MESSAGE);
+        assertThat(req.devOtp()).matches("\\d{6}");
         String wrongOtp = req.devOtp().equals("000000") ? "111111" : "000000";
 
         for (int i = 0; i < 4; i++) {

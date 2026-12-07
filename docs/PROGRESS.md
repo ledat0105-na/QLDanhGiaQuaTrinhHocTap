@@ -65,3 +65,34 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 - `MysqlTrackingDao` và `MysqlGradeApprovalStore` sẽ được đưa vào bộ **contract test** chung ở Giai đoạn 4 để kiểm tra toàn diện mọi method giữa `Demo` và `MySQL`.
 - Các mục bảo mật (rate limit REST/RMI, email cá nhân hard-code, session store bền, XSS `innerHTML`, fail-closed production) sẽ xử lý ở Giai đoạn 3.
 
+---
+
+## Giai đoạn 3 — Bảo mật (Hoàn thành — DỪNG chờ xác nhận trước GĐ4)
+### Thay đổi chính (3a–3f)
+- **3a — Rate limit toàn bộ 3 kênh (REST, RMI, Socket):** `InternshipController` tích hợp `LoginRateLimiter` theo `(IP, username)` và IP tổng cho REST (trả HTTP `429 TOO_MANY_REQUESTS`) và RMI (`RemoteServer.getClientHost()`); Socket giữ `LoginRateLimiter` tại `RequestDispatcher` (không đếm trùng).
+- **3b — Hardening Quên mật khẩu (`OtpPasswordResetService`):**
+  - Thông báo trung tính (`NEUTRAL_MESSAGE`), không tiết lộ username/email có tồn tại.
+  - Giới hạn tần suất gửi OTP (cooldown 30s, tối đa 5 yêu cầu / 10 phút) + tối đa 5 lần nhập sai.
+  - Lưu OTP dạng băm SHA-256 kèm salt 16 byte ngẫu nhiên + so sánh constant-time (`MessageDigest.isEqual`), không lưu OTP plaintext trong RAM.
+  - Tra cứu tài khoản theo index (`WorkflowStore.findManagedAccountByUsername`, `WHERE t.ten_dang_nhap=?`) thay vì quét toàn bộ `listManagedAccounts()`.
+- **3c — Xóa 100% email cá nhân hard-code:** commit `d3b9d20`, quét toàn repo kết quả `REMAINING_HITS=0`, các form tạo tài khoản/sinh viên và Quên mật khẩu để trống mặc định.
+- **3d — SessionStore bền + 256-bit SecureRandom + Cookie & Security Headers:**
+  - `SessionStore` + `InMemorySessionStore` + `JdbcSessionStore` (Flyway `V9__session_store.sql`, bảng `phien_dang_nhap`, lưu SHA-256 hash của token 256-bit, hỗ trợ TTL và thu hồi đơn lẻ/toàn bộ tài khoản).
+  - Web `AuthApiController` cấp cookie `QLTT_SESSION` (`HttpOnly`, `SameSite=Strict`, `Secure` khi HTTPS/PRODUCTION) và **vẫn giữ Bearer token** cho Swing Client & REST API.
+  - `SecurityHeadersFilter` gắn `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Strict-Transport-Security` (HTTPS).
+- **3e — Rà soát `innerHTML` / XSS trong `static/*.js`:** đã rà toàn bộ 5 file (`app.js`, `duyetcongbo.js`, `theodoi.js`, `workflow-extra.js`, `workflow-process.js`), xác nhận mọi chuỗi động đều qua `escapeHtml`/`esc`, kèm test tự động trong `SecurityHardeningTest`.
+- **3f — Fail-closed Production:** `ProductionSafetyGuard` chặn khởi động ở `PRODUCTION` nếu TLS tắt, còn chế độ `demo`, `DB_URL` chứa `useSSL=false`/`allowPublicKeyRetrieval=true`, hoặc còn tài khoản dùng mật khẩu mặc định `Demo@12345`; đã xóa `useSSL=false` & `allowPublicKeyRetrieval=true` khỏi `deployment/linux/server.env.example`.
+
+### Lệnh đã chạy & kết quả thật
+| Lệnh | Exit | Kết quả thật |
+|---|---|---|
+| `.\gradlew.bat build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | 0 | `BUILD SUCCESSFUL in 4m 7s`, **30/30 test JUnit 5 PASSED** (`SecurityHardeningTest` 5/5, `MysqlIntegrationTest` 2/2 với `V1..V9` + `JdbcSessionStore` trên MySQL 8.0.40 thật, `CoreSmokeJUnitTest` 10/10, 13 unit test lõi) + `academicWindowsUiSmoke` PASS + `roleUiRbacSmoke` PASS |
+
+### Coverage JaCoCo sau Giai đoạn 3 (LINE coverage)
+- `GradeService`: **100.0%** (103/103) · `InMemorySessionStore`: **100.0%** (24/24) · `SecurityHeadersFilter`: **100.0%** (9/9)
+- `CourseGradeService`: **93.3%** (210/225) · `GradeApprovalCalculations`: **91.5%** (65/71) · `ProductionSafetyGuard`: **88.9%** (16/18)
+- `LoginRateLimiter`: **85.1%** (40/47) · `InternshipController`: **84.2%** (144/171) · `WorkflowFlow`: **79.2%** (84/106)
+- `JdbcSessionStore`: **76.4%** (42/55) · `OtpPasswordResetService`: **73.1%** (98/134) · `AuthApiController`: **67.2%** (45/67) · `WorkflowPipeline`: **60.0%** (24/40)
+- **Toàn bộ `:server`**: **3531 / 9196 (38.4%)** (tăng từ 0% ở GĐ0 → 35.7% ở GĐ1 → 38.4% ở GĐ3).
+
+

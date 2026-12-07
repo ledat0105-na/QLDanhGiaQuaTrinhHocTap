@@ -41,7 +41,12 @@ public class ThucTapApplication {
     @Bean
     ApplicationRunner mysqlConnectivityProbe(Environment env, WorkflowStore store) {
         return args -> {
-            if (!env.getRequiredProperty("internship.mode").equals("mysql") || !(store instanceof MysqlStore mysql)) return;
+            String appEnv = env.getProperty("INTERNSHIP_ENV", env.getProperty("APP_ENV", "DEVELOPMENT"));
+            String mode = env.getRequiredProperty("internship.mode");
+            boolean sslEnabled = Boolean.parseBoolean(env.getProperty("server.ssl.enabled", "false"));
+            String dbUrl = env.getProperty("internship.jdbc-url", "");
+            ProductionSafetyGuard.validate(appEnv, mode, sslEnabled, dbUrl, store);
+            if (!mode.equals("mysql") || !(store instanceof MysqlStore mysql)) return;
             try {
                 mysql.checkConnection();
                 LOG.info("MySQL đã kết nối thành công.");
