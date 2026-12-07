@@ -34,7 +34,7 @@ final class WorkflowWindow extends JFrame {
     private final JPanel historyTimeline=new JPanel();
     private final JScrollPane historyScroll=new JScrollPane(historyTimeline);
     private final JLabel message=new JLabel(" ");
-    private final JButton execute=new JButton("Thực hiện"),refresh=new JButton("Tải lại"),upload=new JButton("Tải minh chứng");
+    private final JButton execute=new JButton("Thực hiện"),refresh=new JButton("Tải lại"),upload=new JButton("Tải minh chứng"),exportBtn=new JButton("Xuất báo cáo");
     private final JPanel creditPanel=new JPanel(new BorderLayout(6,6));
     private final JComboBox<String> majorFilter=new JComboBox<>(),classFilter=new JComboBox<>();
     private final JTextField thresholdInput=new JTextField(5);
@@ -69,7 +69,7 @@ final class WorkflowWindow extends JFrame {
         UiTheme.installGlobalDefaults();
         getContentPane().setBackground(UiTheme.BG_APP);
         UiTheme.styleCombo(mode);UiTheme.styleCombo(queueFilter);UiTheme.styleCombo(targets);UiTheme.styleCombo(actions);
-        UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);
+        UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);UiTheme.styleSecondaryButton(exportBtn);
         UiTheme.styleSecondaryButton(backBtn);
         UiTheme.styleSecondaryButton(bellBtn);
         bellBtn.setVisible(socket!=null);
@@ -96,7 +96,7 @@ final class WorkflowWindow extends JFrame {
         JPanel bar=new JPanel(new FlowLayout(FlowLayout.LEFT,8,10));
         bar.setBackground(UiTheme.BG_CARD);
         bar.setBorder(BorderFactory.createMatteBorder(0,0,1,0,UiTheme.BORDER));
-        for(var c:new JComponent[]{mode,queueFilter,targets,refresh,actions,execute,upload})bar.add(c);
+        for(var c:new JComponent[]{mode,queueFilter,targets,refresh,actions,execute,upload,exportBtn})bar.add(c);
         var northWrap=new JPanel(new BorderLayout());
         northWrap.add(topHeader,BorderLayout.NORTH);
         northWrap.add(bar,BorderLayout.SOUTH);
@@ -138,7 +138,7 @@ final class WorkflowWindow extends JFrame {
         addWindowListener(new java.awt.event.WindowAdapter(){@Override public void windowClosed(java.awt.event.WindowEvent e){notifyPoller.stop();}});
         bellBtn.addActionListener(e->openNotificationsDialog());
         queueFilter.addActionListener(e->populateTargets());
-        refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());load();
+        refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());exportBtn.addActionListener(e->exportReport());exportBtn.setVisible(socket!=null);load();
     }
     String collection(){return mode.getSelectedIndex()==0?"/api/quy-trinh/ho-so":mode.getSelectedIndex()==1?"/api/quy-trinh/so-bo":"/api/quy-trinh/dot";}
     long id(){return targets.getSelectedItem()==null?0:((Entry)targets.getSelectedItem()).id();}
@@ -360,6 +360,18 @@ final class WorkflowWindow extends JFrame {
             String finalPath=path;Map<String,Object> payload=body;
             work(()->socket!=null?socket.send(sockAction,actor.token(),sockPayload).payload():call(finalPath.endsWith("/status")?"PUT":"POST",finalPath,payload),r->{message.setText("Đã lưu và bàn giao.");load();});
         });
+    }
+    void exportReport(){
+        if(socket==null)return;
+        String[] types=id()>0&&mode.getSelectedIndex()==0?new String[]{"DOSSIERS - Danh sách hồ sơ","HANDOFF - Biên bản bàn giao HS #"+id()}:new String[]{"DOSSIERS - Danh sách hồ sơ"};
+        String chosenType=(String)JOptionPane.showInputDialog(this,"Chọn loại báo cáo","Xuất báo cáo",JOptionPane.QUESTION_MESSAGE,null,types,types[0]);
+        if(chosenType==null)return;
+        String format=(String)JOptionPane.showInputDialog(this,"Chọn định dạng","Xuất báo cáo",JOptionPane.QUESTION_MESSAGE,null,new String[]{"PDF","XLSX"},"PDF");
+        if(format==null)return;
+        String reportType=chosenType.startsWith("HANDOFF")?"HANDOFF":"DOSSIERS";
+        Long dossierId="HANDOFF".equals(reportType)?id():null;
+        work(()->ReportExportHelper.exportAndSave(this,socket,actor.token(),reportType,format,null,dossierId),
+                saved->message.setText(saved==null?"Đã hủy xuất báo cáo.":"Đã xuất báo cáo: "+saved.getFileName()));
     }
     void upload(){if(mode.getSelectedIndex()==2||id()==0)return;JFileChooser chooser=new JFileChooser();if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;String category=(String)JOptionPane.showInputDialog(this,"Loại minh chứng","Tải tệp",JOptionPane.QUESTION_MESSAGE,null,new String[]{"HOC_VU","CTSV","BAO_CAO","XAC_NHAN_DON_VI","BIEN_BAN","PHU_LUC","SAN_PHAM"},"PHU_LUC");if(category==null)return;String res=resource();long targetId=id();Path file=chooser.getSelectedFile().toPath();
         work(()->{

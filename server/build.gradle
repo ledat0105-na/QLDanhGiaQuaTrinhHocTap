@@ -10,10 +10,14 @@ dependencies {
     implementation 'org.mindrot:jbcrypt:0.4'
     implementation 'org.flywaydb:flyway-core'
     implementation 'org.flywaydb:flyway-mysql'
+    implementation 'com.github.librepdf:openpdf:2.0.3'
+    implementation 'com.github.librepdf:openpdf-fonts-extra:2.0.3'
+    implementation 'org.apache.poi:poi-ooxml:5.3.0'
     runtimeOnly 'com.mysql:mysql-connector-j'
     testImplementation 'org.springframework:spring-test'
     testImplementation 'org.testcontainers:junit-jupiter:1.21.4'
     testImplementation 'org.testcontainers:mysql:1.21.4'
+    testImplementation 'com.icegreen:greenmail-junit5:2.0.1'
 }
 springBoot { mainClass = 'vn.quanlythuctap.server.ThucTapApplication' }
 tasks.register('rmiSmoke', JavaExec) {

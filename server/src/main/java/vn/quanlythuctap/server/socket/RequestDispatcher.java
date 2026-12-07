@@ -74,6 +74,7 @@ public final class RequestDispatcher {
     private volatile AcademicSocketHandlers academicHandlers;
     private volatile WorkflowSocketHandlers workflowHandlers;
     private volatile OtpPasswordResetService otpResetService;
+    private volatile vn.quanlythuctap.server.report.ReportExportService reportExportService;
 
     private final Map<String, CachedResponse> idempotencyCache = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -127,6 +128,9 @@ public final class RequestDispatcher {
             TrackingStore tracking
     ) {
         this.workflowHandlers = new WorkflowSocketHandlers(json, store, process, extensions, evidence, tracking);
+        if (store != null) {
+            this.reportExportService = new vn.quanlythuctap.server.report.ReportExportService(store, gradeService);
+        }
         if (store != null && this.otpResetService == null) {
             this.otpResetService = new OtpPasswordResetService(store);
         }
@@ -462,6 +466,15 @@ public final class RequestDispatcher {
                     throw new BusinessException("Dịch vụ Quy trình bàn giao chưa được kích hoạt.");
                 }
                 yield workflowHandlers.handle(actor, action, payload);
+            }
+
+            case "REPORT_EXPORT" -> {
+                if (reportExportService == null) {
+                    throw new BusinessException("Dịch vụ xuất báo cáo chưa được kích hoạt.");
+                }
+                Long rId = payload.has("roundId") && payload.get("roundId").isNumber() ? payload.get("roundId").asLong() : null;
+                Long dId = payload.has("dossierId") && payload.get("dossierId").isNumber() ? payload.get("dossierId").asLong() : null;
+                yield reportExportService.export(actor, text(payload, "type"), text(payload, "format"), rId, dId);
             }
 
             default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
