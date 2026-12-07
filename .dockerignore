@@ -1,0 +1,12 @@
+.git
+.gradle
+**/build
+logs
+*.log
+*.hprof
+.env
+.env.local
+certs/*.p12
+certs/*.jks
+certs/*.key
+certs/*.pem

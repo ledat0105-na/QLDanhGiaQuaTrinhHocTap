@@ -158,3 +158,7 @@ tasks.register('step1And11CreditSmoke', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.Step1And11CreditEligibilitySmoke'
 }
+tasks.register('copyRuntimeLibs', Copy) {
+    from configurations.runtimeClasspath
+    into layout.buildDirectory.dir('runtime-libs')
+}
