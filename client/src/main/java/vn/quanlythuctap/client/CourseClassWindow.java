@@ -1,7 +1,7 @@
 package vn.quanlythuctap.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import vn.quanlythuctap.api.InternshipTypes.Session;
+import vn.quanlythuctap.api.InternshipRemote.Session;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -44,20 +44,32 @@ final class CourseClassWindow extends JDialog {
 
     CourseClassWindow(Frame owner, AcademicCatalogApi api, Session session) {
         super(owner, "Quản lý lớp học phần", ModalityType.APPLICATION_MODAL);
+        UiTheme.installGlobalDefaults();
         this.api = api;
         token = session.token();
         canEdit = List.of("NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI")
                 .contains(session.role());
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setLayout(new BorderLayout(8, 8));
+        getContentPane().setBackground(UiTheme.BG_APP);
         setMinimumSize(new java.awt.Dimension(1000, 600));
+        for (var tf : new JTextField[]{semesterFilter, courseFilter, facultyFilter, teacherFilter, queryFilter}) UiTheme.styleInput(tf);
+        UiTheme.styleSecondaryButton(refresh);
+        UiTheme.stylePrimaryButton(create);
+        UiTheme.styleSecondaryButton(edit);
+        UiTheme.styleSecondaryButton(assign);
+        UiTheme.styleDangerButton(changeStatus);
+        UiTheme.stylePrimaryButton(roster);
         add(createFilters(), BorderLayout.NORTH);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
+        UiTheme.styleTable(table, 7);
         table.getColumnModel().getColumn(0).setMinWidth(0);
         table.getColumnModel().getColumn(0).setMaxWidth(0);
         table.getSelectionModel().addListSelectionListener(event -> updateActions());
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        var scroll = new JScrollPane(table);
+        UiTheme.styleScroll(scroll);
+        add(scroll, BorderLayout.CENTER);
         add(createActions(), BorderLayout.SOUTH);
         refresh.addActionListener(event -> reload());
         create.addActionListener(event -> editClass(null));
@@ -98,6 +110,9 @@ final class CourseClassWindow extends JDialog {
     private JPanel createActions() {
         var panel = new JPanel(new BorderLayout(6, 6));
         var buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        var back = UiTheme.styleSecondaryButton(new JButton("\u2190 Quay lại"));
+        back.addActionListener(event -> dispose());
+        buttons.add(back);
         if (canEdit) {
             buttons.add(create);
             buttons.add(edit);

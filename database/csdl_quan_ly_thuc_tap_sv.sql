@@ -1,3 +1,4 @@
+﻿-- Đã thay thế bởi db/migration (Flyway); giữ lại để tham khảo, không xóa.
 -- MySQL 8.0.16+ | Quản lý thực tập sinh viên | ERD tinh gọn: 21 bảng.
 -- Không DROP, DELETE hay vô hiệu hóa khóa ngoại. Không chuyển dữ liệu từ bản cũ.
 -- Các giá trị ENUM là đề xuất để triển khai; đồng bộ với mã nguồn khi tích hợp.

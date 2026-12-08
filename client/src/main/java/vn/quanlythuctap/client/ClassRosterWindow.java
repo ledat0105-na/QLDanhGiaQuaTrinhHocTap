@@ -36,6 +36,7 @@ final class ClassRosterWindow extends JDialog {
 
     ClassRosterWindow(Window owner, AcademicCatalogApi api, String token, JsonNode courseClass, boolean canEdit) {
         super(owner, "Danh sách sinh viên lớp học phần", ModalityType.APPLICATION_MODAL);
+        UiTheme.installGlobalDefaults();
         this.api = api;
         this.token = token;
         this.canEdit = canEdit;
@@ -47,14 +48,25 @@ final class ClassRosterWindow extends JDialog {
 
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setLayout(new BorderLayout(8, 8));
+        getContentPane().setBackground(UiTheme.BG_APP);
         setMinimumSize(new Dimension(900, 520));
+        UiTheme.styleSecondaryButton(refresh);
+        UiTheme.stylePrimaryButton(add);
+        UiTheme.styleDangerButton(changeStatus);
         add(createHeader(courseClass), BorderLayout.NORTH);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
+        UiTheme.styleTable(table, 6);
         table.getSelectionModel().addListSelectionListener(event -> updateActions());
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        var scroll = new JScrollPane(table);
+        UiTheme.styleScroll(scroll);
+        add(scroll, BorderLayout.CENTER);
 
-        var actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        var actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        actions.setOpaque(false);
+        var back = UiTheme.styleSecondaryButton(new JButton("\u2190 Quay lại"));
+        back.addActionListener(event -> dispose());
+        actions.add(back);
         actions.add(refresh);
         if (canEdit) {
             actions.add(add);
@@ -62,6 +74,11 @@ final class ClassRosterWindow extends JDialog {
             actions.add(includeWithdrawn);
         }
         var footer = new JPanel(new BorderLayout(6, 6));
+        footer.setBackground(UiTheme.BG_CARD);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UiTheme.BORDER),
+                BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+        message.setForeground(UiTheme.TEXT_SECONDARY);
         footer.add(actions, BorderLayout.NORTH);
         footer.add(message, BorderLayout.SOUTH);
         add(footer, BorderLayout.SOUTH);
@@ -80,10 +97,14 @@ final class ClassRosterWindow extends JDialog {
         JsonNode course = courseClass.path("course");
         var title = new JLabel(courseClass.path("code").asText() + " — "
                 + course.path("code").asText() + " " + course.path("name").asText());
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 16f));
+        title.setFont(UiTheme.FONT_SUBTITLE);
+        title.setForeground(Color.WHITE);
         updateClassSummary(courseClass.path("siSo").asInt());
+        classSummary.setForeground(new Color(203, 213, 225));
+        classSummary.setFont(UiTheme.FONT_SMALL);
         var panel = new JPanel(new GridLayout(0, 1, 4, 4));
-        panel.setBorder(BorderFactory.createEmptyBorder(10, 12, 6, 12));
+        panel.setBackground(UiTheme.BG_HEADER);
+        panel.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
         panel.add(title);
         panel.add(classSummary);
         return panel;

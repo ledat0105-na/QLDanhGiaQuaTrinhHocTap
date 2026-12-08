@@ -3,26 +3,43 @@ package vn.quanlythuctap.server.duyetcongbo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import vn.quanlythuctap.server.ApiSmokeSupport;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import vn.quanlythuctap.server.ThucTapApplication;
 
-/** Kiểm thử tự động TCP Socket cho phân hệ Duyệt & Công bố bảng điểm (TRA-01, TRA-02, TRA-03). */
+/** Kiểm thử tự động độc lập cho phân hệ Duyệt & Công bố bảng điểm (TRA-01, TRA-02, TRA-03 - Trương Văn Trà). */
 public final class DuyetCongBoApiSmoke {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static ApiSmokeSupport api;
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     public static void main(String[] args) throws Exception {
-        try (ApiSmokeSupport support = new ApiSmokeSupport("demo")) {
-            api = support;
-            String base = "";
-            String root = "/api/duyet-cong-bo";
+        int registryPort = freePort();
+        int servicePort = freePort();
+        while (servicePort == registryPort) servicePort = freePort();
+        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ThucTapApplication.class)
+                .run("--server.port=0", "--internship.mode=demo", "--internship.registry-port=" + registryPort,
+                        "--internship.service-port=" + servicePort)) {
+            int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
+            String base = "http://127.0.0.1:" + port;
+            String root = base + "/api/duyet-cong-bo";
 
-            // 0. Kiểm tra TCP Socket Server trung tâm phản hồi PING bình thường
-            check("UP".equals(support.ping().path("status").asText()),
-                    "TCP Socket Server trung tâm không sẵn sàng.");
+            // 0. Kiểm tra giao diện tĩnh độc lập được phục vụ bình thường
+            expectStatus(request("GET", base + "/duyetcongbo/index.html", null, null), 200,
+                    "Không tải được trang /duyetcongbo/index.html.");
+            expectStatus(request("GET", base + "/duyetcongbo/duyetcongbo.css", null, null), 200,
+                    "Không tải được /duyetcongbo/duyetcongbo.css.");
+            expectStatus(request("GET", base + "/duyetcongbo/duyetcongbo.js", null, null), 200,
+                    "Không tải được /duyetcongbo/duyetcongbo.js.");
 
             // Chặn gọi API khi chưa đăng nhập
             expectStatus(request("GET", root + "/hang-cho", null, null), 401,
@@ -292,16 +309,24 @@ public final class DuyetCongBoApiSmoke {
         return session.path("token").asText();
     }
 
-    private static ApiSmokeSupport.Reply request(String method, String url, String token, String json) throws Exception {
-        return api.request(method, url, token, json);
+    private static HttpResponse<String> request(String method, String url, String token, String json) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url));
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        if (json != null) {
+            builder.header("Content-Type", "application/json");
+            builder.method(method, HttpRequest.BodyPublishers.ofString(json));
+        } else {
+            builder.method(method, HttpRequest.BodyPublishers.noBody());
+        }
+        return HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private static JsonNode body(ApiSmokeSupport.Reply response, int expectedStatus) throws Exception {
-        expectStatus(response, expectedStatus, "Socket " + response.statusCode() + ": " + response.body());
-        return response.data();
+    private static JsonNode body(HttpResponse<String> response, int expectedStatus) throws Exception {
+        expectStatus(response, expectedStatus, "HTTP " + response.statusCode() + ": " + response.body());
+        return JSON.readTree(response.body());
     }
 
-    private static void expectStatus(ApiSmokeSupport.Reply response, int expectedStatus, String message) throws Exception {
+    private static void expectStatus(HttpResponse<String> response, int expectedStatus, String message) {
         if (response.statusCode() != expectedStatus) {
             throw new AssertionError(message + " (expected " + expectedStatus + ", got " + response.statusCode()
                     + ", body=" + response.body() + ")");
@@ -310,5 +335,11 @@ public final class DuyetCongBoApiSmoke {
 
     private static void check(boolean ok, String message) {
         if (!ok) throw new AssertionError(message);
+    }
+
+    private static int freePort() throws Exception {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        }
     }
 }

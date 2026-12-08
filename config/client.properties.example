@@ -1,0 +1,18 @@
+# Cấu hình mẫu Client kết nối VPS qua Internet (copy thành config/client.properties)
+app.env=PRODUCTION
+server.host=thuctap.example.com
+server.port=9443
+
+# Bảo mật TLS (bắt buộc trên Internet)
+tls.enabled=true
+tls.verify.hostname=true
+# Để trống nếu dùng chứng chỉ CA công cộng (Let's Encrypt), hoặc trỏ tới truststore.p12 nếu dùng CA nội bộ
+tls.truststore=
+tls.truststore.password=
+tls.truststore.type=PKCS12
+
+# Timeout & Reconnect (ms)
+connection.timeout=6000
+read.timeout=20000
+reconnect.enabled=true
+reconnect.max_attempts=3

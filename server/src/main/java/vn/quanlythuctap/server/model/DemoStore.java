@@ -1,11 +1,12 @@
 package vn.quanlythuctap.server.model;
 
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipTypes.Dossier;
-import vn.quanlythuctap.api.InternshipTypes.Organisation;
-import vn.quanlythuctap.api.InternshipTypes.Round;
+import vn.quanlythuctap.api.InternshipRemote.Dossier;
+import vn.quanlythuctap.api.InternshipRemote.Organisation;
+import vn.quanlythuctap.api.InternshipRemote.Round;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ public final class DemoStore implements WorkflowStore {
     private final Map<Long, Long> hostManagerByDossier = new HashMap<>();
     private final Map<Long, Long> hostInstructorByDossier = new HashMap<>();
     private final Map<Long, ArrayList<DossierVerification>> dossierVerifications = new HashMap<>();
+    private final DemoCreditNotificationStore creditNotificationStore = new DemoCreditNotificationStore(this);
     private long nextId = 1;
     private long nextRoundId = 2;
     private long nextOrganisationId = 2;
@@ -60,6 +62,7 @@ public final class DemoStore implements WorkflowStore {
     public DemoStore() { this(new DemoAcademicCatalogStore()); }
     public DemoStore(AcademicCatalogStore catalog) {
         this.catalog=catalog;
+        pipeline.setTransferListener((c, key, transfer) -> recordDemoTransferNotification(key, transfer));
         String hash = Passwords.encode("Demo@12345".toCharArray());
         var sampleAccounts = new java.util.HashMap<String, Account>();
         for (int number = 1; number <= 10; number++) {
@@ -99,27 +102,24 @@ public final class DemoStore implements WorkflowStore {
                 "demo_gv","demo_gv2","demo_pdt","demo_ctsv","demo_truongkhoa","demo_phokhoa","demo_admin","demo_baoluu",
                 "demo_donvi","demo_tiepnhan","demo_quanlytt","demo_huongdan")) {
             Account account = accounts.get(username);
-            managedAccounts.put(account.id(), new ManagedAccount(account.id(), username, account.name(), username + "@example.edu.vn",
+            managedAccounts.put(account.id(), new ManagedAccount(account.id(), username, account.name(), username + "@example.invalid",
                     account.role(), "HOAT_DONG", account.student() || account.facultyHead() ? 1L : null,
                     List.of("DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN").contains(account.role()) ? 1L : null));
         }
         for (int i=1; i<=10; i++) {
             Account account=accounts.get("demo"+String.format("%02d",i));
             studentProfiles.put((long)i,new StudentProfile(i,account.id(),"demo"+String.format("%02d",i),account.name(),
-                    "demo"+String.format("%02d",i)+"@example.edu.vn","SV2025"+String.format("%04d",i),1,
+                    "demo"+String.format("%02d",i)+"@example.invalid","SV2025"+String.format("%04d",i),1,
                     "Khoa mẫu","CTK"+String.format("%02d",i),"Công nghệ thông tin",LocalDate.of(2005,1,1).plusDays(i),
                     "DANG_HOC","HOAT_DONG"));
         }
         String[] names={"demo_giaovu","demo_hanhchinh","demo_phophongpdt","demo_phophongctsv","demo_bgh"};
-        String[] displayNames={"Giáo vụ Khoa mẫu","Cán bộ Hành chính mẫu","Phó phòng Đào tạo mẫu","Phó phòng CTSV mẫu","Ban Giám hiệu mẫu"};
         String[] roles={"GIAO_VU","HANH_CHINH","PHO_PHONG_DAO_TAO","PHO_PHONG_CTSV","BAN_GIAM_HIEU"};
         for(int i=0;i<names.length;i++) {
-            long id=23+i;accounts.put(names[i],new Account(id,displayNames[i],hash,roles[i],false,false));
-            managedAccounts.put(id,new ManagedAccount(id,names[i],displayNames[i],names[i]+"@example.edu.vn",roles[i],"HOAT_DONG",i==0?1L:null,null));
+            long id=23+i;accounts.put(names[i],new Account(id,names[i],hash,roles[i],false,false));
+            managedAccounts.put(id,new ManagedAccount(id,names[i],names[i],names[i]+"@example.invalid",roles[i],"HOAT_DONG",i==0?1L:null,null));
         }
         var deputy=managedAccounts.get(18L);managedAccounts.put(18L,new ManagedAccount(deputy.id(),deputy.username(),deputy.fullName(),deputy.email(),deputy.role(),deputy.status(),1L,null));
-        // Seed demo01 and demo03..demo10 as DA_BAN_GIAO_KHOA for immediate round registration & workflow fixtures;
-        // demo02 is intentionally left unscreened (empty state) for fresh preliminary screening from scratch.
         for(long student=1;student<=10;student++)if(student!=2) {
             var data=Map.of("stage","DA_BAN_GIAO_KHOA","proposed","true","DAO_TAO","DAT","CTSV","DAT","transferred","true","transferredAt",LocalDateTime.now().toString());
             var clerk=managedAccounts.get(23L);
@@ -136,9 +136,9 @@ public final class DemoStore implements WorkflowStore {
 
     @Override
     public synchronized Account byUsername(String username) {
-        Account result=accounts.get(username);
-        ManagedAccount record=result==null?null:managedAccounts.get(result.id());
-        return record!=null && !record.status().equals("HOAT_DONG") ? null : result;
+        Account result = accounts.get(username);
+        ManagedAccount record = result == null ? null : managedAccounts.get(result.id());
+        return record != null && !record.status().equals("HOAT_DONG") ? null : result;
     }
 
     @Override
@@ -150,6 +150,13 @@ public final class DemoStore implements WorkflowStore {
 
     @Override public synchronized List<ManagedAccount> listManagedAccounts() {
         return managedAccounts.values().stream().sorted(java.util.Comparator.comparingLong(ManagedAccount::id)).toList();
+    }
+
+    @Override public synchronized Optional<ManagedAccount> findManagedAccountByUsername(String username) {
+        if (username == null || username.isBlank()) return Optional.empty();
+        Account acc = accounts.get(username);
+        if (acc == null) return Optional.empty();
+        return Optional.ofNullable(managedAccounts.get(acc.id()));
     }
 
     @Override public synchronized ManagedAccount createManagedAccount(AccountDraft draft)
@@ -190,6 +197,18 @@ public final class DemoStore implements WorkflowStore {
                 ? new StudentProfile(profile.id(),profile.accountId(),profile.username(),profile.fullName(),profile.email(),profile.studentCode(),profile.facultyId(),profile.facultyName(),profile.className(),profile.major(),profile.birthDate(),profile.studyStatus(),draft.status())
                 : profile);
         return managed;
+    }
+
+    @Override public synchronized void resetPassword(long accountId, String passwordHash) throws BusinessException {
+        ManagedAccount managed = managedAccounts.get(accountId);
+        Account previous = accounts.values().stream().filter(a -> a.id() == accountId).findFirst().orElse(null);
+        if (managed == null || previous == null) {
+            throw new BusinessException("Không tìm thấy tài khoản.");
+        }
+        Account updated = new Account(previous.id(), previous.name(), passwordHash,
+                previous.role(), previous.student(), previous.facultyHead());
+        accounts.entrySet().removeIf(e -> e.getValue().id() == accountId);
+        accounts.put(managed.username(), updated);
     }
 
     @Override public synchronized List<StudentProfile> listStudentProfiles(String search, Long facultyId) {
@@ -453,12 +472,14 @@ public final class DemoStore implements WorkflowStore {
     public synchronized EligibilityResult saveEligibility(long actorAccountId, long roundId,
                                                           EligibilityDraft draft) throws BusinessException {
         requireRole(actorAccountId, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
-        Account student = byId(draft.studentId());
+        StudentProfile profile = studentProfiles.get(draft.studentId());
+        Account student = profile != null ? byId(profile.accountId()) : byId(draft.studentId());
         if (student == null || !student.student()) throw new BusinessException("Không tìm thấy sinh viên.");
+        long ownerAccountId = student.id();
         PlanRound round = planRounds.stream().filter(item -> item.id() == roundId).findFirst().orElse(null);
         if (round == null)
             throw new BusinessException("Không tìm thấy đợt thực tập.");
-        if (records.stream().anyMatch(entry -> entry.owner() == draft.studentId()
+        if (records.stream().anyMatch(entry -> entry.owner() == ownerAccountId
                 && entry.dossier().round().equals(round.name())))
             throw new BusinessException("Không thể sửa kết quả xét sau khi sinh viên đã nộp hồ sơ.");
         var details = new ArrayList<Criterion>();
@@ -466,10 +487,10 @@ public final class DemoStore implements WorkflowStore {
         for (var criterion : draft.criteria())
             details.add(new Criterion(criterionId++, criterion.name(), criterion.threshold(),
                     criterion.comparedValue(), criterion.evidence(), criterion.passed(), LocalDateTime.now()));
-        String code = "SV" + String.format("%04d", student.id());
+        String code = profile != null ? profile.studentCode() : "SV" + String.format("%04d", student.id());
         var result = new EligibilityResult(draft.studentId(), roundId, draft.studentId(), code, student.name(),
                 draft.eligible() ? "DAT" : "KHONG_DAT", draft.reason(), LocalDateTime.now(), List.copyOf(details));
-        eligibility.put(roundId + ":" + draft.studentId(), result);
+        eligibility.put(roundId + ":" + ownerAccountId, result);
         return result;
     }
 
@@ -741,9 +762,58 @@ public final class DemoStore implements WorkflowStore {
         long round=roundByDossier.getOrDefault(dossier,1L);return planRounds.stream().filter(r->r.id()==round).mapToLong(PlanRound::departmentId).findFirst().orElse(1);
     }
 
-    private void requireRole(long accountId, String... roles) throws BusinessException {
+    Map<Long, StudentProfile> studentProfiles() { return studentProfiles; }
+
+    void requireRole(long accountId, String... roles) throws BusinessException {
         Account account = byId(accountId);
         if (account == null || java.util.Arrays.stream(roles).noneMatch(account.role()::equals))
             throw new BusinessException("Bạn không có quyền thực hiện thao tác này.");
+    }
+
+    @Override
+    public synchronized List<CreditThreshold> listCreditThresholds() {
+        return creditNotificationStore.listCreditThresholds();
+    }
+
+    @Override
+    public synchronized CreditThreshold saveCreditThreshold(long actorAccountId, String major, int requiredCredits)
+            throws BusinessException {
+        return creditNotificationStore.saveCreditThreshold(actorAccountId, major, requiredCredits);
+    }
+
+    @Override
+    public synchronized List<StudentCreditRecord> listStudentCredits(String major, String className) {
+        return creditNotificationStore.listStudentCredits(major, className);
+    }
+
+    @Override
+    public synchronized StudentCreditRecord saveStudentCredit(long actorAccountId, long studentId, Integer credits, String note)
+            throws SQLException, BusinessException {
+        return creditNotificationStore.saveStudentCredit(actorAccountId, studentId, credits, note);
+    }
+
+    @Override
+    public synchronized StudentCreditRecord verifyStudentCredit(long actorAccountId, long studentId, boolean approved, String reason)
+            throws SQLException, BusinessException {
+        return creditNotificationStore.verifyStudentCredit(actorAccountId, studentId, approved, reason);
+    }
+
+    @Override
+    public synchronized List<CreditHistoryEntry> listCreditHistory(long studentId) {
+        return creditNotificationStore.listCreditHistory(studentId);
+    }
+
+    private synchronized void recordDemoTransferNotification(String key, WorkflowPipeline.Transfer t) {
+        creditNotificationStore.recordTransferNotification(key, t);
+    }
+
+    @Override
+    public synchronized List<HandoffNotification> listNotifications(long accountId) {
+        return creditNotificationStore.listNotifications(accountId);
+    }
+
+    @Override
+    public synchronized void markNotificationsRead(long accountId, Long notificationId) {
+        creditNotificationStore.markNotificationsRead(accountId, notificationId);
     }
 }

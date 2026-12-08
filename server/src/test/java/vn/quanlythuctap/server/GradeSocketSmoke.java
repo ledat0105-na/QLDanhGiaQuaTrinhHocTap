@@ -6,9 +6,10 @@ import java.util.*;
 import java.util.concurrent.*;
 import vn.quanlythuctap.api.*;
 import vn.quanlythuctap.api.GradeTypes.*;
+import vn.quanlythuctap.server.controller.InternshipController;
 import vn.quanlythuctap.server.model.*;
 
-/** Real TCP end-to-end tests against the central UnifiedSocketServer. */
+/** Real TCP end-to-end tests; no HTTP/RMI listener and no external database needed. */
 public final class GradeSocketSmoke {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static int assertions;
@@ -20,7 +21,9 @@ public final class GradeSocketSmoke {
         }
         store.submit(5, 1, 1, "Chưa tiếp nhận", "Không được nhập điểm");
         long waiting = store.listWorkflowDossiers(5).get(0).id(); store.assignAdvisor(12, waiting, 11);
-        try (ApiSmokeSupport server = new ApiSmokeSupport("demo", store)) {
+        var repository = new GradeRepository(JSON, null, null, null);
+        var service = new GradeService(store, repository);
+        try (var server = new GradeSocketServer("127.0.0.1", 0, new InternshipController(store), service)) {
             var client = new GradeSocketClient("127.0.0.1", server.port());
             reject(() -> client.groups(""), "chưa đăng nhập");
             reject(() -> client.login("demo_gv", "sai".toCharArray()), "sai mật khẩu");

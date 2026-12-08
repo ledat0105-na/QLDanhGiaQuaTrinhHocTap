@@ -1,3 +1,4 @@
+﻿-- Đã thay thế bởi db/migration (Flyway); giữ lại để tham khảo, không xóa.
 -- Run after csdl_quan_ly_thuc_tap_sv.sql. Requires SELECT/INSERT/UPDATE permissions.
 USE quan_ly_thuc_tap;
 CREATE TABLE IF NOT EXISTS hai_grade_state (

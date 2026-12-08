@@ -53,7 +53,7 @@ final class MysqlGradeApprovalStore implements GradeApprovalStore {
     }
 
     private Connection open() throws SQLException {
-        return DriverManager.getConnection(url, user, password);
+        return vn.quanlythuctap.server.monitoring.DbMonitor.connect(url, user, password, "GradeApproval");
     }
 
     private static PreparedStatement stmt(Connection c, String sql, Object... args) throws SQLException {

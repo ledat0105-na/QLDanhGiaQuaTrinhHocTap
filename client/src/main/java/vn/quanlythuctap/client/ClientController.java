@@ -1,15 +1,18 @@
 package vn.quanlythuctap.client;
 
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipSocketClient;
-import vn.quanlythuctap.api.InternshipTypes.*;
-import vn.quanlythuctap.api.SocketClient;
-import vn.quanlythuctap.api.SocketProtocol;
-import vn.quanlythuctap.api.SocketResponse;
+import vn.quanlythuctap.api.InternshipRemote;
+import vn.quanlythuctap.api.InternshipRemote.*;
+import vn.quanlythuctap.api.InternshipRemote.Dossier;
+import vn.quanlythuctap.api.InternshipRemote.Organisation;
+import vn.quanlythuctap.api.InternshipRemote.Round;
+import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.socket.UnifiedSocketClient;
+import vn.quanlythuctap.api.socket.UnifiedSocketClient.ConnectionState;
 
 import javax.swing.*;
 import java.awt.*;
-import java.io.IOException;
+import java.rmi.RemoteException;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.time.LocalDate;
@@ -20,7 +23,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 final class ClientController {
-    private record Login(InternshipSocketClient remote, Session session) {
+    private record Login(InternshipRemote remote, Session session) {
     }
 
     private record Options(Round[] rounds, Organisation[] organisations) {
@@ -31,38 +34,33 @@ final class ClientController {
     private record RoundAction(String label, String status, String successMessage) { }
 
     private final InternshipView view;
-    private final String host;
-    private final int port;
-    private InternshipSocketClient remote;
+    private final ClientConfig config;
+    private final String apiUrl;
+    private UnifiedSocketClient socketClient;
+    private InternshipRemote remote;
     private Session session;
     private boolean updatingPdtOptions;
 
-    ClientController(InternshipView view, String host, int port) {
+    ClientController(InternshipView view, ClientConfig config) {
         this.view = view;
-        this.host = host;
-        this.port = port;
+        this.config = config;
+        this.apiUrl = config.apiUrl();
+        updateConnectionBadge(ConnectionState.DISCONNECTED);
         view.login.addActionListener(e -> signIn());
+        view.forgotPassword.addActionListener(e -> openForgotPassword());
         view.logout.addActionListener(e -> signOut());
         view.refresh.addActionListener(e -> refresh());
+        view.notificationsBtn.addActionListener(e -> openNotifications());
         view.catalog.addActionListener(e -> openAcademicCatalog());
         view.courseClasses.addActionListener(e -> openCourseClasses());
+        view.accountsBtn.addActionListener(e -> openAccountManagement());
         view.workflow.addActionListener(e -> openWorkflow());
-        view.dossierOps.addActionListener(e -> openDossierOperations());
-        view.documents.addActionListener(e -> openDocuments());
-        view.tracking.addActionListener(e -> openTracking());
-        view.resultsDashboard.addActionListener(e -> openResultsAndDashboard());
-        view.gradeEntry.addActionListener(e -> openGradeEntry());
-        view.courseGrades.addActionListener(e -> openCourseGrades());
-        view.gradeApproval.addActionListener(e -> openGradeApproval());
-        view.academicMgmt.addActionListener(e -> openAcademicManagement());
-        view.consoleLog.addActionListener(e -> openServerConsole());
         view.submit.addActionListener(e -> openSubmission());
         view.approve.addActionListener(e -> decide(true));
         view.reject.addActionListener(e -> decide(false));
         view.createRound.addActionListener(e -> createRound());
         view.refreshRounds.addActionListener(e -> refreshPdtCatalog());
         view.addCriterion.addActionListener(e -> view.addCriterionRow());
-        view.uploadCriterionEvidence.addActionListener(e -> uploadCriterionEvidence());
         view.removeCriterion.addActionListener(e -> {
             int row = view.criteriaTable.getSelectedRow();
             if (row >= 0) view.criteriaModel.removeRow(view.criteriaTable.convertRowIndexToModel(row));
@@ -103,58 +101,13 @@ final class ClientController {
     }
 
     private void openAcademicCatalog() {
-        if (session == null) return;
-        new AcademicCatalogWindow(view, new AcademicCatalogApi(host, port), session).setVisible(true);
+        if (session == null || socketClient == null || !InternshipView.canViewCatalog(session.role())) return;
+        new AcademicCatalogWindow(view, new AcademicCatalogApi(socketClient), session).setVisible(true);
     }
 
     private void openWorkflow() {
-        if (session == null) return;
-        new WorkflowWindow(session, host, port).setVisible(true);
-    }
-
-    private void openDossierOperations() {
-        if (session == null) return;
-        new DossierOperationsWindow(session, host, port).setVisible(true);
-    }
-
-    private void openDocuments() {
-        if (session == null) return;
-        new DocumentClientMain(host, port, session).setVisible(true);
-    }
-
-    private void openTracking() {
-        if (session == null) return;
-        new TrackingWindow(session, host, port).setVisible(true);
-    }
-
-    private void openResultsAndDashboard() {
-        if (session == null) return;
-        new ResultsAndDashboardWindow(session, host, port).setVisible(true);
-    }
-
-    private void openGradeEntry() {
-        if (session == null) return;
-        new GradeClientMain(host, port, session).setVisible(true);
-    }
-
-    private void openCourseGrades() {
-        if (session == null) return;
-        new CourseGradeWindow(session, host, port).setVisible(true);
-    }
-
-    private void openGradeApproval() {
-        if (session == null) return;
-        new GradeApprovalWindow(session, host, port).setVisible(true);
-    }
-
-    private void openAcademicManagement() {
-        if (session == null) return;
-        new AcademicManagementWindow(session, host, port).setVisible(true);
-    }
-
-    private void openServerConsole() {
-        if (session == null) return;
-        new ServerConsoleWindow(session, host, port).setVisible(true);
+        if (session == null || socketClient == null || !InternshipView.canViewWorkflow(session.role())) return;
+        new WorkflowWindow(session, socketClient, apiUrl).setVisible(true);
     }
 
     private void signIn() {
@@ -163,7 +116,8 @@ final class ClientController {
         view.password.setText("");
         work(() -> {
             try {
-                var service = new InternshipSocketClient(host, port);
+                var socket = ensureSocketConnected();
+                var service = new UnifiedRemoteAdapter(socket);
                 return new Login(service, service.login(username, password));
             } finally {
                 Arrays.fill(password, '\0');
@@ -173,15 +127,38 @@ final class ClientController {
             session = login.session;
             view.showSession(session);
             showInfo("Đăng nhập thành công. Xin chào " + session.name() + ".");
-            if (InternshipView.canManageRoundsAndEligibility(session.role()) || session.facultyHead())
+            if (InternshipView.canViewRoundsTab(session.role()))
                 refreshPdtCatalog();
             refresh();
         });
     }
 
+    private UnifiedSocketClient ensureSocketConnected() throws Exception {
+        if (socketClient == null) {
+            socketClient = config.createSocketClient();
+            socketClient.setStateListener(state -> SwingUtilities.invokeLater(() -> updateConnectionBadge(state)));
+        }
+        socketClient.connect();
+        return socketClient;
+    }
+
+    private void openForgotPassword() {
+        var dialog = new ForgotPasswordDialog(view, view.username.getText(), this::ensureSocketConnected);
+        dialog.setVisible(true);
+        if (dialog.completedUsername() != null) {
+            view.username.setText(dialog.completedUsername());
+            view.password.setText("");
+            view.password.requestFocusInWindow();
+        }
+    }
+
     private void signOut() {
         work(() -> {
-            remote.logout(session.token());
+            if (remote != null && session != null) remote.logout(session.token());
+            if (socketClient != null) {
+                socketClient.close();
+                socketClient = null;
+            }
             return null;
         }, result -> {
             session = null;
@@ -191,36 +168,84 @@ final class ClientController {
         });
     }
 
+    private void updateConnectionBadge(ConnectionState state) {
+        String envTag = "[" + config.environment().name() + (config.tlsEnabled() ? " · TLS" : " · TCP") + "] ";
+        switch (state) {
+            case CONNECTED -> view.setConnectionStatus(envTag + "Đã kết nối (" + config.serverHost() + ":" + config.serverPort() + ")", new Color(22, 163, 74));
+            case CONNECTING -> view.setConnectionStatus(envTag + "Đang kết nối...", new Color(217, 119, 6));
+            case RECONNECTING -> {
+                view.setConnectionStatus(envTag + "Mất kết nối, đang thử kết nối lại...", new Color(217, 119, 6));
+                view.status.setText("Cảnh báo: Mất kết nối tới server, đang tự động kết nối lại...");
+            }
+            case DISCONNECTED -> view.setConnectionStatus(envTag + "Chưa kết nối", new Color(100, 116, 139));
+        }
+    }
+
+    private record DossierViewData(Dossier[] rows, java.util.Map<Long, String> facMap,
+                                   java.util.Map<Long, String> clsMap, boolean ctsvFilters) {}
+
     private void refresh() {
-        work(() -> remote.dossiers(session.token()), rows -> {
-            view.showRows(rows);
+        boolean isCtsv = session != null && socketClient != null
+                && ("NHAN_VIEN_CTSV".equals(session.role()) || "PHO_PHONG_CTSV".equals(session.role()));
+        work(() -> {
+            Dossier[] rows = remote.dossiers(session.token());
+            var facMap = new java.util.HashMap<Long, String>();
+            var clsMap = new java.util.HashMap<Long, String>();
+            if (isCtsv) {
+                var classByCode = new java.util.HashMap<String, String>();
+                try {
+                    var creditView = socketClient.send("WF_CREDIT_CLASS_VIEW", session.token(), java.util.Map.of()).payload();
+                    for (var rec : creditView.path("records")) {
+                        classByCode.put(rec.path("studentCode").asText(), rec.path("className").asText());
+                    }
+                } catch (Exception ignored) {}
+                try {
+                    var cases = socketClient.send("WF_CASES", session.token(), null).payload();
+                    for (var item : cases) {
+                        long did = item.path("dossier").path("id").asLong();
+                        String code = item.path("dossier").path("studentCode").asText();
+                        facMap.put(did, item.path("facultyName").asText(""));
+                        clsMap.put(did, classByCode.getOrDefault(code, ""));
+                    }
+                } catch (Exception ignored) {}
+            }
+            return new DossierViewData(rows, facMap, clsMap, isCtsv);
+        }, data -> {
+            view.showFilteredDossiers(data.rows(), data.facMap(), data.clsMap(), data.ctsvFilters());
+            refreshNotifications();
             if (!session.student() && !session.facultyHead()) {
-                view.status.setText(InternshipView.canCreateRound(session.role())
-                        ? InternshipView.roleName(session.role()) + ": tạo đợt, gửi duyệt, xét điều kiện và xử lý quy trình."
-                        : InternshipView.isPdt(session.role())
-                                ? InternshipView.roleName(session.role()) + ": xem đợt, xét điều kiện, xác minh hồ sơ và duyệt điểm."
-                                : "Đang đăng nhập với vai trò " + InternshipView.roleName(session.role()) + ".");
+                String role = session.role();
+                if (InternshipView.canViewEligibilityTab(role)) {
+                    view.status.setText("Phòng Đào tạo: theo dõi đợt và xét điều kiện trong các tab bên cạnh Hồ sơ.");
+                } else if (InternshipView.isAcademicPlanner(role)) {
+                    view.status.setText("Giáo vụ Khoa: tạo, gửi duyệt và quản lý đợt trong tab Đợt thực tập.");
+                } else if ("HANH_CHINH".equals(role)) {
+                    view.status.setText("Tài khoản Hành chính: sử dụng phân hệ Văn bản để đóng dấu và phát hành.");
+                } else {
+                    view.status.setText("Đang đăng nhập với vai trò " + role + ".");
+                }
             }
         });
     }
 
     private void refreshPdtCatalog() {
-        if (remote == null || session == null) return;
-        boolean canManage = InternshipView.canManageRoundsAndEligibility(session.role());
-        boolean canElig = InternshipView.canEditEligibility(session.role());
-        work(() -> new PdtCatalog(canManage ? remote.departments(session.token()) : new DepartmentSummary[0],
+        if (remote == null || session == null || !InternshipView.canViewRoundsTab(session.role())) return;
+        String role = session.role();
+        boolean loadDepartments = InternshipView.canViewEligibilityTab(role) || InternshipView.canCreateRound(role);
+        boolean loadEligibility = InternshipView.canViewEligibilityTab(role);
+        work(() -> new PdtCatalog(loadDepartments ? remote.departments(session.token()) : new DepartmentSummary[0],
                         remote.planRounds(session.token())), catalog -> {
             updatingPdtOptions = true;
             view.showDepartments(catalog.departments());
             view.showPlanRounds(catalog.rounds());
             updatingPdtOptions = false;
-            if (canElig) refreshEligibility();
+            if (loadEligibility) refreshEligibility();
         });
     }
 
     private void refreshEligibility() {
         if (remote == null || session == null || updatingPdtOptions ||
-                !InternshipView.canEditEligibility(session.role())) return;
+                !InternshipView.canViewEligibilityTab(session.role())) return;
         PlanRound round = view.selectedEligibilityRound();
         if (round == null) {
             view.showStudents(new StudentSummary[0]);
@@ -274,7 +299,7 @@ final class ClientController {
                 criteria.toArray(CriterionDraft[]::new));
         final boolean finalEligible = eligible;
         work(() -> remote.saveEligibility(session.token(), round.id(), draft), result -> {
-            showInfo("Đã lưu kết quả xét điều kiện: " + (finalEligible ? "Đạt" : "Không đạt") + ".");
+            showInfo("Da luu ket qua xet dieu kien: " + (finalEligible ? "Dat" : "Khong dat") + ".");
             view.clearEligibilityDraft();
             refreshEligibility();
         });
@@ -330,6 +355,44 @@ final class ClientController {
                     + InternshipView.roundStatusName(created.status())
                     + ". Bấm vào dòng đợt để xem chi tiết và chọn thao tác tiếp theo.");
             refreshPdtCatalog();
+            refreshNotifications();
+        });
+    }
+
+    private void refreshNotifications() {
+        if (socketClient == null || session == null) return;
+        view.notificationsBtn.setVisible(true);
+        new SwingWorker<com.fasterxml.jackson.databind.JsonNode, Void>() {
+            @Override protected com.fasterxml.jackson.databind.JsonNode doInBackground() throws Exception {
+                return socketClient.send("NOTIFICATIONS_LIST", session.token(), null).payload();
+            }
+            @Override protected void done() {
+                try {
+                    var res = get();
+                    int unread = res.path("unreadCount").asInt(0);
+                    view.notificationsBtn.setText("Thông báo (" + unread + ")");
+                    view.notificationsBtn.setForeground(unread > 0 ? UiTheme.WARNING : UiTheme.TEXT_PRIMARY);
+                } catch (Exception ignored) {}
+            }
+        }.execute();
+    }
+
+    private void openNotifications() {
+        if (socketClient == null || session == null) return;
+        work(() -> socketClient.send("NOTIFICATIONS_LIST", session.token(), null).payload(), res -> {
+            var items = new ArrayList<vn.quanlythuctap.client.ui.UiDialog.NotificationItem>();
+            for (var item : res.path("items")) {
+                items.add(new vn.quanlythuctap.client.ui.UiDialog.NotificationItem(
+                        item.path("title").asText(),
+                        item.path("message").asText(),
+                        displayDateTime(item.path("createdAt").asText()),
+                        item.path("read").asBoolean()));
+            }
+            vn.quanlythuctap.client.ui.UiDialog.notifications(view, "Thông báo bàn giao", items);
+            if (res.path("unreadCount").asInt(0) > 0) {
+                work(() -> socketClient.send("NOTIFICATIONS_READ", session.token(), java.util.Map.of()).payload(),
+                        r -> refreshNotifications());
+            }
         });
     }
 
@@ -338,6 +401,7 @@ final class ClientController {
         work(() -> remote.changePlanRoundStatus(session.token(), round.id(), status), changed -> {
             showInfo(successMessage);
             refreshPdtCatalog();
+            refreshNotifications();
         });
     }
 
@@ -376,22 +440,22 @@ final class ClientController {
         content.add(proposalPanel, BorderLayout.SOUTH);
         content.setBorder(BorderFactory.createEmptyBorder(10, 10, 4, 10));
 
-        boolean canManage = InternshipView.canManageRoundsAndEligibility(session.role());
+        boolean pdt = InternshipView.isPdt(session.role()) || "QUAN_TRI".equals(session.role());
         boolean head = session.facultyHead() || "QUAN_TRI".equals(session.role());
         var actions = new ArrayList<RoundAction>();
-        if (canManage && "NHAP".equals(round.status()))
+        if (pdt && "NHAP".equals(round.status()))
             actions.add(new RoundAction("Gửi Trưởng khoa duyệt", "CHO_PHE_DUYET", "Đã gửi đợt cho Trưởng khoa duyệt."));
         if (head && "CHO_PHE_DUYET".equals(round.status())) {
             actions.add(new RoundAction("Duyệt đợt", "DA_PHE_DUYET", "Đã duyệt đợt thực tập."));
             actions.add(new RoundAction("Từ chối đợt", "TU_CHOI", "Đã từ chối kế hoạch thực tập."));
         }
-        if (canManage && "DA_PHE_DUYET".equals(round.status()))
+        if (pdt && "DA_PHE_DUYET".equals(round.status()))
             actions.add(new RoundAction("Mở đăng ký", "MO_DANG_KY", "Đã mở đăng ký cho đợt."));
-        if (canManage && "MO_DANG_KY".equals(round.status()))
+        if (pdt && "MO_DANG_KY".equals(round.status()))
             actions.add(new RoundAction("Đóng đăng ký", "DONG_DANG_KY", "Đã đóng đăng ký cho đợt."));
-        if (canManage && "DONG_DANG_KY".equals(round.status()))
+        if (pdt && "DONG_DANG_KY".equals(round.status()))
             actions.add(new RoundAction("Kết thúc đợt", "KET_THUC", "Đợt thực tập đã kết thúc."));
-        if (canManage && ("NHAP".equals(round.status()) || "CHO_PHE_DUYET".equals(round.status())
+        if (pdt && ("NHAP".equals(round.status()) || "CHO_PHE_DUYET".equals(round.status())
                 || "DA_PHE_DUYET".equals(round.status())))
             actions.add(new RoundAction("Hủy đợt", "HUY", "Đã hủy đợt thực tập."));
 
@@ -400,9 +464,9 @@ final class ClientController {
         dialog.setLayout(new BorderLayout());
         dialog.add(content, BorderLayout.CENTER);
         var actionButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
-        if (canManage && !head && "CHO_PHE_DUYET".equals(round.status()))
+        if (pdt && !head && "CHO_PHE_DUYET".equals(round.status()))
             actionButtons.add(new JLabel("Đang chờ Trưởng khoa duyệt đợt này."));
-        if (InternshipView.canEditEligibility(session.role()) && !"HUY".equals(round.status()) && !"TU_CHOI".equals(round.status())) {
+        if (pdt && !"HUY".equals(round.status()) && !"TU_CHOI".equals(round.status())) {
             var eligibility = new JButton("Xét điều kiện sinh viên");
             eligibility.addActionListener(event -> {
                 dialog.dispose();
@@ -453,12 +517,27 @@ final class ClientController {
     }
 
     private void openCourseClasses() {
-        var window = new CourseClassWindow(view, new AcademicCatalogApi(host, port), session);
+        if (session == null || socketClient == null || !InternshipView.canViewCourseClasses(session.role())) return;
+        var window = new CourseClassWindow(view, new AcademicCatalogApi(socketClient), session);
+        window.setVisible(true);
+    }
+
+    private void openAccountManagement() {
+        if (session == null || socketClient == null || !InternshipView.canViewCatalog(session.role())) return;
+        var window = new AccountManagementWindow(view, new AcademicCatalogApi(socketClient), session);
         window.setVisible(true);
     }
 
     private void openSubmission() {
-        work(() -> new Options(remote.rounds(session.token()), remote.organisations(session.token())), options -> {
+        work(() -> {
+            if (socketClient != null) {
+                var check = socketClient.send("WF_STUDENT_SUBMISSION_CHECK", session.token(), null).payload();
+                if (!check.path("qualified").asBoolean(false)) {
+                    throw new IllegalStateException(check.path("reason").asText("Sinh viên chưa đủ điều kiện nộp hồ sơ."));
+                }
+            }
+            return new Options(remote.rounds(session.token()), remote.organisations(session.token()));
+        }, options -> {
             var eligibleRounds = Arrays.stream(options.rounds)
                     .filter(round -> "DAT".equals(round.eligibility())).toArray(Round[]::new);
             if (eligibleRounds.length == 0) {
@@ -467,8 +546,16 @@ final class ClientController {
             }
             var round = new JComboBox<>(eligibleRounds);
             var organisation = new JComboBox<Organisation>();
-            organisation.addItem(new Organisation(0, "Chưa có đơn vị"));
+            organisation.addItem(new Organisation(0, "Chưa có đơn vị / Tự liên hệ nơi khác"));
             for (Organisation item : options.organisations) organisation.addItem(item);
+            var externalOrgLabel = new JLabel("Nơi thực tập khác (tên & địa chỉ)");
+            var externalOrg = new JTextField(24);
+            organisation.addActionListener(e -> {
+                var sel = (Organisation) organisation.getSelectedItem();
+                boolean custom = sel != null && sel.id() == 0;
+                externalOrgLabel.setVisible(custom);
+                externalOrg.setVisible(custom);
+            });
             var position = new JTextField(24);
             var description = new JTextField(24);
             var form = new JPanel(new GridLayout(0, 2, 8, 8));
@@ -476,6 +563,8 @@ final class ClientController {
             form.add(round);
             form.add(new JLabel("Đơn vị"));
             form.add(organisation);
+            form.add(externalOrgLabel);
+            form.add(externalOrg);
             form.add(new JLabel("Vị trí dự kiến"));
             form.add(position);
             form.add(new JLabel("Mô tả"));
@@ -485,63 +574,18 @@ final class ClientController {
             var selectedRound = (Round) round.getSelectedItem();
             var selectedOrg = (Organisation) organisation.getSelectedItem();
             String title = position.getText();
-            String detail = description.getText();
+            String rawDetail = description.getText() == null ? "" : description.getText().trim();
+            String ext = selectedOrg.id() == 0 ? externalOrg.getText().trim() : "";
+            String detail = ext.isEmpty() ? rawDetail
+                    : "[Đơn vị tự liên hệ: " + ext + "]" + (rawDetail.isEmpty() ? "" : "\n" + rawDetail);
+            String finalDetail = detail.length() > 4000 ? detail.substring(0, 4000) : detail;
             work(() -> {
-                remote.submit(session.token(), selectedRound.id(), selectedOrg.id(), title, detail);
+                remote.submit(session.token(), selectedRound.id(), selectedOrg.id(), title, finalDetail);
                 return null;
             }, result -> {
                 showInfo("Đã nộp hồ sơ thành công.");
                 refresh();
             });
-        });
-    }
-
-    private void uploadCriterionEvidence() {
-        if (session == null) return;
-        StudentSummary student = view.selectedEligibilityStudent();
-        if (student == null) {
-            showError("Hãy chọn sinh viên cần tải file minh chứng.");
-            return;
-        }
-        if (view.criteriaTable.isEditing()) {
-            view.criteriaTable.getCellEditor().stopCellEditing();
-        }
-        if (view.criteriaModel.getRowCount() == 0) {
-            view.addCriterionRow();
-        }
-        int selectedRow = view.criteriaTable.getSelectedRow();
-        int modelRow = selectedRow >= 0
-                ? view.criteriaTable.convertRowIndexToModel(selectedRow)
-                : view.criteriaModel.getRowCount() - 1;
-        JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("Chọn tệp minh chứng xét điều kiện");
-        if (chooser.showOpenDialog(view) != JFileChooser.APPROVE_OPTION) return;
-        java.nio.file.Path file = chooser.getSelectedFile().toPath();
-        work(() -> {
-            byte[] bytes = java.nio.file.Files.readAllBytes(file);
-            if (bytes.length == 0 || bytes.length > SocketProtocol.MAX_BINARY_BYTES) {
-                throw new BusinessException("Tệp minh chứng cần từ 1 byte đến 20 MB.");
-            }
-            SocketClient sc = new SocketClient(host, port);
-            SocketResponse resp = sc.upload(
-                    "/api/minh-chung/sinh-vien/" + student.studentId(),
-                    session.token(),
-                    java.util.Map.of("category", "HOC_VU"),
-                    file.getFileName().toString(),
-                    "application/octet-stream",
-                    bytes).response();
-            if (!resp.ok()) {
-                throw new BusinessException(resp.message() == null ? "Không tải được tệp minh chứng." : resp.message());
-            }
-            String fname = resp.data().path("filename").asText(file.getFileName().toString());
-            int ver = resp.data().path("version").asInt(1);
-            String id = resp.data().path("id").asText("");
-            return fname + " (v" + ver + " · asset:" + id + ")";
-        }, ref -> {
-            if (modelRow < view.criteriaModel.getRowCount()) {
-                view.criteriaModel.setValueAt(ref, modelRow, 3);
-            }
-            view.status.setText("Đã tải tệp minh chứng lên Server: " + ref);
         });
     }
 
@@ -595,8 +639,9 @@ final class ClientController {
                     } else {
                         System.getLogger(ClientController.class.getName()).log(System.Logger.Level.ERROR,
                                 "Client request failed", cause);
-                        showError("Lỗi kết nối hoặc xử lý. Kiểm tra TCP Socket Server tại " + host + ":" + port + ".");
-                        if (cause instanceof IOException) {
+                        showError("Lỗi kết nối hoặc xử lý. Kiểm tra Socket Server tại "
+                                + config.serverHost() + ":" + config.serverPort() + ".");
+                        if (cause instanceof RemoteException) {
                             session = null;
                             remote = null;
                             view.showLogin();

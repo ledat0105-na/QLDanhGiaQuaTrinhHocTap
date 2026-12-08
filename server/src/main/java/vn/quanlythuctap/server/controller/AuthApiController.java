@@ -1,47 +1,109 @@
 package vn.quanlythuctap.server.controller;
 
-import java.sql.SQLException;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.rmi.RemoteException;
 import java.util.List;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipTypes.Session;
-import vn.quanlythuctap.server.socket.*;
+import vn.quanlythuctap.api.InternshipRemote.Session;
 
-@SocketEndpoint("/api/auth")
+@RestController
+@RequestMapping("/api/auth")
 public final class AuthApiController {
     public record LoginRequest(String username, String password) {}
     public record MenuItem(String id, String label) {}
     public record AuthView(String token, long accountId, String name, String role, List<MenuItem> menu) {}
 
+    public static final String SESSION_COOKIE = "QLTT_SESSION";
+
     private final InternshipController auth;
 
     public AuthApiController(InternshipController auth) { this.auth = auth; }
 
-    @SocketRoute(operation = "CREATE", value = "/login")
-    public AuthView login(@SocketBody LoginRequest request) throws SQLException {
+    @PostMapping("/login")
+    public AuthView login(@RequestBody LoginRequest request,
+                          HttpServletRequest httpRequest,
+                          HttpServletResponse httpResponse) throws RemoteException {
         if (request == null || request.password() == null)
-            throw SocketFailure.unauthorized("Thông tin đăng nhập không hợp lệ.");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Thông tin đăng nhập không hợp lệ.");
         char[] password = request.password().toCharArray();
         try {
-            return view(auth.login(request.username(), password));
+            Session session = auth.login(request.username(), password, remoteIp(httpRequest));
+            boolean secure = httpRequest.isSecure()
+                    || "PRODUCTION".equalsIgnoreCase(System.getenv("INTERNSHIP_ENV"));
+            ResponseCookie cookie = ResponseCookie.from(SESSION_COOKIE, session.token())
+                    .httpOnly(true)
+                    .secure(secure)
+                    .sameSite("Strict")
+                    .path("/")
+                    .maxAge(2 * 3600L)
+                    .build();
+            httpResponse.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+            return view(session);
         } catch (BusinessException e) {
-            throw SocketFailure.unauthorized(e.getMessage());
+            HttpStatus status = e.getMessage() != null && e.getMessage().contains("quá số lần")
+                    ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.UNAUTHORIZED;
+            throw new ResponseStatusException(status, e.getMessage());
         } finally {
             java.util.Arrays.fill(password, '\0');
         }
     }
 
-    @SocketRoute(operation = "READ", value = "/me")
-    public AuthView me(@SocketToken String token) throws SQLException {
+    @GetMapping("/me")
+    public AuthView me(@RequestHeader(value = "Authorization", required = false) String authorization,
+                       HttpServletRequest httpRequest)
+            throws RemoteException {
         try {
-            return view(auth.currentSession(requireToken(token)));
+            return view(auth.currentSession(resolveToken(authorization, httpRequest)));
         } catch (BusinessException e) {
-            throw SocketFailure.unauthorized(e.getMessage());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, e.getMessage());
         }
     }
 
-    @SocketRoute(operation = "CREATE", value = "/logout")
-    public void logout(@SocketToken String token) {
-        auth.logout(requireToken(token));
+    @PostMapping("/logout")
+    public void logout(@RequestHeader(value = "Authorization", required = false) String authorization,
+                       HttpServletRequest httpRequest,
+                       HttpServletResponse httpResponse)
+            throws RemoteException {
+        auth.logout(resolveToken(authorization, httpRequest));
+        ResponseCookie cleared = ResponseCookie.from(SESSION_COOKIE, "")
+                .httpOnly(true)
+                .sameSite("Strict")
+                .path("/")
+                .maxAge(0)
+                .build();
+        httpResponse.addHeader(HttpHeaders.SET_COOKIE, cleared.toString());
+    }
+
+    public static String resolveToken(String authorization, HttpServletRequest request) {
+        if (authorization != null && authorization.startsWith("Bearer ") && authorization.length() > 7) {
+            return authorization.substring(7).trim();
+        }
+        if (request != null && request.getCookies() != null) {
+            for (Cookie c : request.getCookies()) {
+                if (SESSION_COOKIE.equals(c.getName()) && c.getValue() != null && !c.getValue().isBlank()) {
+                    return c.getValue().trim();
+                }
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Cần đăng nhập để tiếp tục.");
+    }
+
+    private static String remoteIp(HttpServletRequest request) {
+        if (request == null) return "unknown";
+        String ip = request.getRemoteAddr();
+        return (ip == null || ip.isBlank()) ? "unknown" : ip;
     }
 
     private static AuthView view(Session session) {
@@ -99,17 +161,9 @@ public final class AuthApiController {
         return List.copyOf(menu);
     }
 
-    public static String requireToken(String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw SocketFailure.unauthorized("Cần đăng nhập để tiếp tục.");
-        }
-        String trimmed = raw.trim();
-        if (trimmed.startsWith("Bearer ")) {
-            trimmed = trimmed.substring(7).trim();
-        }
-        if (trimmed.isEmpty()) {
-            throw SocketFailure.unauthorized("Cần đăng nhập để tiếp tục.");
-        }
-        return trimmed;
+    static String token(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ") || authorization.length() <= 7)
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Cần đăng nhập để tiếp tục.");
+        return authorization.substring(7).trim();
     }
 }

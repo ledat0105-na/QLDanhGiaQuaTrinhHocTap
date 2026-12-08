@@ -7,7 +7,7 @@ import java.time.*;
 import java.util.*;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.DocumentTypes.*;
-import vn.quanlythuctap.api.InternshipTypes.Session;
+import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.server.model.WorkflowStore.DossierItem;
 
 /** VB-01..03 business rules, independent of the Socket transport and Swing UI. */
@@ -26,11 +26,11 @@ public final class DocumentService {
                 new Template("GIAY_GIOI_THIEU", "Mẫu giấy giới thiệu", "Giấy giới thiệu thực tập", "",
                         "Kính gửi: ...\nNhà trường giới thiệu sinh viên ... đến thực tập tại ...\nThời gian thực tập: ...\nKính đề nghị đơn vị hỗ trợ và xác nhận khi hoàn thành.", ""));
     }
-    public vn.quanlythuctap.api.InternshipTypes.Dossier[] dossiers(Session actor) throws SQLException {
+    public vn.quanlythuctap.api.InternshipRemote.Dossier[] dossiers(Session actor) throws SQLException {
         return store.listWorkflowDossiers(actor.accountId()).stream().map(d ->
-                new vn.quanlythuctap.api.InternshipTypes.Dossier(d.id(), d.studentName(), d.roundName(),
+                new vn.quanlythuctap.api.InternshipRemote.Dossier(d.id(), d.studentName(), d.roundName(),
                         d.organisationName(), d.position(), d.description(), d.status()))
-                .toArray(vn.quanlythuctap.api.InternshipTypes.Dossier[]::new);
+                .toArray(vn.quanlythuctap.api.InternshipRemote.Dossier[]::new);
     }
     public List<Version> versions(Session actor, long dossier) throws SQLException, BusinessException {
         visible(actor, dossier); return repository.read(dossier);

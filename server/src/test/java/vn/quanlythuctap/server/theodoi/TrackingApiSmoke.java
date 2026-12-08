@@ -2,25 +2,39 @@ package vn.quanlythuctap.server.theodoi;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.ServerSocket;
+import vn.quanlythuctap.server.model.*;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import vn.quanlythuctap.server.ApiSmokeSupport;
-import vn.quanlythuctap.server.model.*;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import vn.quanlythuctap.server.ThucTapApplication;
 
-/** Kiểm thử tự động TCP Socket cho phân hệ Theo dõi & Đánh giá (TD-01, TD-02, TD-03). */
+/** Kiểm thử tự động độc lập cho phân hệ Theo dõi & Đánh giá (TD-01, TD-02, TD-03 - Trương Văn Trà). */
 public final class TrackingApiSmoke {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static ApiSmokeSupport api;
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     public static void main(String[] args) throws Exception {
-        try (ApiSmokeSupport support = new ApiSmokeSupport("demo")) {
-            api = support;
-            String base = "";
-            var demo = (DemoStore) support.runtime.workflowStore;
+        int registryPort = freePort();
+        int servicePort = freePort();
+        while (servicePort == registryPort) servicePort = freePort();
+        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ThucTapApplication.class)
+                .run("--server.port=0", "--internship.mode=demo", "--internship.registry-port=" + registryPort,
+                        "--internship.service-port=" + servicePort)) {
+            int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
+            String base = "http://127.0.0.1:" + port;
+            var demo=(DemoStore)context.getBean(WorkflowStore.class);
             long[] owners={3,4,1};for(int i=0;i<owners.length;i++){long dossier=DemoWorkflowScenario.practicing(demo,owners[i],i==2?16:11);DemoWorkflowScenario.outline(demo,dossier,owners[i]);}
 
-            check("UP".equals(support.ping().path("status").asText()), "TCP Socket Server không phản hồi PING.");
+            expectStatus(request("GET", base + "/theodoi/index.html", null, null), 200, "Không tải được trang /theodoi/index.html.");
+            expectStatus(request("GET", base + "/theodoi/theodoi.js", null, null), 200, "Không tải được /theodoi/theodoi.js.");
 
             String sv01 = login(base, "demo01");
             String sv03 = login(base, "demo03");
@@ -186,17 +200,27 @@ public final class TrackingApiSmoke {
         return token;
     }
 
-    private static ApiSmokeSupport.Reply request(String method, String url, String token, String body) throws Exception {
-        return api.request(method, url, token, body);
+    private static HttpResponse<String> request(String method, String url, String token, String body) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create(url));
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        if (body != null) builder.header("Content-Type", "application/json");
+        if (method.equals("GET")) builder.GET();
+        else if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody());
+        else builder.method(method, HttpRequest.BodyPublishers.ofString(body));
+        return HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private static JsonNode body(ApiSmokeSupport.Reply response, int expected) throws Exception {
-        expectStatus(response, expected, "Socket trả trạng thái " + response.statusCode() + ": " + response.body());
-        return response.data();
+    private static JsonNode body(HttpResponse<String> response, int expected) throws Exception {
+        expectStatus(response, expected, "API trả trạng thái " + response.statusCode() + ": " + response.body());
+        return JSON.readTree(response.body());
     }
 
-    private static void expectStatus(ApiSmokeSupport.Reply response, int expected, String message) throws Exception {
-        check(response.statusCode() == expected, message + " (Socket " + response.statusCode() + ", body=" + response.body() + ")");
+    private static void expectStatus(HttpResponse<String> response, int expected, String message) {
+        check(response.statusCode() == expected, message + " (HTTP " + response.statusCode() + ", body=" + response.body() + ")");
+    }
+
+    private static int freePort() throws Exception {
+        try (var socket = new ServerSocket(0)) { return socket.getLocalPort(); }
     }
 
     private static void check(boolean condition, String message) {

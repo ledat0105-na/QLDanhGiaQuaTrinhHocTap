@@ -2,6 +2,7 @@ package vn.quanlythuctap.server.model;
 
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.ConflictException;
+import vn.quanlythuctap.server.monitoring.DbMonitor;
 
 import java.sql.*;
 import java.util.ArrayList;
@@ -24,7 +25,7 @@ public final class MysqlCourseClassStore implements CourseClassStore {
     }
 
     private Connection open() throws SQLException {
-        return DriverManager.getConnection(url, user, password);
+        return DbMonitor.connect(url, user, password, "CourseClass");
     }
 
     private static PreparedStatement statement(Connection connection, String sql, Object... args) throws SQLException {

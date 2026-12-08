@@ -76,6 +76,17 @@ public interface WorkflowStore extends InternshipStore {
     }
     record DossierVerification(long id, String domain, String result, String reason, String evidence,
                                String verifierName, LocalDateTime verifiedAt) {}
+    record CreditThreshold(String major, int requiredCredits, String updatedBy, LocalDateTime updatedAt) {}
+    record StudentCreditRecord(long studentId, String studentCode, String fullName, String major, String className,
+                               Integer credits, Integer requiredCredits, String result, String verificationStatus,
+                               String note, String enteredBy, LocalDateTime enteredAt,
+                               String verifiedBy, LocalDateTime verifiedAt, int version) {}
+    record CreditHistoryEntry(long id, long studentId, String action, Integer oldCredits, Integer newCredits,
+                              String result, String verificationStatus, String note, String actorName,
+                              LocalDateTime at) {}
+    record HandoffNotification(long id, long recipientAccountId, String recipientRole, long senderAccountId,
+                               String senderName, String targetType, long targetId, String action,
+                               String title, String message, boolean read, LocalDateTime createdAt) {}
 
     List<PlanRound> listPlanRounds(long accountId) throws SQLException;
     List<PublishedGrade> listPublishedGrades(long studentAccountId) throws SQLException;
@@ -91,9 +102,14 @@ public interface WorkflowStore extends InternshipStore {
     Optional<PublicDossierStatus> findPublicDossierByStudentCode(String studentCode) throws SQLException;
     List<UserSummary> listAdvisors() throws SQLException;
     List<ManagedAccount> listManagedAccounts() throws SQLException;
+    default Optional<ManagedAccount> findManagedAccountByUsername(String username) throws SQLException {
+        if (username == null || username.isBlank()) return Optional.empty();
+        return listManagedAccounts().stream().filter(a -> a.username().equals(username)).findFirst();
+    }
     ManagedAccount createManagedAccount(AccountDraft draft) throws SQLException, BusinessException, ConflictException;
     ManagedAccount updateManagedAccount(long id, AccountDraft draft)
             throws SQLException, BusinessException, ConflictException;
+    void resetPassword(long accountId, String passwordHash) throws SQLException, BusinessException;
     List<StudentProfile> listStudentProfiles(String search, Long facultyId) throws SQLException;
     StudentProfile createStudentProfile(StudentDraft draft) throws SQLException, BusinessException, ConflictException;
     StudentProfile updateStudentProfile(long id, StudentDraft draft)
@@ -117,4 +133,15 @@ public interface WorkflowStore extends InternshipStore {
             throws SQLException, BusinessException;
     void supplementDossier(long actorAccountId, long dossierId, String position, String description, String evidence)
             throws SQLException, BusinessException;
+    List<CreditThreshold> listCreditThresholds() throws SQLException;
+    CreditThreshold saveCreditThreshold(long actorAccountId, String major, int requiredCredits)
+            throws SQLException, BusinessException;
+    List<StudentCreditRecord> listStudentCredits(String major, String className) throws SQLException;
+    StudentCreditRecord saveStudentCredit(long actorAccountId, long studentId, Integer credits, String note)
+            throws SQLException, BusinessException;
+    StudentCreditRecord verifyStudentCredit(long actorAccountId, long studentId, boolean approved, String reason)
+            throws SQLException, BusinessException;
+    List<CreditHistoryEntry> listCreditHistory(long studentId) throws SQLException;
+    List<HandoffNotification> listNotifications(long accountId) throws SQLException;
+    void markNotificationsRead(long accountId, Long notificationId) throws SQLException;
 }

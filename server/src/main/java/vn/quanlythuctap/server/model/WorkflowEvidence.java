@@ -5,28 +5,48 @@ import java.nio.file.*;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.*;
+import org.springframework.stereotype.Service;
 import vn.quanlythuctap.api.BusinessException;
 
 /** Immutable files are separate from user-controlled filenames; metadata belongs to the locked aggregate. */
+@Service
 public final class WorkflowEvidence {
     public record Asset(String id,String filename,String sha256,long size,String category,int version,long uploadedBy,String at){}
+    public static final long MAX_FILE_BYTES = 20L * 1024L * 1024L;
+    private static final Set<String> DEFAULT_ALLOWED_EXTENSIONS = Set.of(
+            "pdf", "png", "jpg", "jpeg", "doc", "docx", "xls", "xlsx", "txt", "zip", "csv");
     private static final ObjectMapper JSON=new ObjectMapper();
-    private static final Path ROOT = resolveRoot();
+    private static final Path ROOT=Path.of(System.getenv().getOrDefault("WORKFLOW_UPLOAD_DIR","data/workflow-files")).toAbsolutePath().normalize();
 
-    private static Path resolveRoot() {
-        String configured = System.getenv("WORKFLOW_UPLOAD_DIR");
-        if (configured != null && !configured.isBlank()) {
-            return Path.of(configured).toAbsolutePath().normalize();
+    public static Set<String> allowedExtensions() {
+        String env = System.getenv("WORKFLOW_ALLOWED_EXTENSIONS");
+        if (env == null || env.isBlank()) return DEFAULT_ALLOWED_EXTENSIONS;
+        Set<String> parsed = new HashSet<>();
+        for (String part : env.split(",")) {
+            String ext = part.trim().toLowerCase(Locale.ROOT);
+            if (ext.startsWith(".")) ext = ext.substring(1);
+            if (!ext.isBlank()) parsed.add(ext);
         }
-        Path candidate = Path.of("data/workflow-files").toAbsolutePath().normalize();
-        String lower = candidate.toString().toLowerCase(Locale.ROOT);
-        if (!lower.contains("\\windows\\") && !lower.contains("\\program files")) {
-            try {
-                Files.createDirectories(candidate);
-                if (Files.isWritable(candidate)) return candidate;
-            } catch (Exception ignored) {}
+        return parsed.isEmpty() ? DEFAULT_ALLOWED_EXTENSIONS : Set.copyOf(parsed);
+    }
+
+    public static String sanitizeAndValidateFilename(String filename) throws BusinessException {
+        if (filename == null || filename.isBlank()) {
+            throw new BusinessException("Tên tệp không hợp lệ.");
         }
-        return Path.of(System.getProperty("user.home"), ".qlthuctap-data", "workflow-files").toAbsolutePath().normalize();
+        if (filename.contains("..") || filename.contains("/") || filename.contains("\\") || filename.indexOf('\0') >= 0) {
+            throw new BusinessException("Tên tệp không hợp lệ hoặc chứa ký tự điều hướng đường dẫn.");
+        }
+        String clean = filename.replaceAll("[\\p{Cntrl}]", "").trim();
+        if (clean.isBlank() || clean.length() > 200) {
+            throw new BusinessException("Tên tệp không hợp lệ.");
+        }
+        int dot = clean.lastIndexOf('.');
+        String ext = (dot > 0 && dot < clean.length() - 1) ? clean.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
+        if (ext.isEmpty() || !allowedExtensions().contains(ext)) {
+            throw new BusinessException("Định dạng tệp không được phép (chỉ chấp nhận: " + String.join(", ", allowedExtensions()) + ").");
+        }
+        return clean;
     }
     private final WorkflowStore store;
     private final WorkflowProcessService process;
@@ -46,14 +66,14 @@ public final class WorkflowEvidence {
     public Asset upload(long actor,String resource,long id,String filename,String category,byte[] bytes)throws Exception{
         String key=key(actor,resource,id);var account=store.activeActor(actor);
         if(Set.of("BAN_GIAM_HIEU","HANH_CHINH","PHO_KHOA","TRUONG_KHOA").contains(account.role()))throw new BusinessException("Vai trò xem/duyệt không được thay minh chứng của người lập.");
-        if(bytes.length==0||bytes.length>20*1024*1024)throw new BusinessException("Tệp cần từ 1 byte đến 20 MB.");
+        if(bytes.length==0||bytes.length>MAX_FILE_BYTES)throw new BusinessException("Tệp cần từ 1 byte đến 20 MB.");
         if(category==null||!Set.of("HOC_VU","CTSV","BAO_CAO","XAC_NHAN_DON_VI","BIEN_BAN","PHU_LUC","SAN_PHAM").contains(category))throw new BusinessException("Chọn loại minh chứng hợp lệ.");
-        String name=filename==null?"minh-chung":filename.replace('\\','/');name=name.substring(name.lastIndexOf('/')+1).replaceAll("[\\p{Cntrl}]","");if(name.isBlank()||name.length()>200)throw new BusinessException("Tên tệp không hợp lệ.");
-        Files.createDirectories(ROOT);String uuid=UUID.randomUUID().toString(),hash=hash(bytes);Path target=ROOT.resolve(uuid);Files.write(target,bytes,StandardOpenOption.CREATE_NEW);
+        String name=sanitizeAndValidateFilename(filename);
+        Files.createDirectories(ROOT);String uuid=UUID.randomUUID().toString(),hash=hash(bytes);Path target=ROOT.resolve(uuid).normalize();if(!target.startsWith(ROOT))throw new BusinessException("Đường dẫn lưu tệp không hợp lệ.");Files.write(target,bytes,StandardOpenOption.CREATE_NEW);
         String finalName=name;
         try {
             var state=store.pipeline().change(key,(c,old)->{
-                if(resource.equals("ho-so"))WorkflowIntegrity.editableEvidence(old,account.role(),category);
+                if(resource.equals("ho-so"))WorkflowIntegrity.editable(old);
                 int version=(int)old.values().keySet().stream().filter(k->k.startsWith("asset:")).count()+1;
                 Asset asset=new Asset(uuid,finalName,hash,bytes.length,category,version,actor,LocalDateTime.now().toString());
                 try{return old.transfer(account,"TAI_MINH_CHUNG",List.of(new WorkflowPipeline.Recipient(actor,account.fullName(),account.role(),account.facultyId(),account.internshipUnitId())),"Tệp "+finalName+" / v"+version,"asset:"+uuid,Map.of("asset:"+uuid,JSON.writeValueAsString(asset)));}
@@ -68,7 +88,10 @@ public final class WorkflowEvidence {
         result.sort(Comparator.comparingInt(Asset::version));return List.copyOf(result);
     }
     public byte[] download(long actor,String resource,long id,String uuid)throws Exception{
-        String key=key(actor,resource,id);var state=store.pipeline().read(key);require(store,null,key,"asset:"+uuid);return Files.readAllBytes(ROOT.resolve(uuid));
+        if(uuid==null||!uuid.matches("[0-9a-fA-F-]{36}"))throw new BusinessException("Mã tệp minh chứng không hợp lệ.");
+        String key=key(actor,resource,id);var state=store.pipeline().read(key);require(store,null,key,"asset:"+uuid);
+        Path target=ROOT.resolve(uuid).normalize();if(!target.startsWith(ROOT))throw new BusinessException("Đường dẫn tệp không hợp lệ.");
+        return Files.readAllBytes(target);
     }
     public static void require(WorkflowStore store,java.sql.Connection c,String key,String reference)throws java.sql.SQLException,BusinessException {
         if(reference==null||!reference.matches("asset:[0-9a-fA-F-]{36}"))throw new BusinessException("Cần tải tệp minh chứng và chọn phiên bản đã lưu.");

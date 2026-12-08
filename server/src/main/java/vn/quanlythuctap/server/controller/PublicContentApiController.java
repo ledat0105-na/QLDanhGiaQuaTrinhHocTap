@@ -1,15 +1,25 @@
 package vn.quanlythuctap.server.controller;
 
+import java.rmi.RemoteException;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipTypes.Session;
+import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.server.model.PublicContentStore;
 import vn.quanlythuctap.server.model.PublicContentStore.Notice;
-import vn.quanlythuctap.server.socket.*;
 
-@SocketEndpoint("/api")
+@RestController
+@RequestMapping("/api")
 public final class PublicContentApiController {
     public record SlidesRequest(List<String> images) {}
     public record NoticeRequest(String title, String category, String content,
@@ -28,15 +38,13 @@ public final class PublicContentApiController {
         this.sessions = sessions;
     }
 
-    @SocketRoute(operation = "READ", value = "/public/slides")
-    public List<String> publicSlides() throws SQLException {
-        return content.listHeroSlides();
-    }
+    @GetMapping("/public/slides")
+    public List<String> publicSlides() throws SQLException { return content.listHeroSlides(); }
 
-    @SocketRoute(operation = "UPDATE", value = "/public/slides")
-    public List<String> replaceSlides(@SocketToken String token, @SocketBody SlidesRequest request)
-            throws SQLException {
-        Session user = current(token);
+    @PutMapping("/public/slides")
+    public List<String> replaceSlides(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                      @RequestBody SlidesRequest request) throws RemoteException, SQLException {
+        Session user = current(authorization);
         requireRole(user, "QUAN_TRI");
         List<String> images = request == null || request.images() == null ? List.of() : new ArrayList<>(request.images());
         if (images.size() > 5) throw badRequest("Chỉ được đăng tối đa 5 ảnh.");
@@ -48,16 +56,17 @@ public final class PublicContentApiController {
         return content.listHeroSlides();
     }
 
-    @SocketRoute(operation = "READ", value = "/thong-bao")
-    public List<Notice> notices(@SocketToken String token) throws SQLException {
-        Session user = current(token);
+    @GetMapping("/thong-bao")
+    public List<Notice> notices(@RequestHeader(value = "Authorization", required = false) String authorization)
+            throws RemoteException, SQLException {
+        Session user = current(authorization);
         return content.listNotices("SINH_VIEN".equals(user.role()));
     }
 
-    @SocketRoute(operation = "CREATE", value = "/thong-bao")
-    public Notice publishNotice(@SocketToken String token, @SocketBody NoticeRequest request)
-            throws SQLException {
-        Session user = current(token);
+    @PostMapping("/thong-bao")
+    public Notice publishNotice(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                @RequestBody NoticeRequest request) throws RemoteException, SQLException {
+        Session user = current(authorization);
         requireRole(user, PUBLISH_ROLES.toArray(String[]::new));
         if (request == null || blank(request.title()) || blank(request.content()))
             throw badRequest("Nhập tiêu đề và nội dung thông báo.");
@@ -76,22 +85,22 @@ public final class PublicContentApiController {
         return content.publishNotice(user.accountId(), user.name(), title, category, body, name, data);
     }
 
-    private Session current(String token) throws SQLException {
+    private Session current(String authorization) throws RemoteException {
         try {
-            return sessions.currentSession(AuthApiController.requireToken(token));
+            return sessions.currentSession(AuthApiController.token(authorization));
         } catch (BusinessException error) {
-            throw SocketFailure.unauthorized(error.getMessage());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, error.getMessage());
         }
     }
 
     private static void requireRole(Session user, String... allowed) {
         for (String role : allowed) if (role.equals(user.role())) return;
-        throw SocketFailure.forbidden("Tài khoản không có quyền thực hiện thao tác này.");
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản không có quyền thực hiện thao tác này.");
     }
 
     private static boolean blank(String value) { return value == null || value.isBlank(); }
 
-    private static SocketFailure badRequest(String message) {
-        return SocketFailure.badRequest(message);
+    private static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 }

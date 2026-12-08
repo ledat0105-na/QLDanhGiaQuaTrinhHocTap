@@ -2,17 +2,31 @@ package vn.quanlythuctap.server;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.Map;
 
-/** End-to-end TCP Socket smoke for HAI-01..03, TRA-01..03 and DAT-03 course grades. */
+/** End-to-end smoke for HAI-01..03, TRA-01..03 and DAT-03 course grades. */
 public final class CourseGradeApiSmoke {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static ApiSmokeSupport api;
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     public static void main(String[] args) throws Exception {
-        try (ApiSmokeSupport support = new ApiSmokeSupport("demo")) {
-            api = support;
-            String base = "";
+        int registry = freePort();
+        int service = freePort();
+        while (service == registry) service = freePort();
+        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ThucTapApplication.class)
+                .run("--server.port=0", "--internship.mode=demo", "--internship.registry-port=" + registry,
+                        "--internship.service-port=" + service)) {
+            int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
+            String base = "http://127.0.0.1:" + port;
             String teacher = login(base, "demo_gv");
             String pdt = login(base, "demo_pdt");
             String student1 = login(base, "demo01");
@@ -223,21 +237,29 @@ public final class CourseGradeApiSmoke {
         return "Bearer " + result.path("token").asText();
     }
 
-    private static ApiSmokeSupport.Reply request(String method, String url, String token, String body) throws Exception {
-        return api.request(method, url, token, body);
+    private static HttpResponse<String> request(String method, String url, String token, String body) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url));
+        if (token != null) builder.header("Authorization", token);
+        if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody());
+        else builder.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body));
+        return HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private static JsonNode body(ApiSmokeSupport.Reply response, int expected) throws Exception {
-        expectStatus(response, expected, "Unexpected Socket status: " + response.body());
-        return response.data();
+    private static JsonNode body(HttpResponse<String> response, int expected) throws Exception {
+        expectStatus(response, expected, "Unexpected HTTP status: " + response.body());
+        return response.body().isBlank() ? JSON.nullNode() : JSON.readTree(response.body());
     }
 
-    private static void expectStatus(ApiSmokeSupport.Reply response, int expected, String message) throws Exception {
+    private static void expectStatus(HttpResponse<String> response, int expected, String message) {
         check(response.statusCode() == expected, message + " Expected " + expected + ", got " + response.statusCode()
                 + ": " + response.body());
     }
 
     private static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
+    }
+
+    private static int freePort() throws Exception {
+        try (ServerSocket socket = new ServerSocket(0)) { return socket.getLocalPort(); }
     }
 }

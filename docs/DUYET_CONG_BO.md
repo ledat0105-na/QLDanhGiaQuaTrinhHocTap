@@ -7,13 +7,15 @@ Phụ trách: **Trương Văn Trà** (`TRA-01`, `TRA-02`, `TRA-03`)
 Toàn bộ mã nguồn của phân hệ nằm tách biệt hoàn toàn, không chỉnh sửa mã nguồn của các thành viên khác:
 
 - **CSDL MySQL**: `database/duyet_cong_bo.sql` (chỉ dùng `SELECT / INSERT / UPDATE`, không dùng `DELETE`; tạo 3 bảng `bang_diem_lop`, `ket_qua_hoc_phan`, `lich_su_bang_diem` kèm dữ liệu mẫu cho lớp `CS101-2026-01`).
-- **Backend (TCP Socket Server trung tâm)**: gói `vn.quanlythuctap.server.duyetcongbo`:
+- **Backend (Spring Boot)**: gói `vn.quanlythuctap.server.duyetcongbo`:
   - `GradeApprovalStore` — hợp đồng lưu trữ & DTOs.
   - `GradeApprovalCalculations` — kiểm tra cơ cấu trọng số (tổng = 100%), phân biệt ô trống (`null`) khác `0`, tính tổng điểm thang 10 (`8, 7, 6, 9` với `10/20/30/40` = `7.60`), thống kê có/không ngưỡng đạt.
   - `DemoGradeApprovalStore` — kho dữ liệu demo kết nối trực tiếp với `CourseClassStore` và `ClassRosterStore` (`CUO-02`, `CUO-03`).
   - `MysqlGradeApprovalStore` — kho dữ liệu MySQL dùng JDBC + transaction `FOR UPDATE`.
-  - `GradeApprovalController` — `@SocketEndpoint("/api/duyet-cong-bo")` chạy qua `UnifiedSocketServer` + `SocketDispatcher` (thuần `java.net.ServerSocket`, không dùng Spring Boot / HTTP / REST / RMI).
-- **Giao diện Desktop Swing**: `GradeApprovalWindow` (mở từ nút **Duyệt & Công bố điểm** trong `InternshipView`) và `CourseGradeWindow` (nút **Gửi hàng chờ TRA-01** của Giảng viên).
+  - `GradeApprovalConfig` — cấu hình Spring Bean tự động theo `internship.mode=demo|mysql`.
+  - `GradeApprovalController` — REST API dưới `/api/duyet-cong-bo/**`.
+- **Frontend độc lập**: `server/src/main/resources/static/duyetcongbo/` (`index.html`, `duyetcongbo.css`, `duyetcongbo.js`), mở tại:
+  - `http://localhost:8080/duyetcongbo/index.html`
 - **Kiểm thử tự động**: `server/src/test/java/vn/quanlythuctap/server/duyetcongbo/DuyetCongBoApiSmoke.java` (task Gradle `:server:duyetCongBoSmoke`).
 
 ## 2. Danh sách API
@@ -35,12 +37,12 @@ Toàn bộ mã nguồn của phân hệ nằm tách biệt hoàn toàn, không c
 ## 3. Cách chạy và kiểm thử
 
 ```bash
-# Chạy kiểm thử riêng phân hệ Duyệt & Công bố (TCP Socket)
-./gradlew :server:duyetCongBoSmoke :client:desktopUiSmoke
+# Chạy kiểm thử riêng phân hệ Duyệt & Công bố
+./gradlew :server:duyetCongBoSmoke
 
-# Khởi chạy TCP Socket Server trung tâm (cổng 9090) và Swing Client
-./gradlew :server:run
-./gradlew :client:run
+# Chạy máy chủ demo và mở giao diện
+./gradlew :server:bootRun
+# Truy cập http://localhost:8080/duyetcongbo/index.html
 ```
 
 Tài khoản mẫu (mật khẩu `Demo@12345`):

@@ -1,0 +1,56 @@
+# Docker Compose cho Unified TLS Socket Server (cổng 9443) + MySQL 8.0.40
+# Sao chép .env.example thành .env và điền mật khẩu/chứng chỉ thật trước khi chạy.
+# Không mở cổng 8080 (chỉ vận hành socket 9443).
+
+services:
+  mysql:
+    image: mysql:8.0.40
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ql_thuctap}
+      MYSQL_USER: ${MYSQL_USER:-qltt_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-PRODUCTION}
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: 9443
+      SERVER_HEADLESS: "true"
+      INTERNSHIP_MODE: ${INTERNSHIP_MODE:-mysql}
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-ql_thuctap}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Ho_Chi_Minh&sslMode=REQUIRED
+      DB_USER: ${MYSQL_USER:-qltt_app}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      TLS_ENABLED: ${TLS_ENABLED:-true}
+      TLS_KEYSTORE: /app/certs/server-keystore.p12
+      TLS_KEYSTORE_PASSWORD: ${TLS_KEYSTORE_PASSWORD:?Set TLS_KEYSTORE_PASSWORD in .env}
+      TLS_KEYSTORE_TYPE: ${TLS_KEYSTORE_TYPE:-PKCS12}
+      INTERNSHIP_PASS_THRESHOLD: ${INTERNSHIP_PASS_THRESHOLD:-5.0}
+      FLYWAY_ENABLED: ${FLYWAY_ENABLED:-true}
+      FLYWAY_DEMO_SEED: ${FLYWAY_DEMO_SEED:-false}
+      MONITORING_LOG: /app/logs/monitoring-events.log
+    ports:
+      - "${SOCKET_PUBLISH_PORT:-9443}:9443"
+    volumes:
+      - ./certs:/app/certs:ro
+      - app_logs:/app/logs
+
+volumes:
+  mysql_data:
+  app_logs:

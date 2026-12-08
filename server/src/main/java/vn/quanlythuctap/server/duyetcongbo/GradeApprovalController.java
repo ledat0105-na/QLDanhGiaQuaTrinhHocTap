@@ -1,17 +1,27 @@
 package vn.quanlythuctap.server.duyetcongbo;
 
 import java.math.BigDecimal;
+import java.rmi.RemoteException;
 import java.sql.SQLException;
 import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipTypes.Session;
-import vn.quanlythuctap.server.controller.AuthApiController;
+import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.server.controller.InternshipController;
 import vn.quanlythuctap.server.duyetcongbo.GradeApprovalStore.*;
-import vn.quanlythuctap.server.socket.*;
 
-/** Socket Controller cho phân hệ Duyệt & Công bố bảng điểm (TRA-01, TRA-02, TRA-03). */
-@SocketEndpoint("/api/duyet-cong-bo")
+/** REST API cho phân hệ Duyệt & Công bố bảng điểm (TRA-01, TRA-02, TRA-03 - Trương Văn Trà). */
+@RestController
+@RequestMapping("/api/duyet-cong-bo")
 public final class GradeApprovalController {
     public record SubmitRequest(long classId, List<GradeComponent> components,
                                 List<StudentScoreInput> rows, String note) {}
@@ -28,36 +38,36 @@ public final class GradeApprovalController {
 
     // ==================== TRA-01: HÀNG CHỜ DUYỆT, DUYỆT & TRẢ LẠI ====================
 
-    @SocketRoute(operation = "READ", value = "/hang-cho")
+    @GetMapping("/hang-cho")
     public List<GradeSheetSummary> queue(
-            @SocketToken String token,
-            @SocketParam(value = "status", required = false, defaultValue = "ALL") String status,
-            @SocketParam(value = "semesterId", required = false) Long semesterId,
-            @SocketParam(value = "classId", required = false) Long classId)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(required = false, defaultValue = "ALL") String status,
+            @RequestParam(required = false) Long semesterId,
+            @RequestParam(required = false) Long classId)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIANG_VIEN_HUONG_DAN",
                 "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "BAN_GIAM_HIEU", "QUAN_TRI");
         return store.listSheets(session.accountId(), session.role(), status, semesterId, classId);
     }
 
-    @SocketRoute(operation = "READ", value = "/bang-diem/{sheetId}")
+    @GetMapping("/bang-diem/{sheetId}")
     public GradeSheetDetail detail(
-            @SocketToken String token,
-            @SocketPath("sheetId") long sheetId)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable long sheetId)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIANG_VIEN_HUONG_DAN",
                 "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "BAN_GIAM_HIEU", "QUAN_TRI");
         return store.getSheetDetail(session.accountId(), session.role(), sheetId);
     }
 
-    @SocketRoute(operation = "CREATE", value = "/bang-diem/gui-duyet")
+    @PostMapping("/bang-diem/gui-duyet")
     public GradeSheetDetail submitForApproval(
-            @SocketToken String token,
-            @SocketBody SubmitRequest request)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody SubmitRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "GIANG_VIEN_HUONG_DAN");
         if (request == null || request.classId() <= 0) {
             throw badRequest("Cần chọn lớp học phần hợp lệ để gửi duyệt.");
@@ -68,26 +78,26 @@ public final class GradeApprovalController {
                 new SubmitSheetDraft(request.classId(), request.components(), request.rows(), note));
     }
 
-    @SocketRoute(operation = "CREATE", value = "/bang-diem/{sheetId}/duyet")
+    @PostMapping("/bang-diem/{sheetId}/duyet")
     public GradeSheetDetail approve(
-            @SocketToken String token,
-            @SocketPath("sheetId") long sheetId,
-            @SocketBody(required = false) NoteRequest request)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable long sheetId,
+            @RequestBody(required = false) NoteRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
         String note = request == null || request.note() == null ? "" : request.note().trim();
         if (note.length() > 4000) throw badRequest("Ghi chú duyệt tối đa 4.000 ký tự.");
         return store.approveSheet(session.accountId(), session.role(), sheetId, note);
     }
 
-    @SocketRoute(operation = "CREATE", value = "/bang-diem/{sheetId}/tra-lai")
+    @PostMapping("/bang-diem/{sheetId}/tra-lai")
     public GradeSheetDetail returnSheet(
-            @SocketToken String token,
-            @SocketPath("sheetId") long sheetId,
-            @SocketBody(required = false) ReturnRequest request)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable long sheetId,
+            @RequestBody(required = false) ReturnRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
         if (request == null || request.reason() == null || request.reason().isBlank()) {
             throw badRequest("Khi trả lại bảng điểm bắt buộc phải nhập lý do.");
@@ -99,71 +109,72 @@ public final class GradeApprovalController {
 
     // ==================== TRA-02: CÔNG BỐ, PHIÊN BẢN & LỊCH SỬ ====================
 
-    @SocketRoute(operation = "CREATE", value = "/bang-diem/{sheetId}/cong-bo")
+    @PostMapping("/bang-diem/{sheetId}/cong-bo")
     public GradeSheetDetail publish(
-            @SocketToken String token,
-            @SocketPath("sheetId") long sheetId,
-            @SocketBody(required = false) NoteRequest request)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable long sheetId,
+            @RequestBody(required = false) NoteRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO");
         String note = request == null || request.note() == null ? "" : request.note().trim();
         if (note.length() > 4000) throw badRequest("Ghi chú công bố tối đa 4.000 ký tự.");
         return store.publishSheet(session.accountId(), session.role(), sheetId, note);
     }
 
-    @SocketRoute(operation = "READ", value = "/bang-diem/{sheetId}/lich-su")
+    @GetMapping("/bang-diem/{sheetId}/lich-su")
     public List<GradeHistoryEntry> sheetHistory(
-            @SocketToken String token,
-            @SocketPath("sheetId") long sheetId)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable long sheetId)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIANG_VIEN_HUONG_DAN",
                 "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "BAN_GIAM_HIEU", "QUAN_TRI");
         return store.listSheetHistory(session.accountId(), session.role(), sheetId);
     }
 
-    @SocketRoute(operation = "READ", value = "/lop/{classId}/lich-su")
+    @GetMapping("/lop/{classId}/lich-su")
     public List<GradeHistoryEntry> classHistory(
-            @SocketToken String token,
-            @SocketPath("classId") long classId)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable long classId)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIANG_VIEN_HUONG_DAN",
                 "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "BAN_GIAM_HIEU", "QUAN_TRI");
         return store.listClassHistory(session.accountId(), session.role(), classId);
     }
 
-    @SocketRoute(operation = "READ", value = "/cong-bo")
+    @GetMapping("/cong-bo")
     public List<GradeSheetDetail> publishedSheets(
-            @SocketToken String token,
-            @SocketParam(value = "semesterId", required = false) Long semesterId,
-            @SocketParam(value = "classId", required = false) Long classId)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(required = false) Long semesterId,
+            @RequestParam(required = false) Long classId)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIANG_VIEN_HUONG_DAN",
                 "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "BAN_GIAM_HIEU", "QUAN_TRI");
         return store.listPublishedSheets(session.accountId(), session.role(), semesterId, classId);
     }
 
-    @SocketRoute(operation = "READ", value = "/sinh-vien/ket-qua")
-    public List<StudentPublishedGrade> studentPublishedGrades(@SocketToken String token)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+    @GetMapping("/sinh-vien/ket-qua")
+    public List<StudentPublishedGrade> studentPublishedGrades(
+            @RequestHeader(value = "Authorization", required = false) String authorization)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "SINH_VIEN");
         return store.listStudentPublishedGrades(session.accountId());
     }
 
     // ==================== TRA-03: THỐNG KÊ THEO LỚP, HỌC KỲ ====================
 
-    @SocketRoute(operation = "READ", value = "/thong-ke")
+    @GetMapping("/thong-ke")
     public StatisticsReport statistics(
-            @SocketToken String token,
-            @SocketParam(value = "semesterId", required = false) Long semesterId,
-            @SocketParam(value = "classId", required = false) Long classId,
-            @SocketParam(value = "passThreshold", required = false) BigDecimal passThreshold)
-            throws SQLException, BusinessException {
-        Session session = current(token);
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(required = false) Long semesterId,
+            @RequestParam(required = false) Long classId,
+            @RequestParam(required = false) BigDecimal passThreshold)
+            throws RemoteException, SQLException, BusinessException {
+        Session session = current(authorization);
         requireRole(session, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIANG_VIEN_HUONG_DAN",
                 "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "BAN_GIAM_HIEU", "QUAN_TRI");
         if (passThreshold != null && (passThreshold.compareTo(BigDecimal.ZERO) < 0
@@ -173,20 +184,23 @@ public final class GradeApprovalController {
         return store.getStatistics(session.accountId(), session.role(), semesterId, classId, passThreshold);
     }
 
-    private Session current(String token) throws SQLException {
+    private Session current(String authorization) throws RemoteException {
+        if (authorization == null || !authorization.startsWith("Bearer ") || authorization.length() <= 7) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Cần đăng nhập để tiếp tục.");
+        }
         try {
-            return sessions.currentSession(AuthApiController.requireToken(token));
+            return sessions.currentSession(authorization.substring(7).trim());
         } catch (BusinessException e) {
-            throw SocketFailure.unauthorized(e.getMessage());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, e.getMessage());
         }
     }
 
     private static void requireRole(Session session, String... roles) {
         for (String r : roles) if (r.equals(session.role())) return;
-        throw SocketFailure.forbidden("Vai trò hiện tại không có quyền thực hiện thao tác này.");
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Vai trò hiện tại không có quyền thực hiện thao tác này.");
     }
 
-    private static SocketFailure badRequest(String message) {
-        return SocketFailure.badRequest(message);
+    private static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 }

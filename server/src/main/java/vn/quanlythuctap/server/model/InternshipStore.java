@@ -2,7 +2,7 @@ package vn.quanlythuctap.server.model;
 
 import java.sql.SQLException;
 import vn.quanlythuctap.api.BusinessException;
-import vn.quanlythuctap.api.InternshipTypes.*;
+import vn.quanlythuctap.api.InternshipRemote.*;
 
 public interface InternshipStore {
     record Account(long id, String name, String hash, String role, boolean student, boolean facultyHead) {}

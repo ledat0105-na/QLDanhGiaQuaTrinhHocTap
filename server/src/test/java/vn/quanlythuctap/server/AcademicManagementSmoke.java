@@ -1,17 +1,28 @@
 package vn.quanlythuctap.server;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.util.Map;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 
-/** CRUD, scope, RBAC and validation smoke coverage for the academic administration TCP Socket endpoints. */
+/** CRUD, scope, RBAC and validation smoke coverage for the academic administration APIs. */
 public final class AcademicManagementSmoke {
-    private static ApiSmokeSupport api;
+    private static final ObjectMapper JSON=new ObjectMapper();
+    private static final HttpClient HTTP=HttpClient.newHttpClient();
     private static int assertions;
     public static void main(String[] args)throws Exception{
-        try(ApiSmokeSupport support = new ApiSmokeSupport("demo")){
-            api = support;
-            String base = "";
+        int registry=freePort(),service=freePort();while(service==registry)service=freePort();
+        try(ConfigurableApplicationContext context=new SpringApplicationBuilder(ThucTapApplication.class)
+                .run("--server.port=0","--internship.mode=demo","--internship.registry-port="+registry,"--internship.service-port="+service)){
+            String base="http://127.0.0.1:"+((ServletWebServerApplicationContext)context).getWebServer().getPort();
             String admin=login(base,"demo_admin"),pdt=login(base,"demo_pdt"),student=login(base,"demo01");
             check(call("GET",base+"/api/hoc-vu/don-vi",null,null).statusCode()==401,"Unit management must require login.");
             check(call("GET",base+"/api/hoc-vu/don-vi",student,null).statusCode()==403,"Student may not administer units.");
@@ -64,12 +75,14 @@ public final class AcademicManagementSmoke {
         JsonNode node=body(call("POST",base+"/api/auth/login",null,Map.of("username",username,"password","Demo@12345")),200);
         return "Bearer "+node.path("token").asText();
     }
-    private static ApiSmokeSupport.Reply call(String method,String url,String token,Object body)throws Exception{
-        return api.request(method, url, token, body);
+    private static HttpResponse<String> call(String method,String url,String token,Object body)throws Exception{
+        HttpRequest.Builder b=HttpRequest.newBuilder(URI.create(url));if(token!=null)b.header("Authorization",token);
+        if(body==null)b.method(method,HttpRequest.BodyPublishers.noBody());else b.header("Content-Type","application/json").method(method,HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+        return HTTP.send(b.build(),HttpResponse.BodyHandlers.ofString());
     }
-    private static JsonNode body(ApiSmokeSupport.Reply response,int status)throws Exception{
-        check(response.statusCode()==status,"Expected Socket status "+status+" but received "+response.statusCode()+": "+response.body());
-        return response.data();
+    private static JsonNode body(HttpResponse<String> response,int status)throws Exception{
+        check(response.statusCode()==status,"Expected HTTP "+status+" but received "+response.statusCode()+": "+response.body());return JSON.readTree(response.body());
     }
+    private static int freePort()throws Exception{try(ServerSocket socket=new ServerSocket(0)){return socket.getLocalPort();}}
     private static void check(boolean condition,String message){if(!condition)throw new AssertionError(message);assertions++;}
 }

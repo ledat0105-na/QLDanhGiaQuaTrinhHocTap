@@ -1,0 +1,272 @@
+# Tiến độ nâng cấp chuẩn sản phẩm — nhánh `upgrade/quality`
+
+Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (chỉ ghi PASS sau khi đã chạy lệnh, tách bạch kết quả DemoStore vs MySQL thật).
+
+---
+
+## Giai đoạn 0 — Baseline (không sửa code)
+- **Commit:** `ba9721c` (`docs: add Phase 0 baseline report`)
+- **Báo cáo chi tiết:** [BASELINE.md](BASELINE.md)
+- **Kết quả chính:** `gradlew clean build` xanh nhưng `server:test` chạy **0 test**; 23/25 smoke OK, `rmiSmoke` FAILED (assertion lệch câu chữ), `workflowSlideSmoke` FAILED khi thiếu `INTERNSHIP_PASS_THRESHOLD`; MySQL BLOCKED.
+
+---
+
+## Giai đoạn 1 — Test và CI (Hoàn thành)
+### Commits
+- `28dd0b1` `test(rmi): align handoff error assertion in RmiSmoke`
+- `a1b5a33` `build(test): set default INTERNSHIP_PASS_THRESHOLD=5.0 on workflowSlideSmoke task`
+- `8f92722` `chore(scripts): add run-smokes.ps1 capturing real Gradle exit codes`
+- `7b6346b` `test: add JUnit 5, AssertJ, JaCoCo and core unit/smoke tests`
+- (commit hiện tại) `ci: add GitHub Actions workflow, OWASP dependency check, and G1 progress`
+
+### Lệnh đã chạy & kết quả thật
+| Lệnh | Exit | Kết quả thật |
+|---|---|---|
+| `.\gradlew.bat :server:rmiSmoke --console=plain --rerun-tasks` | 0 | PASS (41s) |
+| `Remove-Item Env:INTERNSHIP_PASS_THRESHOLD; .\gradlew.bat :server:workflowSlideSmoke --console=plain --rerun-tasks` | 0 | PASS (49s, dùng env mặc định `5.0` của task Gradle) |
+| `powershell -File scripts\run-smokes.ps1 -Tasks ':server:rmiSmoke'` | 0 | `Status=PASS, ExitCode=0, Seconds=34.7` (lấy mã thoát thật) |
+| `.\gradlew.bat clean build --console=plain` | 0 | `BUILD SUCCESSFUL in 2m 39s`, **23/23 test JUnit 5 PASSED** (`:server:test`), `:server:jacocoTestReport` tạo báo cáo XML/HTML |
+
+### Coverage JaCoCo thật (LINE coverage — `server/build/reports/jacoco/test/jacocoTestReport.xml`)
+| Lớp nghiệp vụ lõi | Dòng phủ / Tổng | Tỷ lệ |
+|---|---|---|
+| `GradeService` | 103 / 103 | **100.0%** |
+| `CourseGradeService` | 210 / 225 | **93.3%** |
+| `GradeApprovalCalculations` | 65 / 71 | **91.5%** |
+| `LoginRateLimiter` | 40 / 47 | **85.1%** |
+| `InternshipController` | 131 / 155 | **84.5%** |
+| `WorkflowFlow` | 84 / 106 | **79.2%** |
+| `OtpPasswordResetService` | 78 / 112 | **69.6%** *(chưa phủ nhánh SMTP thật khi không cấu hình `SMTP_USER`)* |
+| `WorkflowPipeline` | 24 / 40 | **60.0%** *(nhánh JDBC MySQL chưa chạy ở GĐ1)* |
+| **Toàn bộ module `:server`** | **3209 / 8991** | **35.7%** |
+
+### Rủi ro còn lại sau Giai đoạn 1
+- Toàn bộ 23 test JUnit ở GĐ1 mới xác nhận trên `DemoStore` / bộ nhớ; **chưa có kết quả MySQL thật** (sẽ xử lý ở Giai đoạn 2 với Flyway + Testcontainers MySQL 8).
+- `dependencyCheckAnalyze` đã cấu hình trong `build.gradle` và `.github/workflows/ci.yml` (cần `NVD_API_KEY` trên GitHub Secrets để tránh giới hạn tần suất NVD).
+
+---
+
+## Giai đoạn 2 — MySQL thật + Flyway + Testcontainers (Hoàn thành)
+### Thay đổi chính
+- **Flyway schema-only (`server/src/main/resources/db/migration/V1__core_schema.sql` .. `V8__tin_chi_so_bo_schema.sql`):** chuyển toàn bộ DDL từ 8 file SQL trong `database/` theo đúng thứ tự, bỏ `CREATE DATABASE`/`USE`, **không** chèn dữ liệu demo. Giữ nguyên 8 file gốc trong `database/` (không xóa).
+- **Profile `demo` riêng (`server/src/main/resources/db/demo/V100__demo_seed.sql` + `application-demo.properties`):** dữ liệu mẫu (`Demo@12345`) chỉ chạy khi bật profile `demo`, tuyệt đối không chạy ở production.
+- **Testcontainers MySQL 8.0.40 (`MysqlIntegrationTest` + `docker-java.properties` `api.version=1.44` cho Docker 29):** không đụng cổng 3306 trên máy host.
+- **Lệch hành vi `DemoStore` vs `MysqlStore` đã phát hiện & sửa:**
+  - *Phát hiện:* MySQL collation mặc định `utf8mb4_unicode_ci` không phân biệt hoa/thường nên `MysqlStore.byUsername("Demo01")` trả về tài khoản `demo01`, lệch với `DemoStore.byUsername("Demo01")` (trả `null`).
+  - *Sửa:* Kiểm tra khớp chính xác `ten_dang_nhap` ở Java sau khi tra cứu theo `UNIQUE KEY` trong `MysqlStore.account(...)`, kèm test đối chiếu trong `MysqlIntegrationTest`.
+
+### Lệnh đã chạy & kết quả thật
+| Lệnh | Exit | Kết quả thật |
+|---|---|---|
+| `.\gradlew.bat :server:test --tests "*MysqlIntegrationTest*" --rerun-tasks --console=plain` | 0 | **2/2 PASSED** trên MySQL 8.0.40 thật (`productionFlywayMigrationsRunCleanlyWithZeroDemoAccounts` xác nhận 8 migration và 0 dòng `tai_khoan`; `demoFlywaySeedAndMysqlStoresWorkEndToEndOnRealMysql8` xác nhận login, tạo tài khoản, OTP reset mật khẩu, danh mục, lớp học phần, sĩ số lớp) |
+| `.\gradlew.bat clean build --console=plain` | 0 | `BUILD SUCCESSFUL in 3m 41s`, **25/25 test JUnit 5 PASSED** (23 unit/demo-smoke + 2 MySQL 8 thật), JaCoCo báo cáo thành công |
+
+### Rủi ro còn lại sau Giai đoạn 2
+- `MysqlTrackingDao` và `MysqlGradeApprovalStore` sẽ được đưa vào bộ **contract test** chung ở Giai đoạn 4 để kiểm tra toàn diện mọi method giữa `Demo` và `MySQL`.
+- Các mục bảo mật (rate limit REST/RMI, email cá nhân hard-code, session store bền, XSS `innerHTML`, fail-closed production) sẽ xử lý ở Giai đoạn 3.
+
+---
+
+## Giai đoạn 3 — Bảo mật (Hoàn thành — DỪNG chờ xác nhận trước GĐ4)
+### Thay đổi chính (3a–3f)
+- **3a — Rate limit toàn bộ 3 kênh (REST, RMI, Socket):** `InternshipController` tích hợp `LoginRateLimiter` theo `(IP, username)` và IP tổng cho REST (trả HTTP `429 TOO_MANY_REQUESTS`) và RMI (`RemoteServer.getClientHost()`); Socket giữ `LoginRateLimiter` tại `RequestDispatcher` (không đếm trùng).
+- **3b — Hardening Quên mật khẩu (`OtpPasswordResetService`):**
+  - Thông báo trung tính (`NEUTRAL_MESSAGE`), không tiết lộ username/email có tồn tại.
+  - Giới hạn tần suất gửi OTP (cooldown 30s, tối đa 5 yêu cầu / 10 phút) + tối đa 5 lần nhập sai.
+  - Lưu OTP dạng băm SHA-256 kèm salt 16 byte ngẫu nhiên + so sánh constant-time (`MessageDigest.isEqual`), không lưu OTP plaintext trong RAM.
+  - Tra cứu tài khoản theo index (`WorkflowStore.findManagedAccountByUsername`, `WHERE t.ten_dang_nhap=?`) thay vì quét toàn bộ `listManagedAccounts()`.
+- **3c — Xóa 100% email cá nhân hard-code:** commit `d3b9d20`, quét toàn repo kết quả `REMAINING_HITS=0`, các form tạo tài khoản/sinh viên và Quên mật khẩu để trống mặc định.
+- **3d — SessionStore bền + 256-bit SecureRandom + Cookie & Security Headers:**
+  - `SessionStore` + `InMemorySessionStore` + `JdbcSessionStore` (Flyway `V9__session_store.sql`, bảng `phien_dang_nhap`, lưu SHA-256 hash của token 256-bit, hỗ trợ TTL và thu hồi đơn lẻ/toàn bộ tài khoản).
+  - Web `AuthApiController` cấp cookie `QLTT_SESSION` (`HttpOnly`, `SameSite=Strict`, `Secure` khi HTTPS/PRODUCTION) và **vẫn giữ Bearer token** cho Swing Client & REST API.
+  - `SecurityHeadersFilter` gắn `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Strict-Transport-Security` (HTTPS).
+- **3e — Rà soát `innerHTML` / XSS trong `static/*.js`:** đã rà toàn bộ 5 file (`app.js`, `duyetcongbo.js`, `theodoi.js`, `workflow-extra.js`, `workflow-process.js`), xác nhận mọi chuỗi động đều qua `escapeHtml`/`esc`, kèm test tự động trong `SecurityHardeningTest`.
+- **3f — Fail-closed Production:** `ProductionSafetyGuard` chặn khởi động ở `PRODUCTION` nếu TLS tắt, còn chế độ `demo`, `DB_URL` chứa `useSSL=false`/`allowPublicKeyRetrieval=true`, hoặc còn tài khoản dùng mật khẩu mặc định `Demo@12345`; đã xóa `useSSL=false` & `allowPublicKeyRetrieval=true` khỏi `deployment/linux/server.env.example`.
+
+### Lệnh đã chạy & kết quả thật
+| Lệnh | Exit | Kết quả thật |
+|---|---|---|
+| `.\gradlew.bat build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | 0 | `BUILD SUCCESSFUL in 4m 7s`, **30/30 test JUnit 5 PASSED** (`SecurityHardeningTest` 5/5, `MysqlIntegrationTest` 2/2 với `V1..V9` + `JdbcSessionStore` trên MySQL 8.0.40 thật, `CoreSmokeJUnitTest` 10/10, 13 unit test lõi) + `academicWindowsUiSmoke` PASS + `roleUiRbacSmoke` PASS |
+
+### Coverage JaCoCo sau Giai đoạn 3 (LINE coverage)
+- `GradeService`: **100.0%** (103/103) · `InMemorySessionStore`: **100.0%** (24/24) · `SecurityHeadersFilter`: **100.0%** (9/9)
+- `CourseGradeService`: **93.3%** (210/225) · `GradeApprovalCalculations`: **91.5%** (65/71) · `ProductionSafetyGuard`: **88.9%** (16/18)
+- `LoginRateLimiter`: **85.1%** (40/47) · `InternshipController`: **84.2%** (144/171) · `WorkflowFlow`: **79.2%** (84/106)
+- `JdbcSessionStore`: **76.4%** (42/55) · `OtpPasswordResetService`: **73.1%** (98/134) · `AuthApiController`: **67.2%** (45/67) · `WorkflowPipeline`: **60.0%** (24/40)
+- **Toàn bộ `:server`**: **3531 / 9196 (38.4%)** (tăng từ 0% ở GĐ0 → 35.7% ở GĐ1 → 38.4% ở GĐ3).
+
+---
+
+## Bước 0 (Bổ sung sau GĐ3 — phạm vi Swing + Socket) & Giai đoạn 4 — Kiến trúc & Tách lớp (Hoàn thành)
+
+### Phạm vi tuân thủ
+- **Không** sửa `server/src/main/resources/static/**`, `@RestController`, `SecurityHeadersFilter`, cookie `QLTT_SESSION`.
+- **Không** xóa kênh nào (`REST`, `RMI`, `9090/9091`), **không** xóa file/tài liệu/nhánh, **không** dùng MySQL cổng `3306` trên máy host.
+
+### Commits (mỗi việc nhỏ một commit)
+- `f0bb23a` `security(socket): lock rate limit by username+IP and ignore untrusted X-Forwarded-For` (`LoginRateLimiter`, `RequestDispatcher`, `LoginRateLimiterTest`)
+- `d04daab` `chore(db): add controlled Flyway baselineOnMigrate, upgrade guide, and legacy SQL notices` (`application.properties`, `docs/FLYWAY_UPGRADE.md`, chú thích đầu 8 file `database/*.sql`)
+- `6af41b9` `ci: move OWASP dependency-check to separate weekly workflow and skip cleanly without NVD_API_KEY`
+- `aa8f6fe` `docs: add Swing client channel inventory (HTTP/RMI/legacy socket audit)` (`docs/CLIENT_CHANNEL_INVENTORY.md`)
+- `2fc4930` `fix(mysql,socket): fix same-day role CHECK violation, credit threshold NPE, and update payload id field`
+- `05cbe27` `test(contract): add shared DemoStore and MySQL 8 socket contract tests`
+- `72bdc45` `refactor(tracking): extract MysqlTrackingIncidentDao bounded context from MysqlTrackingDao`
+- `793938d` `refactor(tracking): extract MysqlTrackingScheduleLogDao bounded context from MysqlTrackingDao`
+- `b6facd0` `refactor(tracking): extract MysqlTrackingEvaluationDao bounded context from MysqlTrackingDao`
+- `df1831f` `fix(demo): resolve studentId via studentProfiles in DemoStore.saveEligibility for MySQL parity`
+- `4dc1dc5` `test(contract): expand Demo vs MySQL 8 contract tests to full dossier lifecycle (86.5% MysqlStore coverage)`
+- `28bf31c` `refactor(mysql): extract MysqlCreditNotificationDao bounded context from MysqlStore`
+- `214a0f0` `refactor(mysql): extract MysqlAccountStudentOrgDao bounded context from MysqlStore`
+- `dbcf0b1` `refactor(demo): extract DemoCreditNotificationStore bounded context from DemoStore`
+
+### Lệch hành vi & lỗi thật đã phát hiện qua Contract Test (Demo vs MySQL 8)
+1. **`MysqlStore.updateManagedAccount`:** `UPDATE vai_tro_theo_pham_vi SET hieu_luc_den=DATE_SUB(CURRENT_DATE, INTERVAL 1 DAY)` vi phạm `CHECK (hieu_luc_den IS NULL OR hieu_luc_den >= hieu_luc_tu)` trên MySQL 8 khi cập nhật tài khoản tạo trong cùng ngày → sửa bằng xóa dòng `hieu_luc_tu >= CURRENT_DATE` và chỉ đóng dòng `hieu_luc_tu < CURRENT_DATE`.
+2. **`MysqlStore.listStudentCredits`:** phép toán ba ngôi `r.getObject(7) == null ? envDefault : r.getInt(7)` gây `NullPointerException` do auto-unboxing khi `envDefault == null` → sửa thành `Integer.valueOf(r.getInt(7))`.
+3. **`WorkflowSocketHandlers.updateAccount` & `updateStudent`:** `treeToValue(payload, Draft.class)` lỗi `UnrecognizedPropertyException` với trường `"id"` → loại bỏ `"id"` trên bản sao `ObjectNode` trước khi map.
+4. **`DemoStore.saveEligibility`:** tra cứu trực tiếp `byId(draft.studentId())` thay vì qua `studentProfiles.get(draft.studentId())` nên thất bại với sinh viên tạo mới (`studentId != accountId`), lệch với `MysqlStore` → đã sửa đồng bộ.
+
+### Lệnh đã chạy & kết quả thật (GĐ4)
+| Lệnh | Exit | Kết quả thật |
+|---|---|---|
+| `.\gradlew.bat :server:test --tests "*StoreContractTest*" :server:jacocoTestReport --rerun-tasks --console=plain` | 0 | **12/12 PASSED** (`DemoStoreContractTest` 6/6 + `MysqlStoreContractTest` 6/6 trên MySQL 8.0.40 thật) |
+| `.\gradlew.bat build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` *(chạy lại sau mỗi bước tách DAO)* | 0 | **42/42 JUnit 5 PASSED** + `academicWindowsUiSmoke` PASS + `roleUiRbacSmoke` PASS (`BUILD SUCCESSFUL in 4m 57s`) |
+
+### Số liệu trước / sau Giai đoạn 4 (số dòng không tính dòng trống & JaCoCo LINE coverage thật)
+| Lớp gốc | Dòng trước | Dòng sau | Lớp bounded context đã tách | Coverage JaCoCo thật |
+|---|---:|---:|---|---:|
+| `MysqlTrackingDao.java` | 1210 | **467** (-61.4%) | `MysqlTrackingIncidentDao` (123), `MysqlTrackingScheduleLogDao` (319), `MysqlTrackingEvaluationDao` (503) | 89.4% / 94.0% / 91.2% / 89.0% |
+| `MysqlStore.java` | 1525 | **1019** (-33.2%) | `MysqlCreditNotificationDao` (360), `MysqlAccountStudentOrgDao` (339) | **86.5%** (tăng từ 47.8%) |
+| `DemoStore.java` | 910 | **754** (-17.1%) | `DemoCreditNotificationStore` (221) | **86.1%** (tăng từ 73.0%) |
+
+### Rủi ro còn lại sau Giai đoạn 4
+- Còn 3 mục trong `client/src/main` chưa đi qua cổng `9443` (`WorkflowWindow.java` HTTP multipart/fallback, `DocumentClientMain.java` 9090, `GradeClientMain.java` 9091) — đã liệt kê tại [CLIENT_CHANNEL_INVENTORY.md](CLIENT_CHANNEL_INVENTORY.md) và [CHANNEL_CONSOLIDATION.md](CHANNEL_CONSOLIDATION.md), chờ chủ dự án quyết định.
+
+---
+
+## Giai đoạn 5 — Vận hành (chỉ Socket 9443, hoàn thành)
+
+### Commits
+- `233f3b6` `ops(docker): add non-root socket-only Dockerfile, docker-compose.yml, .env.example, and SocketHealthCheck`
+- `16e6b0a` `ops(logging): add request-id MDC/DbMonitor correlation and masked JSON monitoring logs`
+- `ec5115d` `ops(backup): add real MySQL 8 mysqldump/restore test and backup/rollback runbook`
+- `91d4fa3` `docs(ops): rewrite concise README, move task catalog to docs/TASK_CATALOG.md, and index all reports in docs/README.md`
+- *(commit hiện tại)* `fix(socket): make SLF4J MDC optional for minimal client smoke classpath` & cập nhật `docs/PROGRESS.md`
+
+### Lệnh đã chạy & kết quả thật (GĐ5)
+| Lệnh | Exit | Kết quả thật |
+|---|---|---|
+| `docker compose --env-file .env.example config --quiet` | 0 | `COMPOSE_EXIT=0` (cấu hình `app` + `mysql:8.0.40` hợp lệ, chỉ mở cổng `9443`, không mở `8080`, không có mật khẩu thật) |
+| `.\gradlew.bat :server:test --tests "*SocketOperationsTest*" --rerun-tasks --console=plain` | 0 | **2/2 PASSED** (`SocketHealthCheck` `PING` → `pong: true`, log JSON có `requestId` + che `password`/`token`/`Bearer`) |
+| `.\gradlew.bat :server:test --tests "*MysqlBackupRestoreTest*" --rerun-tasks --console=plain` | 0 | **1/1 PASSED** (`mysqldump --single-transaction` + restore vào database sạch `ql_thuctap_restored` trên MySQL 8.0.40 thật) |
+| `.\gradlew.bat build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | 0 | `BUILD SUCCESSFUL in 5m 45s` — **45/45 JUnit 5 PASSED** (gồm MySQL 8.0.40 thật) + `academicWindowsUiSmoke` PASS + `roleUiRbacSmoke` PASS |
+| `git diff --name-only 3f6ce5f..HEAD -- server/src/main/resources/static server/src/main/java/vn/quanlythuctap/server/web` | 0 | **0 file bị sửa** (tuân thủ tuyệt đối phạm vi Swing + Socket) |
+
+### Tổng kết trước / sau toàn dự án (GĐ0 → GĐ5)
+- **Số test JUnit 5 chạy tự động trong `gradlew build`:** `0` (GĐ0) → **45 test PASSED** (GĐ5, gồm 12 contract test Demo/MySQL 8, 2 Flyway MySQL 8 integration, 1 backup/restore MySQL 8 thật, 2 socket ops, 5 bảo mật, 10 core smoke, 13 unit test lõi).
+- **Coverage JaCoCo LINE toàn module `:server`:** `0%` (GĐ0) → `35.7%` (GĐ1) → `38.4%` (GĐ3) → **61.8%** (`5832 / 9442` dòng, GĐ5).
+- **Kích thước 3 lớp lớn (dòng không tính dòng trống):** `MysqlTrackingDao` `1210 → 467`, `MysqlStore` `1525 → 1019`, `DemoStore` `910 → 754`.
+
+---
+
+## Đợt hoàn thiện sau GĐ5 (Bước A → Bước F — phạm vi Swing + Socket)
+
+### Bước A — Kiểm chứng phạm vi `controller/` và `static/`
+| Lệnh | Exit | Kết quả thật |
+|---|---:|---|
+| `git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller` | 0 | **0 file thay đổi** (rỗng hoàn toàn sau GĐ3 `3f6ce5f`) |
+| `git diff --stat ba9721c..HEAD -- server/src/main/resources/static` | 0 | **0 file thay đổi** (rỗng hoàn toàn từ GĐ0 `ba9721c` đến `HEAD`) |
+| `git diff --stat ba9721c..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller` | 0 | 3 file chỉ đổi trong GĐ3 (`ba9721c..3f6ce5f`, đã duyệt trước khi khóa phạm vi Swing+Socket): `AuthApiController.java` (cookie `QLTT_SESSION` + `SessionStore` 256-bit), `InternshipController.java` (`LoginRateLimiter` REST/RMI + `SessionStore`), `SecurityHeadersFilter.java` (header bảo mật HTTP) |
+
+### Bước B — Chạy Docker thật (`docker compose` + TLS `9443`)
+- Commits sửa lỗi phát hiện khi chạy thật: `ee6f46d` (chạy Flyway khi `UnifiedServerMain` khởi chạy `mysql`), `de0433f` (strip CRLF khỏi `gradlew` trong builder Linux), `917ce9b` (khớp `*-plain.jar`).
+- Lệnh đã chạy & kết quả thật:
+  - `docker compose build` → **EXIT 0** (`Image qldanhgiaquatrinhhoctap-app Built`).
+  - `docker compose up -d` → `qldanhgiaquatrinhhoctap-mysql-1` (`healthy`) + `qldanhgiaquatrinhhoctap-app-1` (`healthy`, chỉ mở `0.0.0.0:9443->9443/tcp`, Flyway chạy xong 10 migration, `tls=true`, `mode=mysql`).
+  - `SocketHealthCheck` TLS từ máy host ngoài container → **`EXTERNAL_HEALTHCHECK_EXIT=0`**.
+  - Đăng nhập thử qua `UnifiedSocketClient` TLS (`LOGIN` `demo01`/`Demo@12345` + `ME` + `LOGOUT`) → **`DOCKER_TLS_LOGIN_OK role=SINH_VIEN` (`EXTERNAL_LOGIN_EXIT=0`)**.
+  - `docker compose down -v` + xóa `.env`, `certs/server-keystore.p12` tạm → sạch sẽ, không đụng `qdrant`.
+
+### Bước C — Chuyển cổng cũ `9091` (Grade) & `9090` (Document) sang `9443`
+- Commits: `5a93b53` (`UnifiedGradeClient` + `GradeClientMain` → `9443`), `e3d2182` (`UnifiedDocumentClient` + `DocumentClientMain` → `9443`), `88fb858` (gắn `@Deprecated` + log cảnh báo cho `9090`/`9091`, không xóa).
+- Kết quả thật: `UnifiedGradeAndDocumentMigrationTest` **2/2 PASSED** (nghiệm thu HAI 0 vs ô trống, 7.60, tranh chấp phiên bản, khóa sau gửi + ký đề cương 3 bên); `:server:nhapDiemSmoke` (`53 assertions`) và `:server:vanbanSmoke` đều **PASS** kèm cảnh báo `[DEPRECATED]`.
+
+### Bước D — Minh chứng theo mảnh qua Socket `9443` cho `WorkflowWindow`
+- Commits: `53542c5` (`SocketEvidenceTransferService`, `UnifiedEvidenceClient`, hardening `WorkflowEvidence`, `SocketEvidenceTransferTest`), `267b22a` (`WorkflowWindow.upload()` chuyển sang `UnifiedEvidenceClient.uploadFile` qua `9443`).
+- Kết quả thật: `SocketEvidenceTransferTest` **2/2 PASSED** (tệp 2.5 MB nhiều mảnh, SHA-256 sai, thiếu mảnh, trùng mảnh, > 20 MB, `.exe` bị cấm, tải trái phép, đường dẫn `../`); `:client:academicWindowsUiSmoke` và `:client:roleUiRbacSmoke` **PASS**.
+
+### Bước E — Coverage vùng Socket (JaCoCo LINE thật, 51/51 test `:server:test` PASSED)
+| Lớp vùng Socket | Trước Bước E | Sau Bước E (`84da107`) |
+|---|---:|---:|
+| `ClientSessionManager` | 94.0% (63/67) | **94.0%** (63/67) |
+| `UnifiedSocketServer` | 89.1% (90/101) | **89.1%** (90/101) |
+| `RequestDispatcher` | 75.0% (186/248) | **85.1%** (211/248) |
+| `SocketEvidenceTransferService` | 82.6% (114/138) | **82.6%** (114/138) |
+| `AcademicSocketHandlers` | 75.6% (133/176) | **76.1%** (134/176) |
+| `WorkflowSocketHandlers` | 72.4% (247/341) | **73.0%** (249/341) |
+| **Toàn bộ `:server`** | **61.8%** (5832/9442) | **62.6%** (6059/9674) |
+
+### Bước F — Chuẩn bị Pull Request (KHÔNG merge, KHÔNG tự tạo tag/PR)
+- Đã tạo [docs/PR_DESCRIPTION.md](PR_DESCRIPTION.md) và [CHANGELOG.md](../CHANGELOG.md).
+
+
+
+
+
+
+
+
+---
+
+## Cập nhật chạy tự động qua đêm (GĐ 2 – GĐ 5, 2026-12-08)
+
+- **GĐ 2 (2.1–2.6) hoàn tất:**
+  - `75ce656`: Xuất báo cáo PDF (font Unicode tiếng Việt) & Excel (chống formula injection) qua `REPORT_EXPORT` (`ReportExportService`, `ReportExportHelper`, `WorkflowWindow`).
+  - `baa13ee`: Audit Log cho `QUAN_TRI` (`AUDIT_LOG_LIST`, `AuditLogService` đọc MySQL `lich_su_xu_ly` + `MonitoringEngine`, `AuditLogWindow`).
+  - `e563160`: Thông báo Email bất đồng bộ (`AsyncEmailNotificationService`, mặc định tắt, retry, opt-out `EMAIL_PREF_GET`/`SET`, test GreenMail).
+  - `651ac72`: Dashboard Lãnh đạo & Khoa (`EXECUTIVE_DASHBOARD`, `ExecutiveDashboardService`, `ExecutiveDashboardWindow` với biểu đồ cột Swing `Graphics2D`).
+  - `42d595f`: Nhập Excel hàng loạt sinh viên & điểm (`IMPORT_STUDENTS_EXCEL`, `IMPORT_GRADES_EXCEL`, preview + atomic commit + chống formula injection + phân biệt ô trống ≠ 0).
+  - `1217ff0`: Quản lý phiên đăng nhập (`SESSIONS_LIST`, `SESSION_REVOKE`, `SESSION_REVOKE_ALL`, `SessionManagementWindow`, không bao giờ lộ token thô hay full hash).
+- **GĐ 3 (3.1–3.5) hoàn tất:**
+  - `9e11f34`: Script đóng gói Swing client `jpackage` (`scripts/build-client-installer.ps1`, kiểm chứng thật `--type app-image` trên JDK 17.0.21.1).
+  - `95665f4`: Handshake kiểm tra tương thích phiên bản client (`HANDSHAKE`/`PING`) + chỉ số vận hành `OPS_METRICS` (`QUAN_TRI` only, qua socket JSON, không mở cổng HTTP).
+  - `62f89e1`: Script sao lưu định kỳ (`scripts/scheduled-backup.ps1`, `scripts/scheduled-backup.sh`) & hướng dẫn Windows Task Scheduler / Linux Cron.
+  - `6989fd0`: Đo tải thực tế trên Docker Compose (`mysql:8.0.40` + `app` TLS `9443`) ở 10/50/100 kết nối đồng thời: **0.00% lỗi**, `p50 = 242–330 ms`, `1,986` truy vấn DB (`0` slow query), xem `docs/LOAD_TEST_REPORT.md`.
+- **GĐ 4 (4.1–4.3) hoàn tất:**
+  - `239d344`: Tách `MysqlDossierWorkflowDao` (629 dòng không trống, 92.1% LINE coverage) khỏi `MysqlStore` (`1,513` dòng không trống theo `docs/BASELINE.md` → `521` dòng không trống, 84.7% LINE coverage; cách đo: đếm dòng khác rỗng `Trim() -ne ""`).
+  - `5343fe6`: Cập nhật `docs/CHANNEL_CONSOLIDATION.md`.
+- **GĐ 5 kiểm chứng cuối:**
+  - `.\gradlew.bat clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` → **EXIT 0 (`BUILD SUCCESSFUL in 6m 12s`)**, **62/62 JUnit tests PASSED**, **2/2 Swing UI smokes PASSED**, JaCoCo `:server` LINE **64.4%**.
+  - `git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller server/src/main/resources/static` → **EMPTY (0 files changed)**.
+  - Báo cáo tổng hợp buổi sáng: `docs/MORNING_REPORT.md`.
+
+
+---
+
+## Cập nhật tối ưu hiệu năng & rà bảo mật (Bước 1 – 5, 2026-12-08)
+
+- **Bước 1 (`5d68f43`):** Đối chiếu & sửa số dòng baseline `MysqlStore.java` về `1,513` dòng không tính dòng trống (khớp `docs/BASELINE.md`).
+- **Bước 2 (`b0d4109`):** Đo tải tách riêng `LOGIN` burst (100) vs pre-auth READ (`DOSSIERS`) & WRITE (`NOTIFICATIONS_READ`) ≥30 req/conn, bỏ 20% đầu làm nóng, lặp 3 lần + đo riêng BCrypt cost 12 (`289 ms`), `DriverManager.getConnection` (`12 ms`) vs SQL `SELECT` (`1 ms`), phát hiện nút thắt kẹt cứng 32 client persistent trong `UnifiedSocketServer` (`68/100` client timeout).
+- **Bước 3 (`ed604a7`):** Thêm HikariCP `5.1.0` (`DbConnectionPool` trong `DbMonitor` + `JdbcSessionStore`), sửa `UnifiedSocketServer` sang `SynchronousQueue` với `maxPoolSize=maxConnections (200)`, thêm semaphore giới hạn đồng thời `LOGIN` (giữ nguyên `BCRYPT_COST = 12`). Đo lại cùng kịch bản: **0.00% lỗi ở 100 client persistent**, tốc độ ĐỌC tăng **~14×** (`47 → 617–688 rps`, p50 `368 → 89–93 ms`), GHI tăng **~12×** (`137 → 1,436–1,683 rps`, p50 `175 → 31–44 ms`), RAM container `app` giảm **74%** (`1.161 GiB → 305.8 MiB`).
+- **Bước 4 (`6690b41`, `78fb93e`):** Rà bảo mật & bổ sung `NewFeaturesSecurityAuditTest` (6/6 PASS) cho 4a–4g: chống zip-bomb/XXE `DOCTYPE`/`ENTITY` + giới hạn sheet/cột/độ dài ô khi nhập Excel, phạm vi server khi xuất báo cáo, kiểm chủ sở hữu & ghi audit log khi admin thu hồi phiên người khác, chống CR/LF header injection & che bí mật email, che bí mật JSON lồng nhau & sửa thứ tự redaction `Bearer`, rate limit `HANDSHAKE`/`PING`, xác nhận `OPS_METRICS` 0 PII.
+- **Bước 5 kiểm chứng cuối:** `clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke` → **EXIT 0 (`BUILD SUCCESSFUL in 7m 3s`)**, **69/69 JUnit PASSED**, **2/2 Swing UI smokes PASSED**, JaCoCo `:server` LINE **64.7%** (`6,890 / 10,644`), `docker compose build/up/healthcheck/down` → **External TLS SocketHealthCheck exit=0**, `git diff --stat 3f6ce5f..HEAD -- controller/ static/` → **EMPTY (0 files)**.
+
+
+---
+
+## Cập nhật đợt Hardening cuối (Bước 1 – 5, 2026-12-08)
+
+- **Bước 1 (`b2c5700`, `1a3c59e`):** Kiểm kê toàn bộ 13 lớp truy cập DB vào `docs/DB_CONNECTIONS.md` (100% qua `DbMonitor.connect` → 1 pool HikariCP dùng chung, ngân sách `32 << 151`), bổ sung `DbConnectionPoolTest` (PASS trên MySQL 8.0.40 thật chứng minh trả kết nối khi transaction ném exception).
+- **Bước 2 (`cdd7baf`):** Chống cạn kiệt kết nối trước xác thực trong `UnifiedSocketServer` (pre-auth read timeout 10s, giới hạn 120 kết nối/IP trực tiếp, trả khung `RATE_LIMITED` gọn rồi đóng socket), thêm `SocketConnectionHardeningTest` (2/2 PASS: 250 kết nối im lặng + 0 rò luồng + 100 client persistent đồng thời).
+- **Bước 3 (`9781498`):** Xác nhận & kiểm thử thứ tự `rateLimiter` chạy trước semaphore BCrypt, `LOGIN_QUEUE_TIMEOUT_MS=5000`, `BCRYPT_COST = 12` giữ nguyên (`SocketOperationsTest` 5/5 PASS).
+- **Bước 4 (`02dce9f`, `1a3c59e`):** Kiểm tra XXE Excel trên nội dung đã giải nén mọi file XML (UTF-8, UTF-16LE/BE) bằng `SAXParserFactory` tắt `DOCTYPE`/`ENTITY`, cập nhật Apache POI `5.3.0` trong `docs/DEPENDENCIES.md`, nâng ngưỡng `HANDSHAKE`/`PING` lên `300/phút/IP` + thêm `UnifiedSocketClient.handshakeWithBackoff`, cố định `JAVA_TOOL_OPTIONS="-Xms256m -Xmx512m"` trong `Dockerfile` và đo lại 10/50/100 kèm giải thích RAM minh bạch & hạn chế đo chung máy trong `docs/LOAD_TEST_REPORT.md`.
+- **Bước 5 kiểm chứng cuối:** `clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke` → **EXIT 0 (`BUILD SUCCESSFUL in 6m 45s`)**, **73/73 JUnit PASSED**, **2/2 Swing UI smokes PASSED**, JaCoCo `:server` LINE **65.0%** (`6,966 / 10,722`), `docker compose build/up/healthcheck/down` → **External TLS SocketHealthCheck exit=0**, `git diff --stat 3f6ce5f..HEAD -- controller/ static/` → **EMPTY (0 files)**.
+
+
+---
+
+## Cập nhật Mạng Docker, Thông báo Swing & Soak Test 30 phút (2026-12-08)
+
+- **1) Mạng Docker & `TRUSTED_PROXIES` (`1d9eb54`):** Đo thật trong `docker compose`: healthcheck nội bộ thấy `127.0.0.1`, kết nối từ máy Host qua publish port thấy `172.18.0.1` (gateway `172.18.0.0/16`), kết nối từ container khác thấy `172.18.0.4`. Ghi khuyến nghị cấu hình `SOCKET_MAX_CONNECTIONS_PER_IP` / `TRUSTED_PROXIES` cho từng mô hình triển khai tại `docs/DEPLOYMENT_NETWORK.md`, hỗ trợ `TRUSTED_PROXIES` cho cả `UnifiedSocketServer` và `HANDSHAKE`/`PING` (mặc định KHÔNG tin header), có test (`SocketConnectionHardeningTest` 3/3 PASS).
+- **2) Thông báo thân thiện trên Swing (`0f441a7`):** Thêm `SwingErrorMessages` + nối vào `UnifiedRemoteAdapter` cho `RATE_LIMITED`, `"hệ thống đang bận"`, và hết thời gian chờ kết nối DB (`DATABASE_ERROR`/HikariCP timeout); kiểm chứng bằng `FriendlyErrorUiSmokeTest` (`:client:test` 1/1 PASS).
+- **3) Soak Test 30 phút, 50 client persistent (`a52ddcf`):** Chạy đủ 30 phút trên Docker Compose (`mysql:8.0.40` + `app` TLS `9443`, `-Xms256m -Xmx512m`) với `SocketSoakTestMain`, lấy mẫu mỗi 2 phút qua `OPS_METRICS`: **`342,324` request OK (`0` lỗi), `2,633,508` truy vấn MySQL 8**, số luồng phẳng `62–63`, heap răng cưa ổn định `22–155 / 512 MB`, `poolActive = 0–6` quay về `0` (`permits = 32/32`), RSS `375.2 MiB` — **không có dấu hiệu rò rỉ**. Chi tiết chuỗi thời gian ở `docs/LOAD_TEST_REPORT.md`.
+- **4) Kiểm chứng cuối:** `clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke` → **EXIT 0 (`BUILD SUCCESSFUL in 6m 43s`)**, **74/74 server JUnit + 1/1 client JUnit UI smoke + 2/2 Swing UI smokes PASSED**, JaCoCo `:server` LINE **65.0%** (`6,996 / 10,756`), `docker compose build/up/healthcheck/down` → **External TLS SocketHealthCheck exit=0**, `git diff --stat 3f6ce5f..HEAD -- controller/ static/` → **EMPTY (0 files)**.

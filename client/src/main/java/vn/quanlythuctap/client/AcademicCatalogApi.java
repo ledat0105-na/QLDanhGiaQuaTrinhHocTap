@@ -1,93 +1,143 @@
 package vn.quanlythuctap.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import vn.quanlythuctap.api.BusinessException;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope.Response;
+import vn.quanlythuctap.api.socket.UnifiedSocketClient;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import vn.quanlythuctap.api.SocketClient;
-import vn.quanlythuctap.api.SocketProtocol;
-import vn.quanlythuctap.api.SocketResponse;
 
-/** Pure TCP Socket adapter for Academic Catalog, Course Classes, and Class Roster screens. */
+/**
+ * Socket-backed API client for AcademicCatalogWindow, CourseClassWindow, and ClassRosterWindow.
+ * Replaces legacy HTTP REST calls with UnifiedSocketClient while preserving existing UI contracts.
+ */
 final class AcademicCatalogApi {
-    private final SocketClient socket;
+    private final UnifiedSocketClient socket;
 
-    AcademicCatalogApi(String host, int port) {
-        this(new SocketClient(host, port));
-    }
-
-    AcademicCatalogApi(SocketClient socket) {
+    AcademicCatalogApi(UnifiedSocketClient socket) {
+        if (socket == null) {
+            throw new IllegalArgumentException("UnifiedSocketClient không được null.");
+        }
         this.socket = socket;
     }
 
     List<JsonNode> list(String resource, String token) throws IOException {
-        JsonNode response = send("READ", "/api/" + resource, token, null, null);
-        var result = new ArrayList<JsonNode>();
-        if (response != null) response.forEach(result::add);
-        return result;
+        JsonNode response = switch (resource) {
+            case "giang-vien" -> send("TEACHER_LIST", token, Map.of());
+            case "hoc-ky", "hoc-phan", "khoa" -> send("CATALOG_LIST", token, Map.of("resource", resource));
+            default -> throw new IOException("Danh mục không được hỗ trợ: " + resource);
+        };
+        return toList(response);
     }
 
     JsonNode save(String resource, Long id, String token, Map<String, Object> values) throws IOException {
-        String path = "/api/" + resource + (id == null ? "" : "/" + id);
-        return send(id == null ? "CREATE" : "UPDATE", path, token, null, values);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (values != null) payload.putAll(values);
+        if (id != null) payload.put("id", id);
+
+        if ("lop-hoc-phan".equals(resource)) {
+            return send(id == null ? "COURSE_CLASS_CREATE" : "COURSE_CLASS_UPDATE", token, payload);
+        }
+        payload.put("resource", resource);
+        return send(id == null ? "CATALOG_CREATE" : "CATALOG_UPDATE", token, payload);
     }
 
     JsonNode changeStatus(String resource, long id, String token, String status) throws IOException {
-        return send("UPDATE", "/api/" + resource + "/" + id + "/status", token, null, Map.of("status", status));
+        if ("lop-hoc-phan".equals(resource)) {
+            return send("COURSE_CLASS_CHANGE_STATUS", token, Map.of("id", id, "status", status));
+        }
+        return send("CATALOG_CHANGE_STATUS", token, Map.of("resource", resource, "id", id, "status", status));
     }
 
     List<JsonNode> listCourseClasses(String token, Map<String, String> filters) throws IOException {
-        Map<String, String> query = new LinkedHashMap<>();
+        Map<String, Object> payload = new LinkedHashMap<>();
         if (filters != null) {
-            for (var entry : filters.entrySet()) {
+            for (Map.Entry<String, String> entry : filters.entrySet()) {
                 if (entry.getValue() != null && !entry.getValue().isBlank()) {
-                    query.put(entry.getKey(), entry.getValue().trim());
+                    payload.put(entry.getKey(), entry.getValue().trim());
                 }
             }
         }
-        JsonNode response = send("READ", "/api/lop-hoc-phan", token, query, null);
-        var result = new ArrayList<JsonNode>();
-        if (response != null) response.forEach(result::add);
-        return result;
+        return toList(send("COURSE_CLASS_LIST", token, payload));
     }
 
     JsonNode assignTeacher(long id, String token, Long teacherId) throws IOException {
-        return send("UPDATE", "/api/lop-hoc-phan/" + id + "/giang-vien", token, null,
-                Collections.singletonMap("giangVienId", teacherId));
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("id", id);
+        payload.put("giangVienId", teacherId);
+        return send("COURSE_CLASS_ASSIGN_TEACHER", token, payload);
     }
 
     List<JsonNode> listClassStudents(long classId, String token, boolean includeWithdrawn) throws IOException {
-        Map<String, String> query = includeWithdrawn ? Map.of("includeDaRut", "true") : Map.of();
-        JsonNode response = send("READ", "/api/lop-hoc-phan/" + classId + "/sinh-vien", token, query, null);
-        var result = new ArrayList<JsonNode>();
-        if (response != null) response.forEach(result::add);
-        return result;
+        return toList(send("CLASS_ROSTER_LIST", token, Map.of(
+                "classId", classId,
+                "includeDaRut", includeWithdrawn
+        )));
     }
 
     JsonNode addClassStudents(long classId, String token, List<String> studentCodes) throws IOException {
-        return send("CREATE", "/api/lop-hoc-phan/" + classId + "/sinh-vien", token, null, studentCodes);
+        return send("CLASS_ROSTER_ADD", token, Map.of(
+                "classId", classId,
+                "studentCodes", studentCodes == null ? Collections.emptyList() : studentCodes
+        ));
     }
 
     JsonNode changeClassStudentStatus(long classId, long studentId, String token, String status) throws IOException {
-        return send("UPDATE", "/api/lop-hoc-phan/" + classId + "/sinh-vien/" + studentId + "/status",
-                token, null, Map.of("status", status));
+        return send("CLASS_ROSTER_CHANGE_STATUS", token, Map.of(
+                "classId", classId,
+                "studentId", studentId,
+                "status", status
+        ));
     }
 
-    private JsonNode send(String operation, String resource, String token,
-                          Map<String, String> query, Object body) throws IOException {
-        SocketResponse response;
+    List<JsonNode> listAccounts(String token) throws IOException {
+        return toList(send("ACCOUNT_LIST", token, Map.of()));
+    }
+
+    JsonNode saveAccount(Long id, String token, Map<String, Object> values) throws IOException {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (values != null) payload.putAll(values);
+        if (id != null) payload.put("id", id);
+        return send(id == null ? "ACCOUNT_CREATE" : "ACCOUNT_UPDATE", token, payload);
+    }
+
+    List<JsonNode> listStudents(String token, String query, Long facultyId) throws IOException {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (query != null && !query.isBlank()) payload.put("q", query.trim());
+        if (facultyId != null && facultyId > 0) payload.put("facultyId", facultyId);
+        return toList(send("STUDENT_LIST", token, payload));
+    }
+
+    JsonNode saveStudent(Long id, String token, Map<String, Object> values) throws IOException {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (values != null) payload.putAll(values);
+        if (id != null) payload.put("id", id);
+        return send(id == null ? "STUDENT_CREATE" : "STUDENT_UPDATE", token, payload);
+    }
+
+    List<JsonNode> listManagedOrganisations(String token) throws IOException {
+        return toList(send("MANAGED_ORGANISATIONS", token, Map.of()));
+    }
+
+    private JsonNode send(String action, String token, Object payload) throws IOException {
         try {
-            response = socket.command(operation, resource, token, query, body).response();
-        } catch (IOException e) {
-            throw new IOException("Không kết nối được TCP Socket Server tại " + socket.endpoint()
-                    + ". Hãy kiểm tra server đã khởi động chưa.", e);
+            Response response = socket.send(action, token, payload);
+            return response.payload();
+        } catch (BusinessException e) {
+            throw new IOException(e.getMessage(), e);
         }
-        if (!response.ok()) {
-            throw new IOException("Lỗi Socket (" + response.code() + "): " + response.message());
+    }
+
+    private static List<JsonNode> toList(JsonNode arrayNode) {
+        var result = new ArrayList<JsonNode>();
+        if (arrayNode != null && arrayNode.isArray()) {
+            arrayNode.forEach(result::add);
         }
-        return response.data() == null ? SocketProtocol.JSON.nullNode() : response.data();
+        return result;
     }
 }

@@ -3,26 +3,24 @@ package vn.quanlythuctap.client;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
-import vn.quanlythuctap.api.SocketProtocol;
 
 public final class ClientMain {
     public static void main(String[] args) {
-        String host = args.length > 0 ? args[0] : "127.0.0.1";
-        int port;
+        ClientConfig config;
         try {
-            port = args.length > 1 ? Integer.parseInt(args[1]) : SocketProtocol.DEFAULT_PORT;
-            if (port < 1 || port > 65535) throw new NumberFormatException();
-        } catch (NumberFormatException e) {
-            JOptionPane.showMessageDialog(null, "Cổng TCP Socket phải là số nguyên từ 1 đến 65535.",
+            config = ClientConfig.load(args);
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(null,
+                    "Lỗi cấu hình kết nối Client: " + e.getMessage(),
                     "Không thể khởi động client", JOptionPane.ERROR_MESSAGE);
             return;
         }
+
         SwingUtilities.invokeLater(() -> {
-            UiTheme.install();
-            // Look & feel configured via UiTheme.install()
+            UiTheme.installGlobalDefaults();
             try {
                 var view = new InternshipView();
-                new ClientController(view, host, port);
+                new ClientController(view, config);
                 view.setVisible(true);
             } catch (RuntimeException e) {
                 System.getLogger(ClientMain.class.getName()).log(System.Logger.Level.ERROR,

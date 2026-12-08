@@ -2,18 +2,31 @@ package vn.quanlythuctap.server;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.util.Map;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 
-/** End-to-end TCP Socket smoke test for academic semesters, courses and faculty catalog. */
+/** End-to-end smoke test for academic semesters, courses and faculty catalog APIs. */
 public final class LopHocPhanApiSmoke {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static ApiSmokeSupport api;
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     public static void main(String[] args) throws Exception {
-        try (ApiSmokeSupport support = new ApiSmokeSupport("demo")) {
-            api = support;
-            String base = "";
+        int registryPort = freePort();
+        int servicePort = freePort();
+        while (servicePort == registryPort) servicePort = freePort();
+        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(ThucTapApplication.class)
+                .run("--server.port=0", "--internship.mode=demo", "--internship.registry-port=" + registryPort,
+                        "--internship.service-port=" + servicePort)) {
+            String base = "http://127.0.0.1:"
+                    + ((ServletWebServerApplicationContext) context).getWebServer().getPort();
             String staff = login(base, "demo_pdt");
             String student = login(base, "demo01");
 
@@ -39,7 +52,7 @@ public final class LopHocPhanApiSmoke {
             body(request("GET", base + "/api/hoc-ky/" + semesterId, student, null), 200);
             body(request("PUT", base + "/api/hoc-ky/" + semesterId, staff,
                     semesterData.replace("Học kỳ kiểm thử", "Học kỳ đã sửa")), 200);
-            ApiSmokeSupport.Reply duplicateSemester = request("POST", base + "/api/hoc-ky", staff, semesterData);
+            HttpResponse<String> duplicateSemester = request("POST", base + "/api/hoc-ky", staff, semesterData);
             check(duplicateSemester.statusCode() == 409
                             && JSON.readTree(duplicateSemester.body()).path("message").asText().contains("Mã học kỳ"),
                     "Mã học kỳ trùng không trả 409.");
@@ -69,7 +82,7 @@ public final class LopHocPhanApiSmoke {
             String facultyData = JSON.writeValueAsString(Map.of("code", faculty.path("code").asText(),
                     "name", "Khoa đã sửa"));
             body(request("PUT", base + "/api/khoa/" + facultyId, staff, facultyData), 200);
-            ApiSmokeSupport.Reply duplicateFaculty = request("POST", base + "/api/khoa", staff, facultyData);
+            HttpResponse<String> duplicateFaculty = request("POST", base + "/api/khoa", staff, facultyData);
             check(duplicateFaculty.statusCode() == 409
                             && JSON.readTree(duplicateFaculty.body()).path("message").asText().contains("Mã khoa"),
                     "Mã khoa trùng không trả 409.");
@@ -86,7 +99,7 @@ public final class LopHocPhanApiSmoke {
             String courseData = JSON.writeValueAsString(Map.of("code", course.path("code").asText(),
                     "name", "Học phần đã sửa", "credits", 4, "facultyId", facultyId));
             body(request("PUT", base + "/api/hoc-phan/" + courseId, staff, courseData), 200);
-            ApiSmokeSupport.Reply duplicateCourse = request("POST", base + "/api/hoc-phan", staff, courseData);
+            HttpResponse<String> duplicateCourse = request("POST", base + "/api/hoc-phan", staff, courseData);
             check(duplicateCourse.statusCode() == 409
                             && JSON.readTree(duplicateCourse.body()).path("message").asText().contains("Mã học phần"),
                     "Mã học phần trùng không trả 409.");
@@ -137,18 +150,28 @@ public final class LopHocPhanApiSmoke {
         return token;
     }
 
-    private static ApiSmokeSupport.Reply request(String method, String url, String token, String body) throws Exception {
-        return api.request(method, url, token, body);
+    private static HttpResponse<String> request(String method, String url, String token, String body) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create(url));
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        if (body != null) builder.header("Content-Type", "application/json");
+        if (method.equals("GET")) builder.GET();
+        else if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody());
+        else builder.method(method, HttpRequest.BodyPublishers.ofString(body));
+        return HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private static JsonNode body(ApiSmokeSupport.Reply response, int expected) throws Exception {
+    private static JsonNode body(HttpResponse<String> response, int expected) throws Exception {
         expectStatus(response, expected);
-        return response.data();
+        return JSON.readTree(response.body());
     }
 
-    private static void expectStatus(ApiSmokeSupport.Reply response, int expected) throws Exception {
-        check(response.statusCode() == expected, "Mong đợi Socket status " + expected + ", nhận "
+    private static void expectStatus(HttpResponse<String> response, int expected) {
+        check(response.statusCode() == expected, "Mong đợi HTTP " + expected + ", nhận "
                 + response.statusCode() + ": " + response.body());
+    }
+
+    private static int freePort() throws Exception {
+        try (var socket = new ServerSocket(0)) { return socket.getLocalPort(); }
     }
 
     private static void check(boolean condition, String message) {

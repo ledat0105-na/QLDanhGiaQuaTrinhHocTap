@@ -1,0 +1,41 @@
+name: Weekly OWASP Dependency-Check
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+jobs:
+  dependency-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run OWASP Dependency-Check (skips if NVD_API_KEY missing)
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          if [ -z "$NVD_API_KEY" ]; then
+            echo "::notice::Bỏ qua OWASP dependencyCheckAnalyze vì chưa cấu hình secret NVD_API_KEY."
+            exit 0
+          fi
+          ./gradlew dependencyCheckAnalyze -DnvdApiKey="$NVD_API_KEY" --console=plain
+
+      - name: Upload Dependency-Check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-check-report
+          if-no-files-found: ignore
+          path: build/reports/dependency-check-report.*

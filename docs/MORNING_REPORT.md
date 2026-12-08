@@ -1,0 +1,104 @@
+# BÁO CÁO TỔNG HỢP — HOÀN TẤT BƯỚC 1 → 5 ĐỢT HARDENING CUỐI (`upgrade/quality`)
+
+**Ngày hoàn tất:** 2026-12-08  
+**Nhánh làm việc:** `upgrade/quality` (đã push lên `origin/upgrade/quality`; **KHÔNG** chạm `main`/`hailn`, **KHÔNG** force-push, **KHÔNG** tag/PR/merge)  
+**Phạm vi tuân thủ:** Chỉ Swing + Unified Socket (9443) + Store/DAO + Vận hành.  
+**Kiểm chứng phạm vi Web/REST:**
+```
+git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller server/src/main/resources/static
+→ EMPTY (0 files changed)
+```
+
+---
+
+## 1. Tóm tắt hạng mục đã xong & chưa xong
+
+| Bước | Hạng mục | Trạng thái | Commit chính |
+|---|---|---|---|
+| **Bước 1** | Kiểm kê 100% điểm mở kết nối DB trong [DB_CONNECTIONS.md](DB_CONNECTIONS.md) (toàn bộ 13 lớp Store/DAO/Repo đều qua `DbMonitor.connect` → **1 pool HikariCP dùng chung**, ngân sách `32 << 151` MySQL `max_connections` còn dư 119 kết nối), thêm `DbConnectionPoolTest` chứng minh trả kết nối khi có ngoại lệ trên MySQL 8.0.40 thật, đo lại 10/50/100 persistent | **HOÀN TẤT** | `b2c5700`, `1a3c59e` |
+| **Bước 2** | Chống cạn kiệt kết nối trước xác thực trong `UnifiedSocketServer`: pre-auth read timeout (`10s` mặc định, cấu hình qua `SOCKET_PRE_AUTH_TIMEOUT_MS`), giới hạn kết nối đồng thời theo IP trực tiếp (`120/IP` mặc định, cấu hình qua `SOCKET_MAX_CONNECTIONS_PER_IP`, không tin `X-Forwarded-For`), từ chối gọn bằng khung `RATE_LIMITED` rồi đóng socket; thêm `SocketConnectionHardeningTest` (250 kết nối im lặng + 0 rò luồng + test hồi quy 100 client persistent) | **HOÀN TẤT** | `cdd7baf` |
+| **Bước 3** | Semaphore đăng nhập trong `RequestDispatcher`: xác nhận thứ tự bắt buộc `rateLimiter.isBlocked` chạy **TRƯỚC** khi giữ lượt BCrypt, `LOGIN_QUEUE_TIMEOUT_MS=5000` (cấu hình được), thông báo tiếng Việt rõ ràng hiển thị trên Swing, thêm test tấn công từ 1 IP không chặn người dùng ở IP khác & xác nhận `BCRYPT_COST = 12` | **HOÀN TẤT** | `9781498` |
+| **Bước 4** | (a) Chống XXE Excel trên **nội dung đã giải nén** mọi file XML hỗ trợ UTF-8 & UTF-16LE/BE + `SAXParserFactory` tắt `DOCTYPE`/`ENTITY` + xác nhận Apache POI `5.3.0` trong `docs/DEPENDENCIES.md`; (b) Khóa JVM `JAVA_TOOL_OPTIONS="-Xms256m -Xmx512m"` trong `Dockerfile`, giải thích minh bạch độ chênh RAM trước đó (không tuyên bố giảm 74% RAM), đo rảnh `167.6 MiB` vs sau tải `375.3 MiB` (`58/512 MB` heap); (c) Nâng ngưỡng `HANDSHAKE`/`PING` lên `300/phút/IP` (100 client sau cùng 1 NAT trong 10s đạt 100/100) + thêm `UnifiedSocketClient.handshakeWithBackoff` | **HOÀN TẤT** | `02dce9f`, `1a3c59e` |
+| **Bước 5** | `clean build` + 73/73 JUnit + MySQL 8.0.40 thật + 2/2 Swing UI smokes + `docker compose build/up/healthcheck/down` + ghi rõ hạn chế đo chung máy trong `docs/LOAD_TEST_REPORT.md` + cập nhật báo cáo & push | **HOÀN TẤT** | Commit chốt này |
+| **Chưa xong / Bị chặn** | **Không có mục nào bị chặn (`BLOCKED`: 0).** | — | — |
+
+---
+
+## 2. Lệnh đã chạy & kết quả thật
+
+| Lệnh | Kết quả thật |
+|---|---|
+| `.\gradlew.bat clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | **EXIT 0 (`BUILD SUCCESSFUL in 6m 45s`)** — **73/73 JUnit tests PASSED** (gồm MySQL 8.0.40 thật: `DbConnectionPoolTest`, `MysqlIntegrationTest`, `MysqlStoreContractTest`, `MysqlBackupRestoreTest`, `AuditLogServiceTest`, `SessionManagementTest`; cùng `SocketConnectionHardeningTest` 2/2, `SocketOperationsTest` 5/5, `NewFeaturesSecurityAuditTest` 6/6) + `academicWindowsUiSmoke` PASS + `roleUiRbacSmoke` PASS |
+| `docker compose build` + `up -d` + `SocketHealthCheck 127.0.0.1 9443` (TLS ngoài container) + `SocketLoadBenchMain` (10/50/100 × 3 runs) + `docker compose down -v` | **EXIT 0** — cả `mysql:8.0.40` và `app` đạt `(healthy)`, `External TLS SocketHealthCheck exit=0`, dọn sạch container & volume dự án |
+| `git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller server/src/main/resources/static` | **EMPTY (0 files changed)** |
+
+---
+
+## 3. Số liệu trước / sau (đo thật)
+
+### 3.1 Cấu trúc & Kiểm thử (Baseline `ba9721c` → Hiện tại `upgrade/quality`)
+
+| Chỉ số | Baseline (`ba9721c`) | Sau nâng cấp (`upgrade/quality`) |
+|---|---:|---:|
+| Số bài test JUnit trong `:server:test` | `0` | **73/73 PASSED** |
+| Swing UI Smokes | Thủ công | **2/2 PASSED** |
+| Độ phủ JaCoCo LINE tổng thể `:server` | `0.0%` | **65.0%** (`6,966 / 10,722` dòng) |
+| `MysqlStore.java` (số dòng **không tính dòng trống**, đếm `Trim() -ne ""` khớp `docs/BASELINE.md`) | `1,513` dòng | **521 dòng** (tách `MysqlAccountStudentOrgDao` 339, `MysqlCreditNotificationDao` 360, `MysqlDossierWorkflowDao` 629) |
+
+### 3.2 Hiệu năng trên cùng máy Docker Desktop (`-Xms256m -Xmx512m`, chỉ dùng so sánh tương đối trước/sau)
+
+| Kịch bản (≥30 req/conn, bỏ 20% đầu làm nóng, lặp 3 lần) | TRƯỚC tối ưu (Bước 2 cũ) | SAU tối ưu (HikariCP 32 + `SynchronousQueue` + `-Xms256m -Xmx512m`) |
+|---|---|---|
+| **Thăm dò 40 kết nối persistent** | 32 OK / **8 timeout (20% lỗi)** | **40 OK / 0 timeout (0.00% lỗi)** |
+| **10 client ĐỌC / GHI** | — | ĐỌC: **200–350 rps** (p50 17–26 ms) · GHI: **602–814 rps** (p50 8–10 ms) · **0.00% lỗi** |
+| **50 client ĐỌC / GHI** | — | ĐỌC: **452–564 rps** (p50 51–66 ms) · GHI: **1,219–1,532 rps** (p50 21–27 ms) · **0.00% lỗi** |
+| **100 client ĐỌC (`DOSSIERS`)** | **68/100 timeout (7.05% lỗi)** · 47 rps · p50 368 ms | **0.00% lỗi · 648–677 rps · p50 93–98 ms · p95 242–265 ms** |
+| **100 client GHI (`NOTIFICATIONS_READ`)** | **68/100 timeout (7.05% lỗi)** · 137 rps · p50 175 ms | **0.00–0.07% lỗi · 1,274–1,570 rps · p50 28–40 ms · p95 109–125 ms** |
+| **100 `LOGIN` burst (`BCRYPT_COST = 12`)** | 12.9–14.5 rps · p50 4,512–4,843 ms | **16.6–19.0 rps · p50 3,405–3,815 ms · 0.00% lỗi** |
+| **RAM container `app` (`-Xms256m -Xmx512m`)** | *(không cố định `-Xmx`, không so trực tiếp)* | Rảnh: **167.6 MiB** · Sau tải (34,836 req / 262,219 DB queries): **375.3 MiB** (`58/512 MB` heap) |
+
+---
+
+## 4. `docs/BLOCKED.md` & cấu hình cần chốt trước khi go-live
+
+- **Không có mục nào bị chặn (`BLOCKED`: 0).**
+- **3 cấu hình môi trường production anh cần cung cấp khi triển khai thật:**
+  1. Chứng chỉ TLS PKCS12 thật gắn vào `/app/certs/server-keystore.p12`.
+  2. Thông số SMTP thật nếu bật `EMAIL_NOTIFICATIONS_ENABLED=true` (mặc định tắt).
+  3. WiX Toolset 3.x nếu muốn xuất `.msi` thay cho `app-image` từ `scripts/build-client-installer.ps1`.
+
+---
+
+## 5. Checklist việc anh cần thử tay trên Swing UI
+
+1. **Đăng nhập & khóa tài khoản:** đăng nhập sai 6 lần `demo01` → bị tạm khóa; tài khoản `demo03` cùng IP vẫn đăng nhập được.
+2. **Quên mật khẩu OTP:** yêu cầu OTP, xác minh giới hạn 60s / 5 lần sai, đổi mật khẩu và kiểm tra reset token không dùng lại được.
+3. **Nộp hồ sơ & upload minh chứng chunked qua `9443`:** mở `WorkflowWindow`, tải lên tệp PDF/ảnh (đi hoàn toàn qua cổng `9443`).
+4. **Xuất báo cáo PDF & Excel:** bấm **Xuất báo cáo** trong `WorkflowWindow` → kiểm tra tiếng Việt có dấu trên PDF và mở `.xlsx`.
+5. **Audit Log (`AuditLogWindow`):** mở bằng `demo_admin`, lọc theo người dùng/ngày, xác nhận không lộ mật khẩu/token.
+6. **Dashboard Lãnh đạo & Khoa (`ExecutiveDashboardWindow`):** mở bằng Trưởng khoa / PĐT / Admin → kiểm tra KPI, biểu đồ cột và bảng so sánh đợt.
+7. **Nhập Excel hàng loạt:** thử nạp file lỗi/công thức `=CMD` ở chế độ xem trước (`commit=false`), rồi nạp file sạch với `commit=true`.
+8. **Quản lý phiên (`SessionManagementWindow`):** mở 2 phiên cùng tài khoản, kiểm tra chỉ hiện mã 12 ký tự (không hiện token), thu hồi phiên còn lại.
+
+---
+
+## 6. Gợi ý lệnh tạo tag / mở PR (CHƯA tự chạy)
+
+```powershell
+git log --oneline ba9721c..HEAD
+# git tag -a v1.0.0-rc1 -m "Release candidate: Swing + Unified TLS Socket 9443"
+# git push origin v1.0.0-rc1
+# gh pr create --base hailn --head upgrade/quality --title "Nâng cấp sản phẩm Swing + Unified TLS Socket 9443" --body-file docs/PR_DESCRIPTION.md
+```
+
+
+---
+
+## Bổ sung Đợt 3: Mạng Docker, Thông báo lỗi Swing & Soak Test 30 phút (2026-12-08)
+
+| Mục | Kết quả thật | Tài liệu / Commit |
+|---|---|---|
+| **1. IP nguồn trong Docker Compose & `TRUSTED_PROXIES`** | Đo thật từ `/app/logs/monitoring-events.log`: Host → `172.18.0.1` (gateway `172.18.0.0/16`), container khác → `172.18.0.4`, healthcheck nội bộ → `127.0.0.1`. Đã thêm `TRUSTED_PROXIES` an toàn (mặc định không tin header) cho cả `UnifiedSocketServer` và `HANDSHAKE`/`PING` + test 3/3 PASS | [DEPLOYMENT_NETWORK.md](DEPLOYMENT_NETWORK.md) (`1d9eb54`) |
+| **2. Thông báo thân thiện trên Swing** | Thêm `SwingErrorMessages` cho `RATE_LIMITED`, `"hệ thống đang bận"`, và hết thời gian chờ kết nối DB (`HikariPool`/timeout); tích hợp `UnifiedRemoteAdapter` + kiểm chứng UI trên EDT qua `FriendlyErrorUiSmokeTest` (PASS trong `:client:test`) | `0f441a7` |
+| **3. Soak Test 30 phút (50 client persistent đọc/ghi)** | **`342,324` request (`0` lỗi), `2,633,508` truy vấn MySQL 8**, luồng JVM phẳng `62–63`, heap răng cưa `22–155 / 512 MB`, `poolActive = 0–6` (quay về `0`, `permits = 32/32`), RSS ổn định `375.2 MiB` → **0 dấu hiệu rò rỉ** | [LOAD_TEST_REPORT.md](LOAD_TEST_REPORT.md) (`a52ddcf`) |
+| **4. Kiểm chứng cuối** | `clean build` + **74/74 server JUnit + 1/1 client UI smoke JUnit + 2/2 Swing UI smokes PASSED** (`BUILD SUCCESSFUL in 6m 43s`, JaCoCo `:server` LINE **65.0%**), `docker compose up/healthcheck/down` (**External TLS SocketHealthCheck exit=0**), `controller/` & `static/` **0 file thay đổi** | Commit chốt này |

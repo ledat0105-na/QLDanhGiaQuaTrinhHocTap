@@ -1,3 +1,4 @@
+﻿-- Đã thay thế bởi db/migration (Flyway); giữ lại để tham khảo, không xóa.
 -- Chạy sau database/csdl_quan_ly_thuc_tap_sv.sql trong database quan_ly_thuc_tap.
 USE quan_ly_thuc_tap;
 SET NAMES utf8mb4;

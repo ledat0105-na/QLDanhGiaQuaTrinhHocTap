@@ -1,3 +1,4 @@
+﻿-- Đã thay thế bởi db/migration (Flyway); giữ lại để tham khảo, không xóa.
 -- Run once for existing MySQL databases before starting the VB Socket module.
 USE quan_ly_thuc_tap;
 CREATE TABLE IF NOT EXISTS vb_document_state (

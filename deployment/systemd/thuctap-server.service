@@ -1,0 +1,24 @@
+[Unit]
+Description=QLDanhGiaQuaTrinhHocTap Unified TCP/TLS Socket Server
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=thuctap
+Group=thuctap
+WorkingDirectory=/opt/thuctap
+Environment=APP_ENV=PRODUCTION
+EnvironmentFile=/etc/thuctap/server.env
+ExecStart=/usr/bin/java $JAVA_OPTS -cp "/opt/thuctap/lib/*" vn.quanlythuctap.server.UnifiedServerMain
+Restart=on-failure
+RestartSec=5
+StartLimitIntervalSec=60
+StartLimitBurst=5
+StandardOutput=append:/var/log/thuctap/server-stdout.log
+StandardError=append:/var/log/thuctap/server-stderr.log
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

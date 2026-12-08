@@ -1,16 +1,27 @@
 package vn.quanlythuctap.server.controller;
 
-import java.math.BigDecimal;
+import java.rmi.RemoteException;
 import java.sql.SQLException;
+import java.math.BigDecimal;
 import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.ConflictException;
-import vn.quanlythuctap.api.InternshipTypes.Session;
+import vn.quanlythuctap.api.InternshipRemote.Session;
 import vn.quanlythuctap.server.model.AcademicCatalogStore;
 import vn.quanlythuctap.server.model.AcademicCatalogStore.*;
-import vn.quanlythuctap.server.socket.*;
 
-@SocketEndpoint("/api")
+@RestController
+@RequestMapping("/api")
 public final class AcademicCatalogController {
     public record StatusRequest(String status) {}
     public record CourseRequest(String code, String name, BigDecimal credits, long facultyId) {}
@@ -25,131 +36,144 @@ public final class AcademicCatalogController {
         this.sessions = sessions;
     }
 
-    @SocketRoute(operation = "READ", value = "/hoc-ky")
-    public List<Semester> semesters(@SocketToken String token) throws SQLException {
-        current(token);
+    @GetMapping("/hoc-ky")
+    public List<Semester> semesters(@RequestHeader(value = "Authorization", required = false) String authorization)
+            throws RemoteException, SQLException {
+        current(authorization);
         return store.listSemesters();
     }
 
-    @SocketRoute(operation = "READ", value = "/hoc-ky/{id}")
-    public Semester semester(@SocketToken String token, @SocketPath("id") long id) throws SQLException {
-        current(token);
+    @GetMapping("/hoc-ky/{id}")
+    public Semester semester(@RequestHeader(value = "Authorization", required = false) String authorization,
+                             @PathVariable long id) throws RemoteException, SQLException {
+        current(authorization);
         Semester result = store.findSemester(id);
         if (result == null) throw missing("Không tìm thấy học kỳ.");
         return result;
     }
 
-    @SocketRoute(operation = "CREATE", value = "/hoc-ky")
-    public Semester createSemester(@SocketToken String token, @SocketBody SemesterDraft draft)
-            throws SQLException, ConflictException {
-        requireEditor(current(token));
+    @PostMapping("/hoc-ky")
+    public Semester createSemester(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                   @RequestBody SemesterDraft draft)
+            throws RemoteException, SQLException, ConflictException {
+        requireEditor(current(authorization));
         validateSemester(draft);
         return store.createSemester(clean(draft));
     }
 
-    @SocketRoute(operation = "UPDATE", value = "/hoc-ky/{id}")
-    public Semester updateSemester(@SocketToken String token, @SocketPath("id") long id,
-                                   @SocketBody SemesterDraft draft)
-            throws SQLException, BusinessException, ConflictException {
-        requireEditor(current(token));
+    @PutMapping("/hoc-ky/{id}")
+    public Semester updateSemester(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                   @PathVariable long id, @RequestBody SemesterDraft draft)
+            throws RemoteException, SQLException, BusinessException, ConflictException {
+        requireEditor(current(authorization));
         validateSemester(draft);
         return store.updateSemester(id, clean(draft));
     }
 
-    @SocketRoute(operation = "UPDATE", value = "/hoc-ky/{id}/status")
-    public Semester semesterStatus(@SocketToken String token, @SocketPath("id") long id,
-                                   @SocketBody StatusRequest request) throws SQLException, BusinessException {
-        requireEditor(current(token));
+    @PutMapping("/hoc-ky/{id}/status")
+    public Semester semesterStatus(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                   @PathVariable long id, @RequestBody StatusRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        requireEditor(current(authorization));
         return store.changeSemesterStatus(id, status(request));
     }
 
-    @SocketRoute(operation = "READ", value = "/hoc-phan")
-    public List<Course> courses(@SocketToken String token) throws SQLException {
-        current(token);
+    @GetMapping("/hoc-phan")
+    public List<Course> courses(@RequestHeader(value = "Authorization", required = false) String authorization)
+            throws RemoteException, SQLException {
+        current(authorization);
         return store.listCourses();
     }
 
-    @SocketRoute(operation = "READ", value = "/hoc-phan/{id}")
-    public Course course(@SocketToken String token, @SocketPath("id") long id) throws SQLException {
-        current(token);
+    @GetMapping("/hoc-phan/{id}")
+    public Course course(@RequestHeader(value = "Authorization", required = false) String authorization,
+                         @PathVariable long id) throws RemoteException, SQLException {
+        current(authorization);
         Course result = store.findCourse(id);
         if (result == null) throw missing("Không tìm thấy học phần.");
         return result;
     }
 
-    @SocketRoute(operation = "CREATE", value = "/hoc-phan")
-    public Course createCourse(@SocketToken String token, @SocketBody CourseRequest draft)
-            throws SQLException, BusinessException, ConflictException {
-        requireEditor(current(token));
+    @PostMapping("/hoc-phan")
+    public Course createCourse(@RequestHeader(value = "Authorization", required = false) String authorization,
+                               @RequestBody CourseRequest draft)
+            throws RemoteException, SQLException, BusinessException, ConflictException {
+        requireEditor(current(authorization));
         validateCourse(draft);
         return store.createCourse(clean(draft));
     }
 
-    @SocketRoute(operation = "UPDATE", value = "/hoc-phan/{id}")
-    public Course updateCourse(@SocketToken String token, @SocketPath("id") long id,
-                               @SocketBody CourseRequest draft)
-            throws SQLException, BusinessException, ConflictException {
-        requireEditor(current(token));
+    @PutMapping("/hoc-phan/{id}")
+    public Course updateCourse(@RequestHeader(value = "Authorization", required = false) String authorization,
+                               @PathVariable long id, @RequestBody CourseRequest draft)
+            throws RemoteException, SQLException, BusinessException, ConflictException {
+        requireEditor(current(authorization));
         validateCourse(draft);
         return store.updateCourse(id, clean(draft));
     }
 
-    @SocketRoute(operation = "UPDATE", value = "/hoc-phan/{id}/status")
-    public Course courseStatus(@SocketToken String token, @SocketPath("id") long id,
-                               @SocketBody StatusRequest request) throws SQLException, BusinessException {
-        requireEditor(current(token));
+    @PutMapping("/hoc-phan/{id}/status")
+    public Course courseStatus(@RequestHeader(value = "Authorization", required = false) String authorization,
+                               @PathVariable long id, @RequestBody StatusRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        requireEditor(current(authorization));
         return store.changeCourseStatus(id, status(request));
     }
 
-    @SocketRoute(operation = "READ", value = "/khoa")
-    public List<Faculty> faculties(@SocketToken String token) throws SQLException {
-        current(token);
+    @GetMapping("/khoa")
+    public List<Faculty> faculties(@RequestHeader(value = "Authorization", required = false) String authorization)
+            throws RemoteException, SQLException {
+        current(authorization);
         return store.listFaculties();
     }
 
-    @SocketRoute(operation = "READ", value = "/khoa/{id}")
-    public Faculty faculty(@SocketToken String token, @SocketPath("id") long id) throws SQLException {
-        current(token);
+    @GetMapping("/khoa/{id}")
+    public Faculty faculty(@RequestHeader(value = "Authorization", required = false) String authorization,
+                           @PathVariable long id) throws RemoteException, SQLException {
+        current(authorization);
         Faculty result = store.findFaculty(id);
         if (result == null) throw missing("Không tìm thấy khoa.");
         return result;
     }
 
-    @SocketRoute(operation = "CREATE", value = "/khoa")
-    public Faculty createFaculty(@SocketToken String token, @SocketBody FacultyDraft draft)
-            throws SQLException, ConflictException {
-        requireEditor(current(token));
+    @PostMapping("/khoa")
+    public Faculty createFaculty(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                 @RequestBody FacultyDraft draft)
+            throws RemoteException, SQLException, ConflictException {
+        requireEditor(current(authorization));
         validateFaculty(draft);
         return store.createFaculty(clean(draft));
     }
 
-    @SocketRoute(operation = "UPDATE", value = "/khoa/{id}")
-    public Faculty updateFaculty(@SocketToken String token, @SocketPath("id") long id,
-                                 @SocketBody FacultyDraft draft)
-            throws SQLException, BusinessException, ConflictException {
-        requireEditor(current(token));
+    @PutMapping("/khoa/{id}")
+    public Faculty updateFaculty(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                 @PathVariable long id, @RequestBody FacultyDraft draft)
+            throws RemoteException, SQLException, BusinessException, ConflictException {
+        requireEditor(current(authorization));
         validateFaculty(draft);
         return store.updateFaculty(id, clean(draft));
     }
 
-    @SocketRoute(operation = "UPDATE", value = "/khoa/{id}/status")
-    public Faculty facultyStatus(@SocketToken String token, @SocketPath("id") long id,
-                                 @SocketBody StatusRequest request) throws SQLException, BusinessException {
-        requireEditor(current(token));
+    @PutMapping("/khoa/{id}/status")
+    public Faculty facultyStatus(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                 @PathVariable long id, @RequestBody StatusRequest request)
+            throws RemoteException, SQLException, BusinessException {
+        requireEditor(current(authorization));
         return store.changeFacultyStatus(id, status(request));
     }
 
-    private Session current(String token) throws SQLException {
+    private Session current(String authorization) throws RemoteException {
         try {
-            return sessions.currentSession(AuthApiController.requireToken(token));
+            return sessions.currentSession(AuthApiController.token(authorization));
         } catch (BusinessException e) {
-            throw SocketFailure.unauthorized(e.getMessage());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, e.getMessage());
         }
     }
 
     private static void requireEditor(Session session) {
         for (String role : EDIT_ROLES) if (role.equals(session.role())) return;
-        throw SocketFailure.forbidden("Vai trò hiện tại không được phép thực hiện thao tác này.");
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "Vai trò hiện tại không được phép thực hiện thao tác này.");
     }
 
     private static void validateSemester(SemesterDraft draft) {
@@ -202,6 +226,10 @@ public final class AcademicCatalogController {
     }
 
     private static boolean blank(String value) { return value == null || value.isBlank(); }
-    private static SocketFailure badRequest(String message) { return SocketFailure.badRequest(message); }
-    private static SocketFailure missing(String message) { return SocketFailure.notFound(message); }
+    private static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+    private static ResponseStatusException missing(String message) {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, message);
+    }
 }

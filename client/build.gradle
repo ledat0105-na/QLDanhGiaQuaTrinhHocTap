@@ -1,13 +1,16 @@
 plugins { id 'application' }
 dependencies {
     implementation project(':common')
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.19.4'
     testImplementation(project(':server')) { transitive = false }
     testRuntimeOnly 'org.mindrot:jbcrypt:0.4'
-    testRuntimeOnly 'ch.qos.logback:logback-classic:1.5.21'
 }
-application {
-    mainClass = 'vn.quanlythuctap.client.ClientMain'
-    applicationDefaultJvmArgs = ['-Dfile.encoding=UTF-8']
+application { mainClass = 'vn.quanlythuctap.client.ClientMain' }
+
+tasks.register('studentRun', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.StudentClientMain'
 }
 
 tasks.register('vanbanRun', JavaExec) {
@@ -34,14 +37,26 @@ tasks.register('workflowUiSmoke', JavaExec) {
     mainClass = 'vn.quanlythuctap.client.WorkflowWindowSmoke'
 }
 
-tasks.register('vanbanUiSmoke', JavaExec) {
+tasks.register('academicWindowsUiSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'vn.quanlythuctap.client.DocumentClientSmoke'
+    mainClass = 'vn.quanlythuctap.client.AcademicWindowsUiSmoke'
 }
 
-tasks.register('desktopUiSmoke', JavaExec) {
+tasks.register('demo15Accounts', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.MultiAccountDemoRunner'
+}
+
+tasks.register('roleUiRbacSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'vn.quanlythuctap.client.DesktopSuiteSmoke'
+    mainClass = 'vn.quanlythuctap.client.RoleUiRbacSmoke'
+}
+
+tasks.register('workflowWindowSocketUiSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vn.quanlythuctap.client.WorkflowWindowSocketUiSmoke'
 }
