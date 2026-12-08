@@ -73,6 +73,9 @@ public final class RequestDispatcher {
     private final ClientSessionManager sessionManager;
     private final SocketEventListener events;
     private final LoginRateLimiter rateLimiter;
+    private volatile java.util.concurrent.Semaphore loginConcurrencyGuard =
+            new java.util.concurrent.Semaphore(Math.max(8, Runtime.getRuntime().availableProcessors() * 2), true);
+    private volatile long loginQueueTimeoutMs = 15_000L;
     private volatile AcademicSocketHandlers academicHandlers;
     private volatile WorkflowSocketHandlers workflowHandlers;
     private volatile OtpPasswordResetService otpResetService;
@@ -166,6 +169,12 @@ public final class RequestDispatcher {
 
     public RequestDispatcher withSessionStore(vn.quanlythuctap.server.model.SessionStore sessionStore) {
         this.sessionStore = sessionStore;
+        return this;
+    }
+
+    public RequestDispatcher withLoginConcurrencyLimit(int maxConcurrentLogins, long queueTimeoutMs) {
+        this.loginConcurrencyGuard = new java.util.concurrent.Semaphore(Math.max(1, maxConcurrentLogins), true);
+        this.loginQueueTimeoutMs = Math.max(50L, queueTimeoutMs);
         return this;
     }
 
@@ -316,6 +325,21 @@ public final class RequestDispatcher {
         }
         String passwordStr = text(payload, "password");
         char[] password = passwordStr == null ? new char[0] : passwordStr.toCharArray();
+        java.util.concurrent.Semaphore guard = loginConcurrencyGuard;
+        boolean acquired = false;
+        try {
+            acquired = guard.tryAcquire(loginQueueTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
+        if (!acquired) {
+            events.onSecurityEvent(clientId, effectiveIp, username,
+                    "Hàng đợi đăng nhập đầy (bảo vệ CPU BCrypt).", ErrorCode.RATE_LIMITED.name());
+            java.util.Arrays.fill(password, '\0');
+            return finish(clientId, reqId, "LOGIN", 0, username, startNs,
+                    Response.error(reqId, ErrorCode.RATE_LIMITED,
+                            "Hệ thống đang xử lý nhiều yêu cầu đăng nhập cùng lúc. Vui lòng thử lại sau giây lát."));
+        }
         try {
             Session session = authAndCore.login(username, password, effectiveIp, false);
             rateLimiter.recordSuccess(effectiveIp, username);
@@ -335,6 +359,7 @@ public final class RequestDispatcher {
             return finish(clientId, reqId, "LOGIN", 0, username, startNs,
                     Response.error(reqId, ErrorCode.INTERNAL_ERROR, "Không thể xác thực tài khoản lúc này."));
         } finally {
+            guard.release();
             java.util.Arrays.fill(password, '\0');
         }
     }

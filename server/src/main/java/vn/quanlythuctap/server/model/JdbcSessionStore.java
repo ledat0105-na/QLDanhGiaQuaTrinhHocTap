@@ -1,7 +1,8 @@
 package vn.quanlythuctap.server.model;
 
+import vn.quanlythuctap.server.monitoring.DbMonitor;
+
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -37,7 +38,7 @@ public final class JdbcSessionStore implements SessionStore {
         String token = SessionStore.generateToken256();
         String hash = SessionStore.hashToken(token);
         Instant expiresAt = clock.instant().plus(ttl);
-        try (Connection c = DriverManager.getConnection(url, user, password)) {
+        try (Connection c = DbMonitor.connect(url, user, password, "SessionStore")) {
             try (PreparedStatement cleanup = c.prepareStatement(
                     "DELETE FROM phien_dang_nhap WHERE het_han_luc < ? OR da_thu_hoi = 1")) {
                 cleanup.setTimestamp(1, Timestamp.from(clock.instant()));
@@ -60,7 +61,7 @@ public final class JdbcSessionStore implements SessionStore {
     public Optional<Long> resolveAccountId(String token) {
         if (token == null || token.isBlank()) return Optional.empty();
         String hash = SessionStore.hashToken(token.trim());
-        try (Connection c = DriverManager.getConnection(url, user, password);
+        try (Connection c = DbMonitor.connect(url, user, password, "SessionStore");
              PreparedStatement ps = c.prepareStatement(
                      "SELECT id_tai_khoan, het_han_luc, da_thu_hoi FROM phien_dang_nhap WHERE token_hash = ?")) {
             ps.setString(1, hash);
@@ -80,7 +81,7 @@ public final class JdbcSessionStore implements SessionStore {
     public void revoke(String token) {
         if (token == null || token.isBlank()) return;
         String hash = SessionStore.hashToken(token.trim());
-        try (Connection c = DriverManager.getConnection(url, user, password);
+        try (Connection c = DbMonitor.connect(url, user, password, "SessionStore");
              PreparedStatement ps = c.prepareStatement(
                      "UPDATE phien_dang_nhap SET da_thu_hoi = 1 WHERE token_hash = ?")) {
             ps.setString(1, hash);
@@ -92,7 +93,7 @@ public final class JdbcSessionStore implements SessionStore {
 
     @Override
     public void revokeAllForAccount(long accountId) {
-        try (Connection c = DriverManager.getConnection(url, user, password);
+        try (Connection c = DbMonitor.connect(url, user, password, "SessionStore");
              PreparedStatement ps = c.prepareStatement(
                      "UPDATE phien_dang_nhap SET da_thu_hoi = 1 WHERE id_tai_khoan = ?")) {
             ps.setLong(1, accountId);
@@ -108,7 +109,7 @@ public final class JdbcSessionStore implements SessionStore {
                 ? ""
                 : SessionStore.hashToken(currentToken.trim());
         List<SessionInfo> items = new ArrayList<>();
-        try (Connection c = DriverManager.getConnection(url, user, password);
+        try (Connection c = DbMonitor.connect(url, user, password, "SessionStore");
              PreparedStatement ps = c.prepareStatement(
                      "SELECT token_hash, tao_luc, het_han_luc FROM phien_dang_nhap " +
                      "WHERE id_tai_khoan = ? AND da_thu_hoi = 0 AND het_han_luc > ? ORDER BY tao_luc DESC")) {
@@ -138,7 +139,7 @@ public final class JdbcSessionStore implements SessionStore {
     public boolean revokeBySessionId(long accountId, String sessionIdPrefix) {
         if (!SessionStore.isValidSessionIdPrefix(sessionIdPrefix)) return false;
         String prefix = sessionIdPrefix.trim().toLowerCase(Locale.ROOT);
-        try (Connection c = DriverManager.getConnection(url, user, password);
+        try (Connection c = DbMonitor.connect(url, user, password, "SessionStore");
              PreparedStatement ps = c.prepareStatement(
                      "UPDATE phien_dang_nhap SET da_thu_hoi = 1 " +
                      "WHERE id_tai_khoan = ? AND da_thu_hoi = 0 AND token_hash LIKE ?")) {

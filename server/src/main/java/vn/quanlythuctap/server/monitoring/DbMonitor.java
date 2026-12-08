@@ -56,7 +56,20 @@ public final class DbMonitor {
     }
 
     public static Connection connect(String url, String user, String password, String module) throws SQLException {
-        return connectWith(() -> DriverManager.getConnection(url, user, password), module);
+        return connectWith(() -> {
+            try {
+                return DbConnectionPool.getConnection(url, user, password, maxConnections, acquireTimeoutMs);
+            } catch (LinkageError ignored) {
+                return DriverManager.getConnection(url, user, password);
+            }
+        }, module);
+    }
+
+    public static void closePools() {
+        try {
+            DbConnectionPool.closeAll();
+        } catch (LinkageError ignored) {
+        }
     }
 
     public static Connection connectWith(SqlOpener opener, String module) throws SQLException {

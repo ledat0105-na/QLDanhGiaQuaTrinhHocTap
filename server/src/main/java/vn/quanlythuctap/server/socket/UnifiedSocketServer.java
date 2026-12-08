@@ -16,9 +16,9 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.util.Set;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -74,8 +74,8 @@ public final class UnifiedSocketServer implements AutoCloseable {
         this.listener.bind(new InetSocketAddress(host, port), 64);
 
         this.workers = new ThreadPoolExecutor(
-                32, 64, 60L, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(128),
+                Math.min(32, this.maxConnections), this.maxConnections, 60L, TimeUnit.SECONDS,
+                new SynchronousQueue<>(),
                 r -> {
                     Thread t = new Thread(r, "unified-socket-worker");
                     t.setDaemon(true);

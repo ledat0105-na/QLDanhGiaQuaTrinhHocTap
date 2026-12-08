@@ -1,6 +1,30 @@
 # BÁO CÁO ĐO TẢI & PHÂN TÍCH NÚT THẮT — QLDanhGiaQuaTrinhHocTap
 
-## Phần I — Đo tải tách kịch bản & phân tích thành phần (TRƯỚC TỐI ƯU — Bước 2)
+## Phần I — So sánh TRƯỚC / SAU tối ưu (Bước 2 → Bước 3, Docker Compose MySQL 8.0.40 + TLS 9443)
+
+### Các thay đổi đã áp dụng ở Bước 3 (đúng 3 nút thắt đã đo)
+1. **`UnifiedSocketServer`:** đổi hàng đợi `ThreadPoolExecutor` từ `ArrayBlockingQueue(128)` (core=32, max=64) sang `SynchronousQueue<>()` với `maxPoolSize = maxConnections (200)` để tối đa 200 client persistent được phục vụ ngay lập tức, loại bỏ hoàn toàn lỗi kẹt từ client thứ 33.
+2. **`DbConnectionPool` (HikariCP `5.1.0`) trong `DbMonitor` + `JdbcSessionStore`:** thay thế `DriverManager.getConnection` bằng pool tái sử dụng kết nối SSL (`maximumPoolSize = 32` < MySQL `max_connections = 151`, `connectionTimeout = 5s`, `maxLifetime = 30m`, `idleTimeout = 60s`, `leakDetectionThreshold = 15s`).
+3. **Giới hạn đồng thời `LOGIN` trong `RequestDispatcher`:** bổ sung semaphore giới hạn số yêu cầu xác thực BCrypt song song (`max(8, 2×CPU)`), **GIỮ NGUYÊN `BCRYPT_COST = 12`**, trả `RATE_LIMITED` + thông báo tiếng Việt rõ ràng khi quá tải.
+
+### Bảng đối chiếu TRƯỚC / SAU (cùng kịch bản 3 lần lặp, bỏ 20% đầu làm nóng)
+
+| Kịch bản | TRƯỚC tối ưu (Bước 2) | SAU tối ưu (Bước 3) | Mức cải thiện |
+|---|---|---|---|
+| **Thăm dò 40 kết nối persistent** | 32 OK / **8 timeout (20% lỗi)** | **40 OK / 0 timeout (0.00% lỗi)** | **Hết kẹt hàng đợi** |
+| **30 client ĐỌC (`DOSSIERS`, 840 req/run × 3)** | 31–41 rps · p50 **393–532 ms** · p95 750–1,049 ms · p99 872–1,391 ms | **377–497 rps** · p50 **34–39 ms** · p95 **78–100 ms** · p99 **97–117 ms** · 0.00% lỗi | **~12× thông lượng, giảm 11× độ trễ** |
+| **30 client GHI (`NOTIFICATIONS_READ`, 840 req/run × 3)** | 111–132 rps · p50 **159–201 ms** · p95 263–388 ms · p99 321–489 ms | **1,178–1,333 rps** · p50 **14–16 ms** · p95 **29–41 ms** · p99 **38–60 ms** · 0.00% lỗi | **~10× thông lượng, giảm 11× độ trễ** |
+| **100 client ĐỌC (`DOSSIERS`, 2,800 req/run × 3)** | **68/100 timeout (7.05% lỗi)** · 47 rps · p50 363–379 ms · p95 733–827 ms | **0.00% lỗi (2,800/2,800 OK × 3)** · **617–688 rps** · p50 **89–93 ms** · p95 **238–278 ms** · p99 **318–398 ms** | **0% lỗi, ~14× thông lượng, giảm 4× p50** |
+| **100 client GHI (`NOTIFICATIONS_READ`, 2,800 req/run × 3)** | **68/100 timeout (7.05% lỗi)** · 126–137 rps · p50 170–192 ms · p95 281–328 ms | **0.00% lỗi (2,800/2,800 OK × 3)** · **1,436–1,683 rps** · p50 **31–44 ms** · p95 **103–131 ms** · p99 **133–179 ms** | **0% lỗi, ~12× thông lượng, giảm 5× p50** |
+| **100 người đăng nhập cùng lúc (`LOGIN` burst × 3, `BCRYPT_COST=12`)** | 12.9–14.5 rps · p50 4,512–4,843 ms · p95 6,769–7,629 ms | **19.1–19.6 rps** · p50 **3,179–3,478 ms** · p95 **5,004–5,096 ms** · 0.00% lỗi | **+40% thông lượng, giữ nguyên BCrypt cost 12** |
+| **RAM container `app` / JVM Heap (`docker stats` / `OPS_METRICS`)** | **1.161 GiB** (581 MB heap) · 80,894 DB queries | **305.8 MiB** (127 MB heap) · **213,455 DB queries (`0` lỗi, `0` slow)** | **Giảm 74% RAM dù xử lý gấp 2.6× khối lượng** |
+| **RAM/CPU container `mysql`** | 528.9 MiB (14.19%) · CPU 0.64% | **472.5 MiB (12.68%)** · CPU 3.27% | Ổn định, giảm RAM |
+
+*(Lưu ý minh bạch từ `OPS_METRICS` sau tối ưu: khi hệ thống đạt 1,683 req/s với 213,455 truy vấn DB trong vài giây, bộ đệm giám sát bất đồng bộ `MonitoringEngine` chủ động drop sự kiện thừa thay vì chặn luồng xử lý — `droppedEvents = 118,069`, đúng thiết kế non-blocking bảo vệ thông lượng.)*
+
+---
+
+## Phần II — Chi tiết đo tải tách kịch bản & phân tích thành phần (TRƯỚC TỐI ƯU — Bước 2)
 
 - **Ngày đo thực tế:** 2026-12-08 (Windows local + Docker Desktop 29.8.1, `docker compose` gồm `mysql:8.0.40` và `qldanhgiaquatrinhhoctap-app` chạy `UnifiedServerMain` với `TLS_ENABLED=true`, `FLYWAY_DEMO_SEED=true`).
 - **Công cụ đo:** `server/src/test/java/vn/quanlythuctap/server/SocketLoadBenchMain.java`.

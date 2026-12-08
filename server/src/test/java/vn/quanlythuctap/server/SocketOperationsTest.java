@@ -146,4 +146,42 @@ class SocketOperationsTest {
             assertThat(adminMetrics.payload().path("jvmMemoryMaxMb").asLong()).isGreaterThan(0L);
         }
     }
+
+    @Test
+    void loginConcurrencyGuardProtectsCpuWithoutLoweringBcryptCost(@TempDir Path tempDir) throws Exception {
+        DemoStore store = new DemoStore();
+        ObjectMapper json = new ObjectMapper();
+        InternshipController core = new InternshipController(store);
+        DocumentService docSvc = new DocumentService(store, store.documents());
+        GradeService gradeSvc = new GradeService(store, new GradeRepository(json, null, null, null));
+        ClientSessionManager sessions = new ClientSessionManager();
+        try (MonitoringEngine monitoring = new MonitoringEngine(tempDir.resolve("ops-login-guard.log"))) {
+            // Allow only 1 concurrent login and 50ms queue wait; BCrypt cost 12 takes ~280ms
+            RequestDispatcher dispatcher = new RequestDispatcher(core, docSvc, gradeSvc, sessions, monitoring)
+                    .withLoginConcurrencyLimit(1, 50L);
+
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+            java.util.List<java.util.concurrent.Future<Response>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                final int idx = i;
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return dispatcher.dispatch("cli-lg-" + idx, "127.0.0.1",
+                            Request.of("LOGIN", "", Map.of("username", "demo01", "password", "Demo@12345")));
+                }));
+            }
+            start.countDown();
+            int ok = 0;
+            int rateLimited = 0;
+            for (var f : futures) {
+                Response r = f.get();
+                if (r.success()) ok++;
+                else if ("RATE_LIMITED".equals(r.errorCode())) rateLimited++;
+            }
+            pool.shutdownNow();
+            assertThat(ok).isGreaterThanOrEqualTo(1);
+            assertThat(rateLimited).isGreaterThanOrEqualTo(1);
+        }
+    }
 }
