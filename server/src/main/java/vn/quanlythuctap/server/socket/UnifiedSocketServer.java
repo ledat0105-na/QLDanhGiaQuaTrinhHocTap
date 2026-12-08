@@ -41,6 +41,7 @@ public final class UnifiedSocketServer implements AutoCloseable {
     private final int readTimeoutMs;
     private volatile int preAuthReadTimeoutMs = parseIntEnv("SOCKET_PRE_AUTH_TIMEOUT_MS", 10_000, 200);
     private volatile int maxConnectionsPerIp = parseIntEnv("SOCKET_MAX_CONNECTIONS_PER_IP", 120, 1);
+    private volatile Set<String> trustedProxies = parseTrustedProxiesEnv();
     private final int maxFrameBytes;
     private volatile boolean closed;
 
@@ -110,6 +111,20 @@ public final class UnifiedSocketServer implements AutoCloseable {
         return this;
     }
 
+    public UnifiedSocketServer withTrustedProxies(Set<String> proxies) {
+        this.trustedProxies = proxies == null ? Set.of() : Set.copyOf(proxies);
+        return this;
+    }
+
+    private static Set<String> parseTrustedProxiesEnv() {
+        String raw = System.getProperty("trusted.proxies", System.getenv("TRUSTED_PROXIES"));
+        if (raw == null || raw.isBlank()) return Set.of();
+        return java.util.Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     public int activeConnectionCount() {
         return activeSockets.size();
     }
@@ -169,18 +184,20 @@ public final class UnifiedSocketServer implements AutoCloseable {
                             "Từ chối kết nối: vượt giới hạn " + maxConnections + " kết nối đồng thời.");
                     continue;
                 }
-                if (!tryAcquireIpSlot(remoteIp)) {
+                boolean isTrustedProxy = trustedProxies.contains(remoteIp);
+                if (!isTrustedProxy && !tryAcquireIpSlot(remoteIp)) {
                     rejectAndClose(socket, remoteIp,
                             "Từ chối kết nối: vượt giới hạn " + maxConnectionsPerIp + " kết nối đồng thời từ cùng một IP.");
                     continue;
                 }
-                acquiredIp = true;
+                acquiredIp = !isTrustedProxy;
                 socket.setSoTimeout(preAuthReadTimeoutMs);
                 socket.setTcpNoDelay(true);
                 activeSockets.add(socket);
                 Socket accepted = socket;
                 String peerIp = remoteIp;
-                workers.execute(() -> handleClient(accepted, peerIp));
+                boolean releaseIpOnExit = acquiredIp;
+                workers.execute(() -> handleClient(accepted, peerIp, releaseIpOnExit));
             } catch (RejectedExecutionException e) {
                 if (socket != null) {
                     activeSockets.remove(socket);
@@ -203,7 +220,7 @@ public final class UnifiedSocketServer implements AutoCloseable {
         }
     }
 
-    private void handleClient(Socket socket, String remoteIp) {
+    private void handleClient(Socket socket, String remoteIp, boolean releaseIpOnExit) {
         String clientId = sessionManager.registerConnection(socket);
         events.onClientConnected(clientId, remoteIp);
         boolean kicked = false;
@@ -251,7 +268,7 @@ public final class UnifiedSocketServer implements AutoCloseable {
                             && c.status() == ClientSessionManager.ConnectionStatus.KICKED);
         } finally {
             activeSockets.remove(socket);
-            releaseIpSlot(remoteIp);
+            if (releaseIpOnExit) releaseIpSlot(remoteIp);
             var snapshotBefore = sessionManager.listAllClients().stream()
                     .filter(c -> c.clientId().equals(clientId))
                     .findFirst()

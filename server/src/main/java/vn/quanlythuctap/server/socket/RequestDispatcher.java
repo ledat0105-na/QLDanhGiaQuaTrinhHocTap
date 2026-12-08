@@ -244,8 +244,9 @@ public final class RequestDispatcher {
         JsonNode payload = request.payload() == null ? json.createObjectNode() : request.payload();
 
         if ("PING".equals(action) || "HANDSHAKE".equals(action)) {
-            if (!allowHandshake(remoteIp)) {
-                events.onSecurityEvent(clientId, remoteIp, null,
+            String effectiveIp = LoginRateLimiter.resolveClientIp(remoteIp, text(payload, "xForwardedFor"), trustedProxies());
+            if (!allowHandshake(effectiveIp)) {
+                events.onSecurityEvent(clientId, effectiveIp, null,
                         "Vượt giới hạn tần suất " + action + " chưa xác thực.", ErrorCode.RATE_LIMITED.name());
                 return finish(clientId, reqId, action, 0, null, startNs,
                         Response.error(reqId, ErrorCode.RATE_LIMITED,
