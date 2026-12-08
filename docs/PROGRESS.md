@@ -238,3 +238,14 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
   - `.\gradlew.bat clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` → **EXIT 0 (`BUILD SUCCESSFUL in 6m 12s`)**, **62/62 JUnit tests PASSED**, **2/2 Swing UI smokes PASSED**, JaCoCo `:server` LINE **64.4%**.
   - `git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller server/src/main/resources/static` → **EMPTY (0 files changed)**.
   - Báo cáo tổng hợp buổi sáng: `docs/MORNING_REPORT.md`.
+
+
+---
+
+## Cập nhật tối ưu hiệu năng & rà bảo mật (Bước 1 – 5, 2026-12-08)
+
+- **Bước 1 (`5d68f43`):** Đối chiếu & sửa số dòng baseline `MysqlStore.java` về `1,513` dòng không tính dòng trống (khớp `docs/BASELINE.md`).
+- **Bước 2 (`b0d4109`):** Đo tải tách riêng `LOGIN` burst (100) vs pre-auth READ (`DOSSIERS`) & WRITE (`NOTIFICATIONS_READ`) ≥30 req/conn, bỏ 20% đầu làm nóng, lặp 3 lần + đo riêng BCrypt cost 12 (`289 ms`), `DriverManager.getConnection` (`12 ms`) vs SQL `SELECT` (`1 ms`), phát hiện nút thắt kẹt cứng 32 client persistent trong `UnifiedSocketServer` (`68/100` client timeout).
+- **Bước 3 (`ed604a7`):** Thêm HikariCP `5.1.0` (`DbConnectionPool` trong `DbMonitor` + `JdbcSessionStore`), sửa `UnifiedSocketServer` sang `SynchronousQueue` với `maxPoolSize=maxConnections (200)`, thêm semaphore giới hạn đồng thời `LOGIN` (giữ nguyên `BCRYPT_COST = 12`). Đo lại cùng kịch bản: **0.00% lỗi ở 100 client persistent**, tốc độ ĐỌC tăng **~14×** (`47 → 617–688 rps`, p50 `368 → 89–93 ms`), GHI tăng **~12×** (`137 → 1,436–1,683 rps`, p50 `175 → 31–44 ms`), RAM container `app` giảm **74%** (`1.161 GiB → 305.8 MiB`).
+- **Bước 4 (`6690b41`, `78fb93e`):** Rà bảo mật & bổ sung `NewFeaturesSecurityAuditTest` (6/6 PASS) cho 4a–4g: chống zip-bomb/XXE `DOCTYPE`/`ENTITY` + giới hạn sheet/cột/độ dài ô khi nhập Excel, phạm vi server khi xuất báo cáo, kiểm chủ sở hữu & ghi audit log khi admin thu hồi phiên người khác, chống CR/LF header injection & che bí mật email, che bí mật JSON lồng nhau & sửa thứ tự redaction `Bearer`, rate limit `HANDSHAKE`/`PING`, xác nhận `OPS_METRICS` 0 PII.
+- **Bước 5 kiểm chứng cuối:** `clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke` → **EXIT 0 (`BUILD SUCCESSFUL in 7m 3s`)**, **69/69 JUnit PASSED**, **2/2 Swing UI smokes PASSED**, JaCoCo `:server` LINE **64.7%** (`6,890 / 10,644`), `docker compose build/up/healthcheck/down` → **External TLS SocketHealthCheck exit=0**, `git diff --stat 3f6ce5f..HEAD -- controller/ static/` → **EMPTY (0 files)**.

@@ -76,3 +76,10 @@ Mọi thay đổi quan trọng trên nhánh nâng cấp chuẩn sản phẩm `up
 - **Quản lý phiên (`SESSIONS_LIST`, `SESSION_REVOKE`, `SESSION_REVOKE_ALL`):** `SessionManagementWindow` cho phép tự thu hồi hoặc Admin thu hồi phiên theo mã rút gọn 12 ký tự hex (không bao giờ lộ token thô).
 - **Vận hành & Hiệu năng:** Script đóng gói `jpackage` (`scripts/build-client-installer.ps1`), kiểm tra tương thích phiên bản (`HANDSHAKE`), chỉ số vận hành `OPS_METRICS`, script sao lưu tự động (`scripts/scheduled-backup.ps1`/`.sh`), báo cáo đo tải thực tế Docker Compose MySQL 8 ở 10/50/100 kết nối đồng thời (`docs/LOAD_TEST_REPORT.md`).
 - **Tái cấu trúc DAO:** Tách `MysqlDossierWorkflowDao` khỏi `MysqlStore` (giảm `MysqlStore.java` xuống còn 521 dòng không trống, 92.1% LINE coverage trên DAO mới).
+
+
+### Tối ưu hiệu năng & rà bảo mật (Bước 1 – 5, 2026-12-08)
+- **HikariCP `5.1.0` (`DbConnectionPool`):** Tái sử dụng kết nối SSL tới MySQL 8 cho `DbMonitor` và `JdbcSessionStore` (`maximumPoolSize=32`, `connectionTimeout=5s`, `maxLifetime=30m`, `leakDetectionThreshold=15s`).
+- **`UnifiedSocketServer`:** Thay `ArrayBlockingQueue(128)` bằng `SynchronousQueue` (`maxPoolSize=maxConnections=200`), loại bỏ hoàn toàn lỗi kẹt từ client persistent thứ 33 (`0.00%` lỗi ở 100 client đồng thời, thông lượng đọc/ghi tăng 10–14×, RAM container `app` giảm 74%).
+- **Bảo vệ CPU `LOGIN`:** Bổ sung semaphore giới hạn số yêu cầu xác thực đồng thời (giữ nguyên `BCRYPT_COST = 12`).
+- **Rà bảo mật 4a–4g (`NewFeaturesSecurityAuditTest`):** Chống zip-bomb (`ZipSecureFile` + giới hạn dung lượng giải nén 20 MB), chặn XXE (`DOCTYPE`/`ENTITY`), giới hạn số sheet/cột/độ dài ô Excel; chống CR/LF header injection & che bí mật nội dung email; che bí mật JSON lồng nhau và sửa thứ tự redaction `Bearer` trong `AuditLogService`; ghi audit log khi `QUAN_TRI` thu hồi phiên tài khoản khác; giới hạn tần suất `HANDSHAKE`/`PING` chưa xác thực theo IP.

@@ -1,8 +1,8 @@
-# BÁO CÁO BUỔI SÁNG — CHẠY TỰ ĐỘNG QUA ĐÊM (`upgrade/quality`)
+# BÁO CÁO TỔNG HỢP — HOÀN TẤT BƯỚC 1 → 5 (`upgrade/quality`)
 
 **Ngày hoàn tất:** 2026-12-08  
-**Nhánh làm việc:** `upgrade/quality` (đã push lên `origin/upgrade/quality`; **KHÔNG** chạm `main`, **KHÔNG** chạm `hailn`, **KHÔNG** tạo tag/PR/merge)  
-**Phạm vi tuân thủ:** Chỉ làm Swing client + Unified Socket (9443) + Store/DAO + Vận hành.  
+**Nhánh làm việc:** `upgrade/quality` (đã push lên `origin/upgrade/quality`; **KHÔNG** chạm `main`/`hailn`, **KHÔNG** force-push, **KHÔNG** tạo tag/PR/merge)  
+**Phạm vi tuân thủ:** Chỉ Swing + Unified Socket (9443) + Store/DAO + Vận hành.  
 **Kiểm chứng phạm vi Web/REST:**
 ```
 git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller server/src/main/resources/static
@@ -13,23 +13,14 @@ git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/co
 
 ## 1. Tóm tắt hạng mục đã xong & chưa xong
 
-| Giai đoạn | Hạng mục | Trạng thái | Ghi chú / Commit chính |
+| Bước | Hạng mục | Trạng thái | Commit chính |
 |---|---|---|---|
-| **GĐ 1 (A–G)** | Kiểm chứng phạm vi, chạy Docker Compose thật, chuyển `9091`/`9090`/`WorkflowWindow.upload()` sang `9443`, nâng phủ nhánh socket ≥ 73% | **HOÀN TẤT** | `f2a51aa` → `c9cbb36` |
-| **GĐ 2.1** | Xuất báo cáo **PDF (tiếng Việt nhúng font) & Excel (.xlsx, chống formula injection)** qua `REPORT_EXPORT` + nút Swing trong `WorkflowWindow` | **HOÀN TẤT** | `75ce656` (`docs/REPORTS_EXPORT.md`, `docs/DEPENDENCIES.md`) |
-| **GĐ 2.2** | Màn hình **Audit Log** cho `QUAN_TRI` (`AUDIT_LOG_LIST`, đọc MySQL `lich_su_xu_ly` & `MonitoringEngine`, lọc/phân trang/ẩn bí mật) + `AuditLogWindow` | **HOÀN TẤT** | `baa13ee` (`docs/AUDIT_LOG.md`) |
-| **GĐ 2.3** | **Thông báo Email bất đồng bộ** (`AsyncEmailNotificationService`, tắt mặc định `EMAIL_NOTIFICATIONS_ENABLED=false`, hàng đợi giới hạn 1024, retry, opt-out `EMAIL_PREF_GET`/`SET`, test GreenMail) | **HOÀN TẤT** | `e563160` (`docs/EMAIL_NOTIFICATIONS.md`) |
-| **GĐ 2.4** | **Dashboard Lãnh đạo & Khoa** (`EXECUTIVE_DASHBOARD`, KPI + biểu đồ cột Swing `Graphics2D` + bảng so sánh đợt) + `ExecutiveDashboardWindow` | **HOÀN TẤT** | `651ac72` (`docs/EXECUTIVE_DASHBOARD.md`) |
-| **GĐ 2.5** | **Nhập Excel hàng loạt** sinh viên & điểm (`IMPORT_STUDENTS_EXCEL`, `IMPORT_GRADES_EXCEL`: giới hạn 5 MB / 1000 dòng, xem trước `commit=false`, giao dịch nguyên tử `commit=true`, chặn formula injection, phân biệt ô trống ≠ 0 điểm) | **HOÀN TẤT** | `42d595f` (`docs/BULK_IMPORT.md`) |
-| **GĐ 2.6** | **Quản lý phiên đăng nhập** (`SESSIONS_LIST`, `SESSION_REVOKE`, `SESSION_REVOKE_ALL`, chỉ trả mã rút gọn 12 ký tự hex — KHÔNG lộ token thô/hash đầy đủ) + `SessionManagementWindow` | **HOÀN TẤT** | `1217ff0` (`docs/SESSION_MANAGEMENT.md`) |
-| **GĐ 3.1** | **Đóng gói Swing Client bằng `jpackage`** (`scripts/build-client-installer.ps1`, chạy thử thật `--type app-image` trên JDK 17.0.21.1) | **HOÀN TẤT** | `9e11f34` (`docs/BUILD_INSTALLER.md`) |
-| **GĐ 3.2** | **Handshake kiểm tra tương thích phiên bản client** (`HANDSHAKE` / `PING`, trả `serverVersion`, `minClientVersion`, `compatible`) | **HOÀN TẤT** | `95665f4` |
-| **GĐ 3.3** | **Đo tải thực tế trên Docker Compose** (`mysql:8.0.40` + `app` TLS `9443`) ở **10 / 50 / 100 kết nối đồng thời** | **HOÀN TẤT** | `6989fd0` (`docs/LOAD_TEST_REPORT.md`) |
-| **GĐ 3.4** | **Chỉ số vận hành qua Socket/JSON** (`OPS_METRICS`, chỉ `QUAN_TRI`, KHÔNG mở thêm cổng HTTP) | **HOÀN TẤT** | `95665f4` |
-| **GĐ 3.5** | **Script sao lưu định kỳ** Windows Task Scheduler & Linux Cron + cập nhật runbook | **HOÀN TẤT** | `62f89e1` (`scripts/scheduled-backup.ps1`, `scripts/scheduled-backup.sh`, `docs/BACKUP_ROLLBACK.md`) |
-| **GĐ 4.1** | Tách `MysqlDossierWorkflowDao` khỏi `MysqlStore` (`1,093 → 586` dòng tổng / `521` dòng không trống), giữ nguyên 100% hành vi | **HOÀN TẤT** | `239d344` |
-| **GĐ 4.2** | Cập nhật `docs/CHANNEL_CONSOLIDATION.md` phản ánh đã di trú `9090`/`9091`/`WorkflowWindow.upload()` sang `9443` | **HOÀN TẤT** | `5343fe6` |
-| **Chưa xong / Bị chặn** | **Không có mục nào bị chặn (0 mục trong `BLOCKED.md`).** | — | — |
+| **Bước 1** | Đối chiếu & sửa số dòng baseline `MysqlStore.java` khớp `docs/BASELINE.md` (`1,513` dòng không tính dòng trống, đếm `Trim() -ne ""`) trong `PROGRESS.md` và báo cáo | **HOÀN TẤT** | `5d68f43` |
+| **Bước 2** | Đo tải tách kịch bản (`LOGIN` burst 100 vs pre-auth READ `DOSSIERS` & WRITE `NOTIFICATIONS_READ` ≥30 req/conn, bỏ 20% đầu làm nóng, lặp 3 lần) + đo riêng BCrypt cost 12 (`289 ms`), `DriverManager.getConnection` (`12 ms`) vs SQL `SELECT` (`1 ms`), và hàng đợi `UnifiedSocketServer` (**phát hiện kẹt cứng tại 32 client persistent — 68/100 client timeout**) | **HOÀN TẤT** | `b0d4109` |
+| **Bước 3** | Sửa đúng 3 nút thắt đã đo: (1) `UnifiedSocketServer` đổi `ArrayBlockingQueue(128)` → `SynchronousQueue` với `maxPoolSize=maxConnections (200)`, (2) thêm **HikariCP `5.1.0`** (`maximumPoolSize=32`, `connectionTimeout=5s`, `maxLifetime=30m`, `leakDetectionThreshold=15s`) vào `DbMonitor` & `JdbcSessionStore`, (3) thêm semaphore giới hạn đồng thời `LOGIN` bảo vệ CPU (**GIỮ NGUYÊN `BCRYPT_COST = 12`**) + đo lại cùng kịch bản | **HOÀN TẤT** | `ed604a7` |
+| **Bước 4** | Rà bảo mật & viết test tự động `NewFeaturesSecurityAuditTest` cho cả 7 mục **4a–4g**: (a) Excel zip-bomb/XXE `DOCTYPE`/`ENTITY`/sheet ≤5/cột ≤50/độ dài ô ≤500 (Apache POI `5.3.0`), (b) Xuất báo cáo lọc phạm vi server, (c) Quản lý phiên kiểm chủ sở hữu & ghi audit log khi `QUAN_TRI` thu hồi phiên người khác, (d) Email chặn CR/LF header injection & che bí mật nội dung, (e) Audit Log che bí mật JSON lồng nhau, trước/sau & sửa lỗi thứ tự `Bearer` vs `Authorization:`, (f) `HANDSHAKE`/`PING` tối thiểu trường & rate limit theo IP, (g) `OPS_METRICS` chỉ `QUAN_TRI`, 0 PII | **HOÀN TẤT** | `6690b41`, `78fb93e` |
+| **Bước 5** | Chạy `clean build` + 69/69 JUnit + MySQL 8 thật + 2/2 Swing UI smokes + `docker compose build/up/healthcheck/down` + cập nhật báo cáo & push | **HOÀN TẤT** | Commit chốt này |
+| **Chưa xong / Bị chặn** | **Không có mục nào bị chặn (`docs/BLOCKED.md` không có mục tồn đọng).** | — | — |
 
 ---
 
@@ -37,78 +28,66 @@ git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/co
 
 | Lệnh | Kết quả thật |
 |---|---|
-| `.\gradlew.bat clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | **EXIT 0 (`BUILD SUCCESSFUL in 6m 12s`)** — **62/62 JUnit tests PASSED** (gồm MySQL 8.0.40 thật qua Testcontainers: `MysqlIntegrationTest`, `MysqlStoreContractTest`, `MysqlBackupRestoreTest`, `AuditLogServiceTest`, `SessionManagementTest`) + `academicWindowsUiSmoke` PASS + `roleUiRbacSmoke` PASS |
-| `powershell -ExecutionPolicy Bypass -File .\scripts\build-client-installer.ps1 -Type app-image -AppVersion 1.0.0` | **EXIT 0** — `jpackage 17.0.21.1` đóng gói thành công `client\build\jpackage\QLThucTapClient` |
-| `docker compose up -d` + `java ... SocketLoadBenchMain 127.0.0.1 9443 ...` + `docker compose down -v` | **EXIT 0** — `10 conn`: 40/40 OK (0% err, p50=242ms, p95=1604ms); `50 conn`: 200/200 OK (0% err, p50=298ms, p95=4235ms); `100 conn`: 400/400 OK (0% err, p50=330ms, p95=7426ms); `totalDbQueries=1986`, `slowDbQueries=0`, `failedRequests=0` |
+| `.\gradlew.bat clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | **EXIT 0 (`BUILD SUCCESSFUL in 7m 3s`)** — **69/69 JUnit tests PASSED** (gồm MySQL 8.0.40 thật qua Testcontainers, HikariCP, GreenMail, `NewFeaturesSecurityAuditTest` 6/6) + `academicWindowsUiSmoke` PASS + `roleUiRbacSmoke` PASS |
+| `docker compose build` + `docker compose up -d` + `SocketHealthCheck 127.0.0.1 9443` (TLS ngoài container) + `docker compose down -v` | **EXIT 0** — cả `qldanhgiaquatrinhhoctap-mysql-1` và `qldanhgiaquatrinhhoctap-app-1` đạt `(healthy)`, `External TLS SocketHealthCheck exit=0`, dọn sạch container & volume dự án (không đụng container khác) |
+| `SocketLoadBenchMain` trên Docker Compose (`mysql:8.0.40` + TLS `9443`, 3 lần lặp/kịch bản) | **EXIT 0** — 100 client ĐỌC: **0.00% lỗi, 617–688 rps, p50 89–93 ms**; 100 client GHI: **0.00% lỗi, 1,436–1,683 rps, p50 31–44 ms** (chi tiết ở `docs/LOAD_TEST_REPORT.md`) |
 | `git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller server/src/main/resources/static` | **EMPTY (0 files changed)** |
 
 ---
 
-## 3. Bảng số liệu trước / sau (Baseline `ba9721c` → Hiện tại `upgrade/quality`)
+## 3. Số liệu trước / sau (đo thật)
+
+### 3.1 Cấu trúc & Kiểm thử (Baseline `ba9721c` → Hiện tại `upgrade/quality`)
 
 | Chỉ số | Baseline (`ba9721c`) | Sau nâng cấp (`upgrade/quality`) |
 |---|---:|---:|
-| Số bài test JUnit trong `:server:test` | `0` (chỉ chạy smoke thủ công) | **62/62 PASSED** (kèm MySQL 8.0.40 thật & GreenMail) |
+| Số bài test JUnit trong `:server:test` | `0` | **69/69 PASSED** |
 | Swing UI Smokes (`academicWindowsUiSmoke`, `roleUiRbacSmoke`) | Thủ công | **2/2 PASSED** |
-| Độ phủ LINE tổng thể module `:server` (JaCoCo) | `0.0%` | **64.4%** (`6,765 / 10,501` dòng) |
-| Độ phủ LINE `ClientSessionManager` | `0.0%` | **94.0%** |
-| Độ phủ LINE `MysqlDossierWorkflowDao` / `MysqlStore` | `0.0%` | **92.1%** / **84.7%** |
-| Độ phủ LINE `UnifiedSocketServer` | `0.0%` | **89.1%** |
-| Độ phủ LINE `RequestDispatcher` | `0.0%` | **84.0%** |
-| Độ phủ LINE `SocketEvidenceTransferService` | Chưa có | **82.6%** |
-| Độ phủ LINE `AcademicSocketHandlers` / `WorkflowSocketHandlers` | `0.0%` | **76.1%** / **73.0%** |
+| Độ phủ JaCoCo LINE tổng thể `:server` | `0.0%` | **64.7%** (`6,890 / 10,644` dòng) |
 | `MysqlStore.java` (số dòng **không tính dòng trống**, đếm `Trim() -ne ""` khớp `docs/BASELINE.md`) | `1,513` dòng | **521 dòng** (tách `MysqlAccountStudentOrgDao` 339, `MysqlCreditNotificationDao` 360, `MysqlDossierWorkflowDao` 629) |
-| Tổng số commit trên `upgrade/quality` kể từ baseline | `0` | **56+ commit** (Conventional Commits) |
+
+### 3.2 Hiệu năng thực tế trên Docker Compose MySQL 8.0.40 + TLS 9443 (Bước 2 → Bước 3)
+
+| Kịch bản (≥30 req/conn, bỏ 20% đầu làm nóng, lặp 3 lần) | TRƯỚC tối ưu (Bước 2) | SAU tối ưu (Bước 3) |
+|---|---|---|
+| **Thăm dò 40 kết nối persistent** | 32 OK / **8 timeout (20% lỗi)** | **40 OK / 0 timeout (0.00% lỗi)** |
+| **30 client ĐỌC (`DOSSIERS`)** | 31–41 rps · p50 393–532 ms · p95 750–1,049 ms | **377–497 rps · p50 34–39 ms · p95 78–100 ms** (0.00% lỗi) |
+| **30 client GHI (`NOTIFICATIONS_READ`)** | 111–132 rps · p50 159–201 ms · p95 263–388 ms | **1,178–1,333 rps · p50 14–16 ms · p95 29–41 ms** (0.00% lỗi) |
+| **100 client ĐỌC (`DOSSIERS`)** | **68/100 timeout (7.05% lỗi)** · 47 rps · p50 368 ms | **0.00% lỗi · 617–688 rps · p50 89–93 ms · p95 238–278 ms** |
+| **100 client GHI (`NOTIFICATIONS_READ`)** | **68/100 timeout (7.05% lỗi)** · 137 rps · p50 175 ms | **0.00% lỗi · 1,436–1,683 rps · p50 31–44 ms · p95 103–131 ms** |
+| **100 người đăng nhập cùng lúc (`LOGIN`, giữ nguyên `BCRYPT_COST = 12`)** | 12.9–14.5 rps · p50 4,512–4,843 ms · p95 6,769–7,629 ms | **19.1–19.6 rps · p50 3,179–3,478 ms · p95 5,004–5,096 ms** (0.00% lỗi) |
+| **RAM container `app` / JVM Heap** | `1.161 GiB` (581 MB heap) | **`305.8 MiB` (127 MB heap) — giảm 74% RAM** |
 
 ---
 
-## 4. `docs/BLOCKED.md` & các quyết định cần anh chốt trước khi go-live
+## 4. `docs/BLOCKED.md` & việc anh cần quyết định trước khi vận hành thật
 
-- **Không có mục nào bị chặn (`docs/BLOCKED.md` trống / không cần tạo).**
-- **4 quyết định vận hành cần anh xác nhận trước khi triển khai thật:**
-  1. **Chứng chỉ TLS production:** Thay file keystore PKCS12 tự ký bằng chứng chỉ thật (CA nội bộ hoặc Let's Encrypt chuyển đổi sang PKCS12) gắn vào `/app/certs/server-keystore.p12`.
-  2. **Email SMTP:** Hiện `EMAIL_NOTIFICATIONS_ENABLED=false` (mặc định an toàn). Nếu muốn bật gửi mail thật, cấu hình `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` trong `.env`.
-  3. **Bộ cài `.msi` Windows:** Đã kiểm chứng đóng gói `app-image` thành công. Nếu muốn tạo file `.msi` cài đặt, cài thêm **WiX Toolset 3.x** rồi chạy `.\scripts\build-client-installer.ps1 -Type msi`.
-  4. **Connection Pool (HikariCP):** Bài đo tải 100 kết nối đồng thời đạt 0% lỗi (`p50 = 330 ms`), nhưng `p95 = 7.4 s` do `DriverManager.getConnection` mở kết nối trực tiếp khi 100 người đăng nhập cùng lúc. Nếu kỳ vọng >100 người đăng nhập đồng thời trong 1 giây, nên bổ sung HikariCP ở đợt tối ưu tiếp theo.
-
----
-
-## 5. Checklist kiểm thử thủ công trên giao diện Swing
-
-1. **Đăng nhập & khóa tài khoản:**
-   - Khởi động server (`UnifiedServerMain` chế độ demo hoặc Docker Compose) và chạy client Swing (`UnifiedClientMain`).
-   - Nhập sai mật khẩu 6 lần liên tiếp với `demo01` → xác nhận hệ thống báo tạm khóa (rate limit), trong khi đăng nhập tài khoản khác (`demo03`) từ cùng IP vẫn thành công.
-2. **Quên mật khẩu OTP:**
-   - Chọn "Quên mật khẩu", gửi yêu cầu OTP, xác minh OTP hết hạn sau 60 giây hoặc bị chặn sau 5 lần nhập sai, đổi mật khẩu thành công và kiểm tra token reset không dùng lại được lần 2.
-3. **Nộp hồ sơ & minh chứng chunked (9443):**
-   - Đăng nhập `demo01`, nộp hồ sơ thực tập và tải lên tệp minh chứng PDF/ảnh trong `WorkflowWindow` → xác nhận đi qua cổng `9443` không cần cổng `8080`.
-4. **Xuất báo cáo PDF & Excel (GĐ 2.1):**
-   - Mở `WorkflowWindow` bằng tài khoản PĐT/Khoa/Admin → bấm **Xuất báo cáo** → chọn loại (`DOSSIERS` / `GRADES` / `HANDOFF`) và định dạng (`PDF` / `XLSX`) → kiểm tra file PDF hiển thị đúng tiếng Việt có dấu và file Excel mở bình thường.
-5. **Audit Log (GĐ 2.2):**
-   - Mở `AuditLogWindow` bằng `demo_admin` → lọc theo tác nhân/thời gian → xác nhận không có mật khẩu hay token thô nào xuất hiện.
-6. **Cấu hình Email (GĐ 2.3):**
-   - Gọi `EMAIL_PREF_GET` / `EMAIL_PREF_SET` để bật/tắt nhận thông báo email cho tài khoản hiện tại.
-7. **Dashboard Lãnh đạo & Khoa (GĐ 2.4):**
-   - Mở `ExecutiveDashboardWindow` bằng tài khoản Trưởng khoa / PĐT / BGH / Admin → kiểm tra 5 thẻ KPI, biểu đồ cột theo giai đoạn và bảng so sánh các đợt; xác nhận sinh viên bị chặn.
-8. **Nhập Excel hàng loạt (GĐ 2.5):**
-   - Thử nạp file `.xlsx` sinh viên hoặc điểm ở chế độ xem trước (`commit=false`) có 1 dòng lỗi/công thức `=CMD` → xác nhận trả về lỗi từng dòng mà không ghi dữ liệu; sửa sạch và chạy `commit=true` → xác nhận ghi nguyên tử.
-9. **Quản lý phiên đăng nhập (GĐ 2.6):**
-   - Đăng nhập cùng 1 tài khoản ở 2 cửa sổ client → mở `SessionManagementWindow` → thấy 2 phiên (chỉ hiển thị mã rút gọn 12 ký tự, không có token) → thu hồi phiên còn lại → xác nhận cửa sổ kia bị buộc đăng xuất.
+- **Không có mục nào bị chặn (`BLOCKED`: 0).**
+- **3 cấu hình vận hành thực tế cần anh cung cấp khi triển khai production:**
+  1. **Chứng chỉ TLS thật** (PKCS12 gắn vào `/app/certs/server-keystore.p12`) thay chứng chỉ tự ký dùng thử.
+  2. **SMTP thật** nếu muốn bật `EMAIL_NOTIFICATIONS_ENABLED=true` (hiện tắt mặc định an toàn).
+  3. **WiX Toolset 3.x** nếu muốn xuất file `.msi` từ `scripts/build-client-installer.ps1 -Type msi` (bản `app-image` đã kiểm chứng chạy tốt).
 
 ---
 
-## 6. Gợi ý lệnh tạo tag / mở Pull Request (CHƯA tự chạy)
+## 5. Checklist việc anh cần thử tay trên Swing UI
 
-Khi anh đã review xong và đồng ý merge vào `hailn` (hoặc `main`):
+1. **Đăng nhập & khóa tài khoản:** đăng nhập sai 6 lần tài khoản `demo01` → bị tạm khóa; tài khoản `demo03` cùng IP vẫn đăng nhập được.
+2. **Quên mật khẩu OTP:** gửi yêu cầu OTP, xác minh giới hạn 60s / tối đa 5 lần sai, đổi mật khẩu và kiểm tra reset token không dùng lại được.
+3. **Nộp hồ sơ & upload minh chứng qua `9443`:** mở `WorkflowWindow`, tải lên tệp PDF/ảnh (đi hoàn toàn qua cổng `9443`, không cần cổng `8080`).
+4. **Xuất báo cáo PDF & Excel:** bấm **Xuất báo cáo** trong `WorkflowWindow` → kiểm tra tiếng Việt có dấu trên PDF và mở `.xlsx` không có công thức độc hại.
+5. **Audit Log (`AuditLogWindow`):** mở bằng `demo_admin`, lọc theo người dùng/ngày, kiểm tra không có mật khẩu/token nào lộ ra.
+6. **Dashboard Lãnh đạo & Khoa (`ExecutiveDashboardWindow`):** mở bằng Trưởng khoa / PĐT / Admin → kiểm tra 5 thẻ KPI, biểu đồ cột và bảng so sánh đợt.
+7. **Nhập Excel hàng loạt:** thử nạp file lỗi/công thức `=CMD` ở chế độ xem trước (`commit=false`) → nhận danh sách lỗi từng dòng; sửa sạch rồi `commit=true`.
+8. **Quản lý phiên (`SessionManagementWindow`):** mở 2 phiên cùng tài khoản, kiểm tra chỉ hiện mã 12 ký tự (không hiện token), thu hồi phiên còn lại và xác nhận phiên kia bị đá ra.
+
+---
+
+## 6. Gợi ý lệnh tạo tag / mở PR (CHƯA tự chạy)
 
 ```powershell
-# Xem lại lịch sử commit trên nhánh upgrade/quality
 git log --oneline ba9721c..HEAD
-
-# (Tùy chọn) Tạo tag phiên bản sau khi duyệt
-git tag -a v1.0.0-rc1 -m "Release candidate: Swing + Unified TLS Socket 9443 production upgrade"
-git push origin v1.0.0-rc1
-
-# Mở Pull Request trên GitHub từ nhánh upgrade/quality vào hailn (hoặc dùng gh CLI):
+# git tag -a v1.0.0-rc1 -m "Release candidate: Swing + Unified TLS Socket 9443"
+# git push origin v1.0.0-rc1
 # gh pr create --base hailn --head upgrade/quality --title "Nâng cấp sản phẩm Swing + Unified TLS Socket 9443" --body-file docs/PR_DESCRIPTION.md
 ```
