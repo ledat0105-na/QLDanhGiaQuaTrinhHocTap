@@ -59,6 +59,26 @@ final class DbConnectionPool {
         return ds.getHikariPoolMXBean().getActiveConnections();
     }
 
+    static int totalActiveConnections() {
+        int sum = 0;
+        for (HikariDataSource ds : POOLS.values()) {
+            if (ds != null && !ds.isClosed() && ds.getHikariPoolMXBean() != null) {
+                sum += ds.getHikariPoolMXBean().getActiveConnections();
+            }
+        }
+        return sum;
+    }
+
+    static int totalIdleConnections() {
+        int sum = 0;
+        for (HikariDataSource ds : POOLS.values()) {
+            if (ds != null && !ds.isClosed() && ds.getHikariPoolMXBean() != null) {
+                sum += ds.getHikariPoolMXBean().getIdleConnections();
+            }
+        }
+        return sum;
+    }
+
     static void closeAll() {
         for (HikariDataSource ds : POOLS.values()) {
             try {

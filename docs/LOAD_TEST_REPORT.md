@@ -57,3 +57,43 @@
 
 ## Phụ lục B — Báo cáo đo tải cũ (Phase 9, DemoStore in-memory, 2026-12-05)
 - `:server:phase9HardeningSmoke`: 12 client đồng thời × 10 vòng = 120 req hợp lệ trong `733 ms` (`163.7 req/s`), `0` lẫn session, `120/120` khớp `requestId`.
+
+
+---
+
+## Phần III — Kiểm thử chạy dài (Soak Test 30 phút, 50 client persistent đọc/ghi xen kẽ)
+
+- **Ngày chạy thực tế:** 2026-12-08 (Docker Compose `mysql:8.0.40` + `qldanhgiaquatrinhhoctap-app`, TLS `9443`, `JAVA_TOOL_OPTIONS="-Xms256m -Xmx512m"`).
+- **Công cụ:** `server/src/test/java/vn/quanlythuctap/server/SocketSoakTestMain.java`.
+- **Kịch bản:** **50 client TLS persistent** đăng nhập 1 lần, giữ kết nối suốt **30 phút** (`1800 giây`), mỗi client luân phiên gửi ĐỌC (`DOSSIERS`) và GHI (`NOTIFICATIONS_READ`) cách nhau `250 ms`, lấy mẫu `OPS_METRICS` định kỳ mỗi **2 phút**.
+- **Tổng kết quả 30 phút:** **`342,324` request thành công** (`171,163` ĐỌC + `171,161` GHI), **`0` lỗi (`0.00%`)**, **`2,633,508` truy vấn MySQL 8** (`slowDb = 1` ở lúc khởi động `t=0m`, `0` slow query mới trong suốt 30 phút).
+
+### Bảng chuỗi thời gian (lấy mẫu mỗi 2 phút qua `OPS_METRICS`)
+
+| Thời điểm | ĐỌC OK | GHI OK | Lỗi | Socket mở | Số luồng JVM | Heap (MB / Max) | Hikari Active / Idle | Permits còn | Tổng DB Queries | Slow DB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `t=0m` | 163 | 162 | 0 | 51 | 62 | 153 / 512 | 4 / 13 | 28 / 32 | 2,651 | 1 |
+| `t=2m` | 11,612 | 11,618 | 0 | 51 | 62 | 30 / 512 | 1 / 17 | 31 / 32 | 178,759 | 1 |
+| `t=4m` | 23,132 | 23,124 | 0 | 51 | 62 | 64 / 512 | 1 / 17 | 31 / 32 | 355,942 | 1 |
+| `t=6m` | 34,671 | 34,667 | 0 | 51 | 62 | 123 / 512 | 0 / 18 | 32 / 32 | 533,506 | 1 |
+| `t=8m` | 46,200 | 46,206 | 0 | 51 | 63 | 22 / 512 | 0 / 18 | 32 / 32 | 710,926 | 1 |
+| `t=10m` | 57,750 | 57,751 | 0 | 51 | 62 | 85 / 512 | 6 / 12 | 26 / 32 | 888,678 | 1 |
+| `t=12m` | 69,302 | 69,310 | 0 | 51 | 62 | 150 / 512 | 0 / 18 | 32 / 32 | 1,066,413 | 1 |
+| `t=14m` | 80,857 | 80,866 | 0 | 51 | 62 | 66 / 512 | 0 / 18 | 32 / 32 | 1,244,204 | 1 |
+| `t=16m` | 92,413 | 92,403 | 0 | 51 | 62 | 131 / 512 | 1 / 17 | 31 / 32 | 1,421,981 | 1 |
+| `t=18m` | 103,877 | 103,879 | 0 | 51 | 62 | 126 / 512 | 0 / 18 | 32 / 32 | 1,598,355 | 1 |
+| `t=20m` | 115,386 | 115,387 | 0 | 51 | 62 | 155 / 512 | 0 / 18 | 32 / 32 | 1,775,435 | 1 |
+| `t=22m` | 126,933 | 126,926 | 0 | 51 | 63 | 72 / 512 | 0 / 18 | 32 / 32 | 1,953,065 | 1 |
+| `t=24m` | 138,320 | 138,314 | 0 | 51 | 62 | 155 / 512 | 1 / 17 | 31 / 32 | 2,128,187 | 1 |
+| `t=26m` | 149,732 | 149,727 | 0 | 51 | 62 | 113 / 512 | 0 / 18 | 32 / 32 | 2,303,755 | 1 |
+| `t=28m` | 161,149 | 161,147 | 0 | 51 | 62 | 75 / 512 | 0 / 19 | 32 / 32 | 2,479,418 | 1 |
+| `t=30m` | 171,163 | 171,161 | 0 | 51 | 62 | 80 / 512 | 0 / 10 | 32 / 32 | 2,633,416 | 1 |
+| `POST_CLOSE` | 171,163 | 171,161 | 0 | 1 | 62 | 87 / 512 | 0 / 10 | 32 / 32 | 2,633,508 | 1 |
+
+- **Container stats sau 30 phút (`1.51 GB / 1.82 GB` Net I/O):**
+  - `qldanhgiaquatrinhhoctap-app-1`: **375.2 MiB / 3.64 GiB (10.07%)**, CPU `0.14%`, PIDs `86`
+  - `qldanhgiaquatrinhhoctap-mysql-1`: **506.7 MiB / 3.64 GiB (13.60%)**, CPU `0.69%`, PIDs `54`
+- **Đánh giá xu hướng rò rỉ:**
+  - **Luồng JVM:** đi ngang hoàn toàn (`62–63` luồng trong suốt 30 phút) → **KHÔNG có dấu hiệu rò luồng**.
+  - **Heap JVM:** dao động răng cưa GC ổn định trong khoảng `22 – 155 MB / 512 MB` (cuối phiên `80 MB`), container RSS giữ nguyên `375.2 MiB` (trùng khớp với bài đo ngắn `375.3 MiB`) → **KHÔNG có dấu hiệu rò bộ nhớ**.
+  - **Kết nối HikariCP & Permits:** `poolActive = 0–6`, quay về `0` và `permits = 32/32` khi đóng kết nối → **KHÔNG có dấu hiệu rò kết nối DB**.

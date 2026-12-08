@@ -673,6 +673,10 @@ public final class RequestDispatcher {
                 Runtime rt = Runtime.getRuntime();
                 res.put("jvmMemoryUsedMb", (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L));
                 res.put("jvmMemoryMaxMb", rt.maxMemory() / (1024L * 1024L));
+                res.put("jvmThreadCount", java.lang.management.ManagementFactory.getThreadMXBean().getThreadCount());
+                res.put("dbPoolActiveConnections", DbMonitor.totalActivePoolConnections());
+                res.put("dbPoolIdleConnections", DbMonitor.totalIdlePoolConnections());
+                res.put("dbPoolPermitsAvailable", DbMonitor.availablePermits());
                 if (events instanceof vn.quanlythuctap.server.monitoring.MonitoringEngine engine) {
                     res.put("metrics", engine.snapshot());
                 }

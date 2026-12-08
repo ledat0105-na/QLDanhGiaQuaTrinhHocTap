@@ -73,6 +73,22 @@ public final class DbMonitor {
         }
     }
 
+    public static int totalActivePoolConnections() {
+        try {
+            return DbConnectionPool.totalActiveConnections();
+        } catch (LinkageError ignored) {
+            return 0;
+        }
+    }
+
+    public static int totalIdlePoolConnections() {
+        try {
+            return DbConnectionPool.totalIdleConnections();
+        } catch (LinkageError ignored) {
+            return 0;
+        }
+    }
+
     public static void closePools() {
         try {
             DbConnectionPool.closeAll();
