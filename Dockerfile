@@ -30,6 +30,7 @@ ENV SERVER_HOST=0.0.0.0 \
     APP_ENV=PRODUCTION \
     INTERNSHIP_MODE=mysql \
     TLS_ENABLED=true \
+    JAVA_TOOL_OPTIONS="-Xms256m -Xmx512m" \
     MONITORING_LOG=/app/logs/monitoring-events.log
 
 EXPOSE 9443

@@ -1,83 +1,59 @@
 # BÁO CÁO ĐO TẢI & PHÂN TÍCH NÚT THẮT — QLDanhGiaQuaTrinhHocTap
 
-## Phần I — So sánh TRƯỚC / SAU tối ưu (Bước 2 → Bước 3, Docker Compose MySQL 8.0.40 + TLS 9443)
-
-### Các thay đổi đã áp dụng ở Bước 3 (đúng 3 nút thắt đã đo)
-1. **`UnifiedSocketServer`:** đổi hàng đợi `ThreadPoolExecutor` từ `ArrayBlockingQueue(128)` (core=32, max=64) sang `SynchronousQueue<>()` với `maxPoolSize = maxConnections (200)` để tối đa 200 client persistent được phục vụ ngay lập tức, loại bỏ hoàn toàn lỗi kẹt từ client thứ 33.
-2. **`DbConnectionPool` (HikariCP `5.1.0`) trong `DbMonitor` + `JdbcSessionStore`:** thay thế `DriverManager.getConnection` bằng pool tái sử dụng kết nối SSL (`maximumPoolSize = 32` < MySQL `max_connections = 151`, `connectionTimeout = 5s`, `maxLifetime = 30m`, `idleTimeout = 60s`, `leakDetectionThreshold = 15s`).
-3. **Giới hạn đồng thời `LOGIN` trong `RequestDispatcher`:** bổ sung semaphore giới hạn số yêu cầu xác thực BCrypt song song (`max(8, 2×CPU)`), **GIỮ NGUYÊN `BCRYPT_COST = 12`**, trả `RATE_LIMITED` + thông báo tiếng Việt rõ ràng khi quá tải.
-
-### Bảng đối chiếu TRƯỚC / SAU (cùng kịch bản 3 lần lặp, bỏ 20% đầu làm nóng)
-
-| Kịch bản | TRƯỚC tối ưu (Bước 2) | SAU tối ưu (Bước 3) | Mức cải thiện |
-|---|---|---|---|
-| **Thăm dò 40 kết nối persistent** | 32 OK / **8 timeout (20% lỗi)** | **40 OK / 0 timeout (0.00% lỗi)** | **Hết kẹt hàng đợi** |
-| **30 client ĐỌC (`DOSSIERS`, 840 req/run × 3)** | 31–41 rps · p50 **393–532 ms** · p95 750–1,049 ms · p99 872–1,391 ms | **377–497 rps** · p50 **34–39 ms** · p95 **78–100 ms** · p99 **97–117 ms** · 0.00% lỗi | **~12× thông lượng, giảm 11× độ trễ** |
-| **30 client GHI (`NOTIFICATIONS_READ`, 840 req/run × 3)** | 111–132 rps · p50 **159–201 ms** · p95 263–388 ms · p99 321–489 ms | **1,178–1,333 rps** · p50 **14–16 ms** · p95 **29–41 ms** · p99 **38–60 ms** · 0.00% lỗi | **~10× thông lượng, giảm 11× độ trễ** |
-| **100 client ĐỌC (`DOSSIERS`, 2,800 req/run × 3)** | **68/100 timeout (7.05% lỗi)** · 47 rps · p50 363–379 ms · p95 733–827 ms | **0.00% lỗi (2,800/2,800 OK × 3)** · **617–688 rps** · p50 **89–93 ms** · p95 **238–278 ms** · p99 **318–398 ms** | **0% lỗi, ~14× thông lượng, giảm 4× p50** |
-| **100 client GHI (`NOTIFICATIONS_READ`, 2,800 req/run × 3)** | **68/100 timeout (7.05% lỗi)** · 126–137 rps · p50 170–192 ms · p95 281–328 ms | **0.00% lỗi (2,800/2,800 OK × 3)** · **1,436–1,683 rps** · p50 **31–44 ms** · p95 **103–131 ms** · p99 **133–179 ms** | **0% lỗi, ~12× thông lượng, giảm 5× p50** |
-| **100 người đăng nhập cùng lúc (`LOGIN` burst × 3, `BCRYPT_COST=12`)** | 12.9–14.5 rps · p50 4,512–4,843 ms · p95 6,769–7,629 ms | **19.1–19.6 rps** · p50 **3,179–3,478 ms** · p95 **5,004–5,096 ms** · 0.00% lỗi | **+40% thông lượng, giữ nguyên BCrypt cost 12** |
-| **RAM container `app` / JVM Heap (`docker stats` / `OPS_METRICS`)** | **1.161 GiB** (581 MB heap) · 80,894 DB queries | **305.8 MiB** (127 MB heap) · **213,455 DB queries (`0` lỗi, `0` slow)** | **Giảm 74% RAM dù xử lý gấp 2.6× khối lượng** |
-| **RAM/CPU container `mysql`** | 528.9 MiB (14.19%) · CPU 0.64% | **472.5 MiB (12.68%)** · CPU 3.27% | Ổn định, giảm RAM |
-
-*(Lưu ý minh bạch từ `OPS_METRICS` sau tối ưu: khi hệ thống đạt 1,683 req/s với 213,455 truy vấn DB trong vài giây, bộ đệm giám sát bất đồng bộ `MonitoringEngine` chủ động drop sự kiện thừa thay vì chặn luồng xử lý — `droppedEvents = 118,069`, đúng thiết kế non-blocking bảo vệ thông lượng.)*
+> **HẠN CHẾ BẮT BUỘC LƯU Ý (Môi trường đo):** Máy phát tải (`SocketLoadBenchMain`) và cụm server (`docker compose`: `app` + `mysql:8.0.40`) chạy **chung trên cùng một máy Windows / Docker Desktop** (chia sẻ CPU, RAM và loopback/bridge mạng). Do đó, mọi số liệu trong báo cáo này **CHỈ dùng để so sánh tương đối trước/sau khi sửa mã**, **KHÔNG** dùng để cam kết sức chịu tải hay số lượng người dùng đồng thời trên môi trường production thật.
 
 ---
 
-## Phần II — Chi tiết đo tải tách kịch bản & phân tích thành phần (TRƯỚC TỐI ƯU — Bước 2)
+## Phần I — Đo tải có kiểm soát sau khi hợp nhất HikariCP + Sửa Socket Pool + Khóa cấu hình JVM (10 / 50 / 100 kết nối persistent)
 
-- **Ngày đo thực tế:** 2026-12-08 (Windows local + Docker Desktop 29.8.1, `docker compose` gồm `mysql:8.0.40` và `qldanhgiaquatrinhhoctap-app` chạy `UnifiedServerMain` với `TLS_ENABLED=true`, `FLYWAY_DEMO_SEED=true`).
-- **Công cụ đo:** `server/src/test/java/vn/quanlythuctap/server/SocketLoadBenchMain.java`.
-- **Phương pháp:**
-  - Tách riêng: **đăng nhập hàng loạt (`LOGIN`)**, **đọc sau đăng nhập (`DOSSIERS`)**, **ghi CSDL sau đăng nhập (`NOTIFICATIONS_READ`)**.
-  - Các kịch bản sau đăng nhập: mỗi client đăng nhập **1 lần duy nhất**, giữ kết nối TLS persistent, gửi **35 yêu cầu/kết nối**, **bỏ 20% đầu (7 yêu cầu làm nóng)**, đo **28 yêu cầu/kết nối**, lặp **3 lần độc lập**.
+- **Ngày đo thực tế:** 2026-12-08 (Docker Desktop 29.8.1, `mysql:8.0.40` + `qldanhgiaquatrinhhoctap-app`, `TLS_ENABLED=true`, `FLYWAY_DEMO_SEED=true`).
+- **Cấu hình JVM cố định trong `Dockerfile`:** `JAVA_TOOL_OPTIONS="-Xms256m -Xmx512m"`.
+- **Cấu hình server lúc đo:** `maxConnections = 200`, `maxConnectionsPerIp = 120`, `preAuthReadTimeoutMs = 10,000 ms`, `HikariCP maximumPoolSize = 32` (`connectionTimeout = 5s`, `maxLifetime = 30m`, `leakDetectionThreshold = 15s`), `LOGIN_QUEUE_TIMEOUT_MS = 5,000 ms`, `BCRYPT_COST = 12` (giữ nguyên).
+- **Kịch bản:** Mỗi mức đồng thời **10 / 50 / 100** kết nối persistent chạy **35 yêu cầu/kết nối**, **bỏ 20% đầu (7 yêu cầu làm nóng)**, đo **28 yêu cầu/kết nối**, lặp **3 lần độc lập**.
 
-### 1. Đo riêng từng thành phần (Micro-profiling)
+### 1. Kết quả đo thực tế (10 / 50 / 100 kết nối persistent & 100 `LOGIN` burst)
 
-| Thành phần | Mẫu đo | p50 | p95 | p99 | Max | Ghi chú |
-|---|---:|---:|---:|---:|---:|---|
-| **BCrypt verify (`BCRYPT_COST = 12`, đơn luồng)** | 15 | **289 ms** | 333 ms | 333 ms | 333 ms | Thuần CPU, không được giảm cost |
-| **Mở kết nối MySQL (`DriverManager.getConnection`, SSL trong mạng Docker)** | 24 | **12 ms** | 18 ms | 21 ms | 21 ms | Mở mới TCP+SSL cho từng truy vấn |
-| **Truy vấn `SELECT` trên kết nối đã mở** | 24 | **1 ms** | 1 ms | 1 ms | 1 ms | Nhanh gấp **12×** so với mở kết nối |
-| **Thăm dò 40 kết nối persistent tới `UnifiedSocketServer`** | 40 | 14 ms (32 mở được) | 26 ms | 521 ms | 521 ms | **32 kết nối OK, 8 kết nối bị treo/timeout (20% lỗi)** |
-
-### 2. So sánh "100 người đăng nhập cùng lúc" vs "Người đã đăng nhập đang thao tác" (3 lần lặp)
-
-| Kịch bản | Lần 1 (p50 / p95 / p99, rps, lỗi) | Lần 2 (p50 / p95 / p99, rps, lỗi) | Lần 3 (p50 / p95 / p99, rps, lỗi) |
+| Kịch bản | Lần 1 (p50 / p95 / p99 · rps · lỗi) | Lần 2 (p50 / p95 / p99 · rps · lỗi) | Lần 3 (p50 / p95 / p99 · rps · lỗi) |
 |---|---|---|---|
-| **A. 100 người đăng nhập cùng lúc (`LOGIN` burst)** | 4,843 / 7,629 / 7,737 ms · 12.9 rps · 0.00% | 4,626 / 6,769 / 6,861 ms · 14.5 rps · 0.00% | 4,512 / 6,959 / 7,036 ms · 14.1 rps · 0.00% |
-| **B1. 30 client đã đăng nhập — ĐỌC (`DOSSIERS`, 840 req/run)** | 532 / 1,049 / 1,391 ms · 31.1 rps · 0.00% | 396 / 997 / 1,311 ms · 41.0 rps · 0.00% | 393 / 750 / 872 ms · 40.6 rps · 0.00% |
-| **C1. 30 client đã đăng nhập — GHI (`NOTIFICATIONS_READ`, 840 req/run)** | 188 / 352 / 481 ms · 115.4 rps · 0.00% | 201 / 388 / 489 ms · 111.0 rps · 0.00% | 159 / 263 / 321 ms · 132.5 rps · 0.00% |
-| **B2. 100 client đã đăng nhập — ĐỌC (`DOSSIERS`)** | **68/100 client timeout login (7.05% lỗi)**; 32 client còn lại: 379 / 764 / 881 ms · 46.4 rps | **68/100 timeout**; 368 / 827 / 986 ms · 47.5 rps | **68/100 timeout**; 363 / 733 / 945 ms · 47.1 rps |
-| **C2. 100 client đã đăng nhập — GHI (`NOTIFICATIONS_READ`)** | **68/100 client timeout login (7.05% lỗi)**; 32 client còn lại: 170 / 281 / 354 ms · 137.1 rps | **68/100 timeout**; 175 / 295 / 344 ms · 136.8 rps | **68/100 timeout**; 192 / 328 / 387 ms · 125.6 rps |
+| **Thăm dò 40 kết nối persistent** | **40/40 OK (0.00% lỗi)** · p50 17 ms · p95 27 ms | — | — |
+| **100 người đăng nhập cùng lúc (`LOGIN` burst, cost 12)** | 3,682 / 5,795 / 5,996 ms · 16.6 rps · 0.00% | 3,815 / 5,692 / 5,781 ms · 17.2 rps · 0.00% | 3,405 / 5,140 / 5,243 ms · 19.0 rps · 0.00% |
+| **10 client ĐỌC (`DOSSIERS`, 280 req/run)** | 26 / 52 / 67 ms · 200.3 rps · 0.00% | 18 / 34 / 42 ms · 313.5 rps · 0.00% | 17 / 37 / 44 ms · 350.0 rps · 0.00% |
+| **10 client GHI (`NOTIFICATIONS_READ`, 280 req/run)** | 10 / 23 / 30 ms · 602.2 rps · 0.00% | 10 / 20 / 23 ms · 634.9 rps · 0.00% | 8 / 17 / 28 ms · 814.0 rps · 0.00% |
+| **50 client ĐỌC (`DOSSIERS`, 1,400 req/run)** | 66 / 175 / 238 ms · 451.8 rps · 0.00% | 51 / 137 / 177 ms · 563.8 rps · 0.00% | 56 / 125 / 168 ms · 549.2 rps · 0.00% |
+| **50 client GHI (`NOTIFICATIONS_READ`, 1,400 req/run)** | 27 / 61 / 88 ms · 1,218.5 rps · 0.00% | 21 / 49 / 63 ms · 1,531.7 rps · 0.00% | 27 / 70 / 85 ms · 1,236.7 rps · 0.00% |
+| **100 client ĐỌC (`DOSSIERS`, 2,800 req/run)** | 93 / 242 / 347 ms · 657.1 rps · 0.00% | 98 / 265 / 366 ms · 648.4 rps · 0.00% | 98 / 244 / 346 ms · 677.0 rps · 0.00% |
+| **100 client GHI (`NOTIFICATIONS_READ`, 2,800 req/run)** | 28 / 109 / 156 ms · 1,569.5 rps · 0.00% | 35 / 114 / 143 ms · 1,507.0 rps · 0.00% | 40 / 125 / 176 ms · 1,273.9 rps · 0.07% *(2/100 login chạm hạn 5s semaphore)* |
 
-### 3. Tài nguyên Container (`docker stats` + `OPS_METRICS` sau toàn bộ bài đo)
+- **`OPS_METRICS` sau toàn bộ bài đo:** `totalRequests = 34,836`, `totalDbQueries = 262,219` (`0` lỗi DB), `jvmMemoryUsedMb = 58 MB / 512 MB`.
 
-- `OPS_METRICS`: `totalRequests = 13,731`, `totalDbQueries = 80,894`, `slowDbQueries = 0`, `jvmMemoryUsedMb = 581 / 932 MB`, `droppedEvents = 0`.
-- `qldanhgiaquatrinhhoctap-app-1`: RAM `1.161 GiB / 3.64 GiB (31.90%)`, CPU `0.17%` (sau tải), PIDs `77`.
-- `qldanhgiaquatrinhhoctap-mysql-1`: RAM `528.9 MiB / 3.64 GiB (14.19%)`, CPU `0.64%` (sau tải), PIDs `46`.
+### 2. Soát bộ nhớ RAM container `app` và `mysql` (Bước 4b)
 
-### 4. Kết luận có căn cứ về 3 nút thắt thật sự
+| Thời điểm đo (`docker stats --no-stream`) | Container `app` (`-Xms256m -Xmx512m`) | Container `mysql:8.0.40` |
+|---|---|---|
+| **Rảnh sau khi `healthy` (trước tải)** | **167.6 MiB** / 3.64 GiB (4.50%) · CPU 0.17% · 34 PIDs | **454.5 MiB** / 3.64 GiB (12.19%) · CPU 5.57% · 39 PIDs |
+| **Ổn định ngay sau bài đo 10/50/100 (34,836 req)** | **375.3 MiB** / 3.64 GiB (10.07%) · CPU 0.27% · 136 PIDs · Heap `58/512 MB` | **519.3 MiB** / 3.64 GiB (13.93%) · CPU 4.97% · 70 PIDs |
 
-1. **Nút thắt #1 (NGHIÊM TRỌNG NHẤT — Hàng đợi luồng `UnifiedSocketServer`):**
-   - `UnifiedSocketServer` khởi tạo `ThreadPoolExecutor(core=32, max=64, queue=ArrayBlockingQueue(128))`.
-   - Do mỗi client Swing giữ kết nối TCP persistent, `ThreadPoolExecutor` chỉ mở rộng quá 32 luồng khi hàng đợi 128 phần tử đầy → **chỉ phục vụ tối đa đúng 32 client persistent đồng thời**; client thứ 33 → 100 (đúng **68/100 client**) bị kẹt vĩnh viễn trong hàng đợi đến khi client cũ ngắt kết nối!
-2. **Nút thắt #2 (Chi phí mở kết nối DB — `DriverManager.getConnection`):**
-   - Mở kết nối MySQL mới tốn **12 ms (p50) – 21 ms (p99)** trong khi câu truy vấn SQL chỉ tốn **1 ms**.
-   - Với `80,894` truy vấn / `13,731` request (~5.9 kết nối DB/request), việc không có connection pool làm `DOSSIERS` mất `393–532 ms` và `NOTIFICATIONS_READ` mất `159–201 ms` ở mức 30 client.
-3. **Nút thắt #3 (BCrypt cost 12 — thuần CPU theo thiết kế bảo mật):**
-   - Mỗi lần kiểm tra mật khẩu tốn **289 ms CPU** → 100 người đăng nhập trong cùng 1 giây chắc chắn bão hòa CPU (`p50 ~ 4.6 s`).
-   - **KHÔNG giảm `BCRYPT_COST = 12`**. Giải pháp an toàn: giới hạn số phiên `LOGIN` chạy song song bằng semaphore có giới hạn thời gian chờ và trả thông báo trạng thái rõ ràng khi quá tải, tránh làm nghẽn CPU của các người dùng đã đăng nhập.
+**Giải thích sự chênh lệch `1.161 GiB` → `305.8 MiB` ở bản báo cáo trước:**
+- Ở hai lần đo cũ (trước khi cố định `JAVA_TOOL_OPTIONS="-Xms256m -Xmx512m"` trong `Dockerfile`), container `app` chạy với cấu hình JVM mặc định (`Xmx = 932 MB`), không có giới hạn heap cố định, và thời điểm chụp `docker stats` chịu ảnh hưởng trực tiếp bởi chu kỳ GC của JVM cũng như bộ đệm tạm khi mở mới 80,894 kết nối SSL chưa gom pool.
+- Vì hai lần đo cũ chưa đồng nhất cờ `-Xms/-Xmx` và trạng thái GC, báo cáo này **không tuyên bố mức "giảm 74% RAM"**, mà ghi nhận trung thực số liệu đã khóa cấu hình JVM (`-Xms256m -Xmx512m`): `app` dùng `167.6 MiB` khi rảnh và ổn định ở `375.3 MiB` RSS (`58 MB` heap sống) sau 34,836 request và 262,219 truy vấn DB.
 
 ---
 
-## Phụ lục A — Báo cáo đo tải sơ bộ 10/50/100 (GĐ 3.3, chưa tách login/read/write)
+## Phần II — Đối chiếu TRƯỚC / SAU tối ưu (Bước 2 → Bước 3, trên cùng máy)
 
-- 10 conn (40 req): `0.00%` lỗi, `p50=242 ms`, `p95=1,604 ms`, `19.0 rps`
-- 50 conn (200 req): `0.00%` lỗi, `p50=298 ms`, `p95=4,235 ms`, `39.2 rps`
-- 100 conn (400 req): `0.00%` lỗi, `p50=330 ms`, `p95=7,426 ms`, `45.0 rps`
-- Lý do bài đo cũ không phát hiện lỗi kẹt 32 luồng: mỗi client cũ chỉ chạy 4 request rồi **đóng socket ngay**, nên các client 33..100 trong hàng đợi lần lượt được giải phóng sau khi 32 client đầu đóng kết nối.
+| Kịch bản | TRƯỚC tối ưu (Bước 2: chưa HikariCP, `ArrayBlockingQueue(128)` core=32) | SAU tối ưu (Bước 3–4: HikariCP 32 + `SynchronousQueue` max=200 + `-Xms256m -Xmx512m`) |
+|---|---|---|
+| **Thăm dò 40 kết nối persistent** | 32 OK / **8 timeout (20% lỗi)** | **40 OK / 0 timeout (0.00% lỗi)** |
+| **100 client ĐỌC (`DOSSIERS`)** | **68/100 timeout (7.05% lỗi)** · 47 rps · p50 368 ms | **0.00% lỗi · 648–677 rps · p50 93–98 ms · p95 242–265 ms** |
+| **100 client GHI (`NOTIFICATIONS_READ`)** | **68/100 timeout (7.05% lỗi)** · 137 rps · p50 175 ms | **0.00–0.07% lỗi · 1,274–1,570 rps · p50 28–40 ms · p95 109–125 ms** |
+| **100 `LOGIN` burst (`BCRYPT_COST = 12`)** | 12.9–14.5 rps · p50 4,512–4,843 ms | **16.6–19.0 rps · p50 3,405–3,815 ms · 0.00% lỗi** |
+
+---
+
+## Phụ lục A — Đo riêng thành phần trước tối ưu (Bước 2)
+- `BCrypt` (`BCRYPT_COST = 12`, đơn luồng): `p50 = 289 ms`, `p95 = 333 ms`.
+- `DriverManager.getConnection` (SSL trong mạng Docker): `p50 = 12 ms`, `p95 = 18 ms`, `p99 = 21 ms`.
+- `SELECT` trên kết nối đã mở: `p50 = 1 ms`, `p95 = 1 ms`, `p99 = 1 ms`.
 
 ## Phụ lục B — Báo cáo đo tải cũ (Phase 9, DemoStore in-memory, 2026-12-05)
-
-- `:server:phase9HardeningSmoke`: 12 client đồng thời × 10 vòng = 120 req hợp lệ trong `733 ms` (`163.7 req/s`), `0` lẫn session, `120/120` khớp `requestId`, `MonitoringEngine` đẩy 3.500 event không block và giữ RAM `<= 1000` phần tử.
+- `:server:phase9HardeningSmoke`: 12 client đồng thời × 10 vòng = 120 req hợp lệ trong `733 ms` (`163.7 req/s`), `0` lẫn session, `120/120` khớp `requestId`.

@@ -68,7 +68,7 @@ public final class SocketLoadBenchMain {
             runLoginBurst(host, port, sf, 100, run);
         }
 
-        for (int concurrency : new int[]{30, 100}) {
+        for (int concurrency : new int[]{10, 50, 100}) {
             System.out.printf("%n=== 3. SCENARIO B: PRE-AUTH READ (DOSSIERS) concurrency=%d (%d req/conn, drop %d warmup, 3 RUNS) ===%n",
                     concurrency, REQS_PER_CONN, WARMUP_REQS);
             for (int run = 1; run <= RUNS; run++) {
