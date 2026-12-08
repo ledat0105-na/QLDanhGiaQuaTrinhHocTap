@@ -35,12 +35,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class SocketEvidenceTransferTest {
 
-    private record Fixture(UnifiedSocketServer server, UnifiedSocketClient client, long dossierId,
-                           String student1Token, String student2Token, String pdtToken) implements AutoCloseable {
+    private record Fixture(UnifiedSocketServer server, UnifiedSocketClient client, MonitoringEngine monitoring,
+                           long dossierId, String student1Token, String student2Token, String pdtToken) implements AutoCloseable {
         @Override
         public void close() throws Exception {
             client.close();
             server.close();
+            monitoring.close();
         }
     }
 
@@ -68,7 +69,7 @@ class SocketEvidenceTransferTest {
         String sv2 = login(client, "demo02");
         String pdt = login(client, "demo_pdt");
         long dossierId = store.listWorkflowDossiers(1L).get(0).id();
-        return new Fixture(server, client, dossierId, sv1, sv2, pdt);
+        return new Fixture(server, client, monitoring, dossierId, sv1, sv2, pdt);
     }
 
     private static String login(UnifiedSocketClient client, String user) throws Exception {

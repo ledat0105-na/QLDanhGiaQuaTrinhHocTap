@@ -191,11 +191,16 @@ class NewFeaturesSecurityAuditTest {
             assertThat(adminRevoke.payload().path("revoked").asBoolean()).isTrue();
             assertThat(sessionStore.resolveAccountId(sv3.token())).isEmpty();
 
-            boolean sawAudit = monitoring.recentEvents().stream()
-                    .anyMatch(e -> e.eventType() == MonitoringEvent.EventType.SECURITY_EVENT
-                            && e.safeMetadata().toString().contains("ADMIN_SESSION_REVOKE")
-                            && e.safeMetadata().toString().contains("targetAccountId=" + sv3.accountId())
-                            && !e.safeMetadata().toString().contains(sv3.token()));
+            long deadline = System.currentTimeMillis() + 2000;
+            boolean sawAudit = false;
+            while (System.currentTimeMillis() < deadline && !sawAudit) {
+                sawAudit = monitoring.recentEvents().stream()
+                        .anyMatch(e -> e.eventType() == MonitoringEvent.EventType.SECURITY_EVENT
+                                && e.safeMetadata().toString().contains("ADMIN_SESSION_REVOKE")
+                                && e.safeMetadata().toString().contains("targetAccountId=" + sv3.accountId())
+                                && !e.safeMetadata().toString().contains(sv3.token()));
+                if (!sawAudit) Thread.sleep(25);
+            }
             assertThat(sawAudit).as("Admin revoking another user's session must emit audit event").isTrue();
         }
     }
