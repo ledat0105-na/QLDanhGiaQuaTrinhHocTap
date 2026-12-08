@@ -21,6 +21,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Unified TCP/TLS Socket Gateway.
@@ -32,11 +33,14 @@ public final class UnifiedSocketServer implements AutoCloseable {
     private final Thread acceptor;
     private final ThreadPoolExecutor workers;
     private final Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, AtomicInteger> activePerIp = new ConcurrentHashMap<>();
     private final ClientSessionManager sessionManager;
     private final RequestDispatcher dispatcher;
     private final SocketEventListener events;
     private final int maxConnections;
     private final int readTimeoutMs;
+    private volatile int preAuthReadTimeoutMs = parseIntEnv("SOCKET_PRE_AUTH_TIMEOUT_MS", 10_000, 200);
+    private volatile int maxConnectionsPerIp = parseIntEnv("SOCKET_MAX_CONNECTIONS_PER_IP", 120, 1);
     private final int maxFrameBytes;
     private volatile boolean closed;
 
@@ -96,34 +100,99 @@ public final class UnifiedSocketServer implements AutoCloseable {
         return sessionManager;
     }
 
+    public UnifiedSocketServer withPreAuthTimeoutMs(int timeoutMs) {
+        this.preAuthReadTimeoutMs = Math.max(200, timeoutMs);
+        return this;
+    }
+
+    public UnifiedSocketServer withMaxConnectionsPerIp(int limit) {
+        this.maxConnectionsPerIp = Math.max(1, limit);
+        return this;
+    }
+
+    public int activeConnectionCount() {
+        return activeSockets.size();
+    }
+
+    public int activeWorkerCount() {
+        return workers.getActiveCount();
+    }
+
+    private static int parseIntEnv(String key, int fallback, int min) {
+        String raw = System.getProperty(key, System.getenv(key));
+        if (raw == null || raw.isBlank()) return fallback;
+        try {
+            return Math.max(min, Integer.parseInt(raw.trim()));
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private void rejectAndClose(Socket socket, String remoteIp, String reason) {
+        events.onSecurityEvent("-", remoteIp, null, reason, ErrorCode.RATE_LIMITED.name());
+        try {
+            socket.setSoTimeout(300);
+            DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
+            ProtocolEnvelope.writeFrame(out, Response.error("-", ErrorCode.RATE_LIMITED, reason), maxFrameBytes);
+        } catch (IOException ignored) {
+        } finally {
+            try { socket.close(); } catch (IOException ignored) {}
+        }
+    }
+
+    private boolean tryAcquireIpSlot(String remoteIp) {
+        AtomicInteger counter = activePerIp.computeIfAbsent(remoteIp, k -> new AtomicInteger(0));
+        while (true) {
+            int cur = counter.get();
+            if (cur >= maxConnectionsPerIp) return false;
+            if (counter.compareAndSet(cur, cur + 1)) return true;
+        }
+    }
+
+    private void releaseIpSlot(String remoteIp) {
+        AtomicInteger counter = activePerIp.get(remoteIp);
+        if (counter != null && counter.decrementAndGet() <= 0) {
+            activePerIp.remove(remoteIp, counter);
+        }
+    }
+
     private void acceptLoop() {
         while (!closed) {
             Socket socket = null;
+            String remoteIp = "unknown";
+            boolean acquiredIp = false;
             try {
                 socket = listener.accept();
-                String remoteIp = socket.getInetAddress() != null ? socket.getInetAddress().getHostAddress() : "unknown";
+                remoteIp = socket.getInetAddress() != null ? socket.getInetAddress().getHostAddress() : "unknown";
                 if (activeSockets.size() >= maxConnections) {
-                    events.onSecurityEvent("-", remoteIp, null,
-                            "Từ chối kết nối: vượt giới hạn " + maxConnections + " kết nối đồng thời.",
-                            ErrorCode.RATE_LIMITED.name());
-                    try { socket.close(); } catch (IOException ignored) {}
+                    rejectAndClose(socket, remoteIp,
+                            "Từ chối kết nối: vượt giới hạn " + maxConnections + " kết nối đồng thời.");
                     continue;
                 }
-                socket.setSoTimeout(readTimeoutMs);
+                if (!tryAcquireIpSlot(remoteIp)) {
+                    rejectAndClose(socket, remoteIp,
+                            "Từ chối kết nối: vượt giới hạn " + maxConnectionsPerIp + " kết nối đồng thời từ cùng một IP.");
+                    continue;
+                }
+                acquiredIp = true;
+                socket.setSoTimeout(preAuthReadTimeoutMs);
                 socket.setTcpNoDelay(true);
                 activeSockets.add(socket);
                 Socket accepted = socket;
-                workers.execute(() -> handleClient(accepted));
+                String peerIp = remoteIp;
+                workers.execute(() -> handleClient(accepted, peerIp));
             } catch (RejectedExecutionException e) {
                 if (socket != null) {
                     activeSockets.remove(socket);
-                    try { socket.close(); } catch (IOException ignored) {}
+                    if (acquiredIp) releaseIpSlot(remoteIp);
+                    rejectAndClose(socket, remoteIp, "Hệ thống đang bận, vượt số luồng xử lý đồng thời.");
                 }
                 events.onServerError("-", "-", null, "SocketGateway", ErrorCode.INTERNAL_ERROR.name(),
                         "Hàng đợi worker Socket đã đầy, từ chối kết nối mới.", e);
             } catch (IOException e) {
                 if (socket != null) {
                     activeSockets.remove(socket);
+                    if (acquiredIp) releaseIpSlot(remoteIp);
                     try { socket.close(); } catch (IOException ignored) {}
                 }
                 if (!closed) {
@@ -134,11 +203,11 @@ public final class UnifiedSocketServer implements AutoCloseable {
         }
     }
 
-    private void handleClient(Socket socket) {
-        String remoteIp = socket.getInetAddress() != null ? socket.getInetAddress().getHostAddress() : "unknown";
+    private void handleClient(Socket socket, String remoteIp) {
         String clientId = sessionManager.registerConnection(socket);
         events.onClientConnected(clientId, remoteIp);
         boolean kicked = false;
+        boolean authenticated = false;
 
         try (socket) {
             DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
@@ -149,7 +218,7 @@ public final class UnifiedSocketServer implements AutoCloseable {
                 try {
                     request = ProtocolEnvelope.readFrame(in, Request.class, maxFrameBytes);
                 } catch (SocketTimeoutException timeout) {
-                    break; // Idle timeout
+                    break; // Pre-auth or idle timeout
                 } catch (IOException framingError) {
                     events.onSecurityEvent(clientId, remoteIp, null,
                             "Gói tin không hợp lệ: " + framingError.getMessage(),
@@ -167,6 +236,12 @@ public final class UnifiedSocketServer implements AutoCloseable {
                 }
 
                 Response response = dispatcher.dispatch(clientId, remoteIp, request);
+                if (!authenticated && response.success()
+                        && ("LOGIN".equals(request.action())
+                        || (request.sessionToken() != null && !request.sessionToken().isBlank()))) {
+                    authenticated = true;
+                    socket.setSoTimeout(readTimeoutMs);
+                }
                 ProtocolEnvelope.writeFrame(out, response, maxFrameBytes);
             }
         } catch (IOException e) {
@@ -176,6 +251,7 @@ public final class UnifiedSocketServer implements AutoCloseable {
                             && c.status() == ClientSessionManager.ConnectionStatus.KICKED);
         } finally {
             activeSockets.remove(socket);
+            releaseIpSlot(remoteIp);
             var snapshotBefore = sessionManager.listAllClients().stream()
                     .filter(c -> c.clientId().equals(clientId))
                     .findFirst()
