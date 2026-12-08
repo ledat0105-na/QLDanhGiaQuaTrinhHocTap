@@ -76,6 +76,9 @@ public final class RequestDispatcher {
     private volatile java.util.concurrent.Semaphore loginConcurrencyGuard =
             new java.util.concurrent.Semaphore(Math.max(8, Runtime.getRuntime().availableProcessors() * 2), true);
     private volatile long loginQueueTimeoutMs = 15_000L;
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.Deque<Long>> handshakeHits =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile int maxHandshakePerMinute = 120;
     private volatile AcademicSocketHandlers academicHandlers;
     private volatile WorkflowSocketHandlers workflowHandlers;
     private volatile OtpPasswordResetService otpResetService;
@@ -178,6 +181,11 @@ public final class RequestDispatcher {
         return this;
     }
 
+    public RequestDispatcher withHandshakeRateLimit(int maxPerMinute) {
+        this.maxHandshakePerMinute = Math.max(1, maxPerMinute);
+        return this;
+    }
+
     public RequestDispatcher withOtpResetService(OtpPasswordResetService otpResetService) {
         this.otpResetService = otpResetService;
         return this;
@@ -234,6 +242,13 @@ public final class RequestDispatcher {
         JsonNode payload = request.payload() == null ? json.createObjectNode() : request.payload();
 
         if ("PING".equals(action) || "HANDSHAKE".equals(action)) {
+            if (!allowHandshake(remoteIp)) {
+                events.onSecurityEvent(clientId, remoteIp, null,
+                        "Vượt giới hạn tần suất " + action + " chưa xác thực.", ErrorCode.RATE_LIMITED.name());
+                return finish(clientId, reqId, action, 0, null, startNs,
+                        Response.error(reqId, ErrorCode.RATE_LIMITED,
+                                "Quá nhiều yêu cầu kiểm tra kết nối. Vui lòng thử lại sau ít phút."));
+            }
             String clientVersion = text(payload, "clientVersion");
             boolean compatible = clientVersion.isBlank() || isVersionAtLeast(clientVersion, MIN_SUPPORTED_CLIENT_VERSION);
             Map<String, Object> info = new LinkedHashMap<>();
@@ -620,6 +635,11 @@ public final class RequestDispatcher {
                     throw new BusinessException("Mã định danh không hợp lệ (cần 8-16 ký tự hex).");
                 }
                 boolean revoked = sessionStore.revokeBySessionId(targetId, sessionId);
+                if (targetId != actor.accountId()) {
+                    events.onSecurityEvent("session-admin", "internal", actor.name(),
+                            "ADMIN_SESSION_REVOKE targetAccountId=" + targetId + " sessionId=" + sessionId + " revoked=" + revoked,
+                            "AUDIT");
+                }
                 yield Map.of("accountId", targetId, "sessionId", sessionId, "revoked", revoked);
             }
             case "SESSION_REVOKE_ALL" -> {
@@ -630,6 +650,11 @@ public final class RequestDispatcher {
                     throw new BusinessException("Không có quyền quản trị tài khoản khác.");
                 }
                 sessionStore.revokeAllForAccount(targetId);
+                if (targetId != actor.accountId()) {
+                    events.onSecurityEvent("session-admin", "internal", actor.name(),
+                            "ADMIN_SESSION_REVOKE_ALL targetAccountId=" + targetId,
+                            "AUDIT");
+                }
                 yield Map.of("accountId", targetId, "revokedAll", true);
             }
 
@@ -737,6 +762,23 @@ public final class RequestDispatcher {
             throw new IllegalArgumentException("Thiếu trường boolean bắt buộc: " + field);
         }
         return node.get(field).asBoolean();
+    }
+
+    private boolean allowHandshake(String remoteIp) {
+        String key = (remoteIp == null || remoteIp.isBlank()) ? "unknown" : remoteIp.trim();
+        long now = System.currentTimeMillis();
+        long cutoff = now - 60_000L;
+        java.util.Deque<Long> q = handshakeHits.computeIfAbsent(key, k -> new java.util.ArrayDeque<>());
+        synchronized (q) {
+            while (!q.isEmpty() && q.peekFirst() < cutoff) {
+                q.pollFirst();
+            }
+            if (q.size() >= maxHandshakePerMinute) {
+                return false;
+            }
+            q.addLast(now);
+            return true;
+        }
     }
 
     public static boolean isVersionAtLeast(String actual, String minimum) {

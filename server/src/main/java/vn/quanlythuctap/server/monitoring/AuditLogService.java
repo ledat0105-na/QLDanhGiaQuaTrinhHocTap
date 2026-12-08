@@ -21,8 +21,10 @@ import java.util.regex.Pattern;
  * and {@link MonitoringEngine} events, with strict redaction of passwords/tokens/secrets.
  */
 public final class AuditLogService {
+    private static final Pattern JSON_SECRET_STRING = Pattern.compile(
+            "(?i)(\"(?:password|passwd|mat_?khau|token|session_?token|reset_?token|secret|otp|authorization|cookie|api_?key)\"\\s*:\\s*\")([^\"]*)(\")");
     private static final Pattern SECRET_PAIR = Pattern.compile(
-            "(?i)(password|passwd|mat_?khau|token|secret|otp|authorization|cookie)\\s*[:=]\\s*([^,\\s;\"'}]+)");
+            "(?i)(password|passwd|mat_?khau|token|session_?token|reset_?token|secret|otp|authorization|cookie|api_?key)\\s*[:=]\\s*([^,\\s;\"'}]+)");
     private static final Pattern BEARER = Pattern.compile("(?i)(Bearer\\s+)[A-Za-z0-9._\\-+/=]+");
 
     public record AuditEntry(
@@ -175,11 +177,12 @@ public final class AuditLogService {
         return new AuditPage(List.copyOf(all.subList(fromIdx, toIdx)), total, page, pageSize, totalPages);
     }
 
-    /** Redacts any sensitive key=value or Bearer token substrings so secrets never leak to UI. */
+    /** Redacts any sensitive JSON fields (including nested), key=value pairs, or Bearer tokens. */
     public static String redact(String raw) {
         if (raw == null || raw.isEmpty()) return "";
-        String masked = SECRET_PAIR.matcher(raw).replaceAll("$1=***");
-        return BEARER.matcher(masked).replaceAll("$1***");
+        String masked = BEARER.matcher(raw).replaceAll("$1***");
+        masked = JSON_SECRET_STRING.matcher(masked).replaceAll("$1***$3");
+        return SECRET_PAIR.matcher(masked).replaceAll("$1=***");
     }
 
     private static LocalDate parseDate(String raw) throws BusinessException {

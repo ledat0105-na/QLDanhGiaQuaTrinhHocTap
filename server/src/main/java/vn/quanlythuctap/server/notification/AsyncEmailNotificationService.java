@@ -96,13 +96,27 @@ public final class AsyncEmailNotificationService implements AutoCloseable {
             skippedCount.incrementAndGet();
             return false;
         }
-        if (recipientEmail == null || recipientEmail.isBlank() || !recipientEmail.contains("@")) {
+        if (recipientEmail == null || recipientEmail.isBlank() || !recipientEmail.contains("@")
+                || containsHeaderInjection(recipientEmail)
+                || containsHeaderInjection(subject)
+                || containsHeaderInjection(fromAddress)) {
             skippedCount.incrementAndGet();
             return false;
         }
-        boolean offered = queue.offer(new EmailTask(recipientAccountId, recipientEmail.trim(), kind, subject, body, 1));
+        String safeSubject = subject == null ? "" : subject.trim();
+        String safeBody = vn.quanlythuctap.server.monitoring.AuditLogService.redact(body == null ? "" : body);
+        boolean offered = queue.offer(new EmailTask(recipientAccountId, recipientEmail.trim(), kind, safeSubject, safeBody, 1));
         if (!offered) skippedCount.incrementAndGet();
         return offered;
+    }
+
+    static boolean containsHeaderInjection(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\r' || c == '\n' || c == '\0') return true;
+        }
+        return false;
     }
 
     public long sentCount() { return sentCount.get(); }

@@ -1,5 +1,6 @@
 package vn.quanlythuctap.server.report;
 
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -29,8 +30,20 @@ import java.util.Set;
  * strict RBAC, and blank-cell != 0 semantics for grades.
  */
 public final class BulkExcelImportService {
-    public static final int MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+    public static final int MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB compressed
+    public static final long MAX_DECOMPRESSED_BYTES = 20L * 1024 * 1024; // 20 MB uncompressed (zip bomb guard)
+    public static final long MAX_ENTRY_BYTES = 10L * 1024 * 1024; // 10 MB per zip entry
+    public static final int MAX_ZIP_ENTRIES = 200;
+    public static final int MAX_SHEETS = 5;
+    public static final int MAX_COLUMNS = 50;
+    public static final int MAX_CELL_LENGTH = 500;
     public static final int MAX_ROWS = 1000;
+
+    static {
+        ZipSecureFile.setMinInflateRatio(0.01);
+        ZipSecureFile.setMaxEntrySize(MAX_ENTRY_BYTES);
+        ZipSecureFile.setMaxTextSize(5L * 1024 * 1024);
+    }
     private static final Set<String> STUDENT_IMPORT_ROLES = Set.of(
             "QUAN_TRI", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO"
     );
@@ -65,11 +78,17 @@ public final class BulkExcelImportService {
         int totalRows = 0;
         DataFormatter fmt = new DataFormatter();
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            if (wb.getNumberOfSheets() > MAX_SHEETS) {
+                throw new BusinessException("Tệp Excel vượt quá số trang tính tối đa (" + MAX_SHEETS + ").");
+            }
             Sheet sheet = wb.getNumberOfSheets() > 0 ? wb.getSheetAt(0) : null;
             if (sheet == null) throw new BusinessException("Tệp Excel không có trang tính nào.");
             for (int r = 1; r <= sheet.getLastRowNum(); r++) {
                 Row row = sheet.getRow(r);
                 if (isEmptyRow(row, fmt)) continue;
+                if (row.getLastCellNum() > MAX_COLUMNS) {
+                    throw new BusinessException("Dòng " + (r + 1) + " vượt quá số cột tối đa (" + MAX_COLUMNS + ").");
+                }
                 totalRows++;
                 if (totalRows > MAX_ROWS) {
                     throw new BusinessException("Số dòng vượt giới hạn tối đa " + MAX_ROWS + " dòng mỗi lần nhập.");
@@ -149,11 +168,17 @@ public final class BulkExcelImportService {
         DataFormatter fmt = new DataFormatter();
 
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            if (wb.getNumberOfSheets() > MAX_SHEETS) {
+                throw new BusinessException("Tệp Excel vượt quá số trang tính tối đa (" + MAX_SHEETS + ").");
+            }
             Sheet sheet = wb.getNumberOfSheets() > 0 ? wb.getSheetAt(0) : null;
             if (sheet == null) throw new BusinessException("Tệp Excel không có trang tính nào.");
             for (int r = 1; r <= sheet.getLastRowNum(); r++) {
                 Row row = sheet.getRow(r);
                 if (isEmptyRow(row, fmt)) continue;
+                if (row.getLastCellNum() > MAX_COLUMNS) {
+                    throw new BusinessException("Dòng " + (r + 1) + " vượt quá số cột tối đa (" + MAX_COLUMNS + ").");
+                }
                 totalRows++;
                 if (totalRows > MAX_ROWS) {
                     throw new BusinessException("Số dòng vượt giới hạn tối đa " + MAX_ROWS + " dòng mỗi lần nhập.");
@@ -235,7 +260,52 @@ public final class BulkExcelImportService {
         if (bytes.length == 0 || bytes.length > MAX_FILE_BYTES) {
             throw new BusinessException("Kích thước tệp Excel phải từ 1 byte đến 5 MB.");
         }
+        validateZipAndXmlSafety(bytes);
         return bytes;
+    }
+
+    static void validateZipAndXmlSafety(byte[] bytes) throws BusinessException {
+        long totalUncompressed = 0L;
+        int entryCount = 0;
+        byte[] buf = new byte[8192];
+        try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new ByteArrayInputStream(bytes))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                entryCount++;
+                if (entryCount > MAX_ZIP_ENTRIES) {
+                    throw new BusinessException("Tệp Excel chứa quá nhiều mục nén (nghi ngờ zip bomb).");
+                }
+                String name = entry.getName() == null ? "" : entry.getName().toLowerCase(java.util.Locale.ROOT);
+                boolean isXml = name.endsWith(".xml") || name.endsWith(".rels");
+                long entryBytes = 0L;
+                StringBuilder xmlHead = isXml ? new StringBuilder() : null;
+                int n;
+                while ((n = zis.read(buf)) > 0) {
+                    entryBytes += n;
+                    totalUncompressed += n;
+                    if (entryBytes > MAX_ENTRY_BYTES || totalUncompressed > MAX_DECOMPRESSED_BYTES) {
+                        throw new BusinessException("Dung lượng giải nén tệp Excel vượt giới hạn an toàn (ngăn zip bomb).");
+                    }
+                    if (xmlHead != null && xmlHead.length() < 4096) {
+                        xmlHead.append(new String(buf, 0, Math.min(n, 4096 - xmlHead.length()), java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+                if (xmlHead != null) {
+                    String upper = xmlHead.toString().toUpperCase(java.util.Locale.ROOT);
+                    if (upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY")) {
+                        throw new BusinessException("Tệp Excel chứa khai báo XML không an toàn (DOCTYPE/ENTITY).");
+                    }
+                }
+                zis.closeEntry();
+            }
+        } catch (BusinessException be) {
+            throw be;
+        } catch (Exception e) {
+            throw new BusinessException("Tệp Excel không phải định dạng .xlsx hợp lệ.");
+        }
+        if (entryCount == 0) {
+            throw new BusinessException("Tệp Excel không hợp lệ hoặc rỗng.");
+        }
     }
 
     private static boolean isEmptyRow(Row row, DataFormatter fmt) {
@@ -257,6 +327,10 @@ public final class BulkExcelImportService {
             return "";
         }
         String val = fmt.formatCellValue(cell).trim();
+        if (val.length() > MAX_CELL_LENGTH) {
+            errors.add(new RowError(excelRow, field, "Độ dài giá trị vượt giới hạn tối đa " + MAX_CELL_LENGTH + " ký tự."));
+            return "";
+        }
         if (isFormulaInjection(val)) {
             errors.add(new RowError(excelRow, field, "Giá trị bắt đầu bằng ký tự công thức không hợp lệ (=, +, @)."));
             return "";
