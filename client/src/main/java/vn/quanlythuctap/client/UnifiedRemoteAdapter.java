@@ -6,6 +6,7 @@ import vn.quanlythuctap.api.InternshipRemote;
 import vn.quanlythuctap.api.socket.ProtocolEnvelope;
 import vn.quanlythuctap.api.socket.ProtocolEnvelope.Response;
 import vn.quanlythuctap.api.socket.UnifiedSocketClient;
+import vn.quanlythuctap.client.ui.SwingErrorMessages;
 
 import java.io.IOException;
 import java.rmi.RemoteException;
@@ -32,8 +33,10 @@ final class UnifiedRemoteAdapter implements InternshipRemote, AutoCloseable {
                     "password", password == null ? "" : new String(password)
             ));
             return json.treeToValue(resp.payload(), Session.class);
+        } catch (BusinessException e) {
+            throw new BusinessException(SwingErrorMessages.toFriendlyMessage(e));
         } catch (IOException e) {
-            throw new RemoteException("Không thể kết nối tới Server Socket: " + e.getMessage(), e);
+            throw new RemoteException(SwingErrorMessages.toFriendlyMessage(e), e);
         } finally {
             if (password != null) Arrays.fill(password, '\0');
         }
@@ -128,8 +131,10 @@ final class UnifiedRemoteAdapter implements InternshipRemote, AutoCloseable {
         try {
             Response resp = socket.send(action, token, payload);
             return json.treeToValue(resp.payload(), responseType);
+        } catch (BusinessException e) {
+            throw new BusinessException(SwingErrorMessages.toFriendlyMessage(e));
         } catch (IOException e) {
-            throw new RemoteException("Mất kết nối hoặc lỗi truyền tải Socket: " + e.getMessage(), e);
+            throw new RemoteException(SwingErrorMessages.toFriendlyMessage(e), e);
         }
     }
 
