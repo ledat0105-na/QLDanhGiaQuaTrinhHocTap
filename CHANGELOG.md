@@ -83,3 +83,10 @@ Mọi thay đổi quan trọng trên nhánh nâng cấp chuẩn sản phẩm `up
 - **`UnifiedSocketServer`:** Thay `ArrayBlockingQueue(128)` bằng `SynchronousQueue` (`maxPoolSize=maxConnections=200`), loại bỏ hoàn toàn lỗi kẹt từ client persistent thứ 33 (`0.00%` lỗi ở 100 client đồng thời, thông lượng đọc/ghi tăng 10–14×, RAM container `app` giảm 74%).
 - **Bảo vệ CPU `LOGIN`:** Bổ sung semaphore giới hạn số yêu cầu xác thực đồng thời (giữ nguyên `BCRYPT_COST = 12`).
 - **Rà bảo mật 4a–4g (`NewFeaturesSecurityAuditTest`):** Chống zip-bomb (`ZipSecureFile` + giới hạn dung lượng giải nén 20 MB), chặn XXE (`DOCTYPE`/`ENTITY`), giới hạn số sheet/cột/độ dài ô Excel; chống CR/LF header injection & che bí mật nội dung email; che bí mật JSON lồng nhau và sửa thứ tự redaction `Bearer` trong `AuditLogService`; ghi audit log khi `QUAN_TRI` thu hồi phiên tài khoản khác; giới hạn tần suất `HANDSHAKE`/`PING` chưa xác thực theo IP.
+
+
+### Đợt Hardening kết nối, XXE & đo tải có kiểm soát (2026-12-08)
+- **Kiểm kê DB & chống rò kết nối (`docs/DB_CONNECTIONS.md`, `DbConnectionPoolTest`):** Xác nhận 100% lớp Store/DAO/Repo dùng chung 1 pool HikariCP (`32 << 151` MySQL `max_connections`) và kiểm chứng trả kết nối khi transaction lỗi trên MySQL 8.0.40 thật.
+- **Chống cạn kiệt kết nối trước xác thực (`UnifiedSocketServer`, `SocketConnectionHardeningTest`):** Pre-auth read timeout (`10s`), giới hạn kết nối/IP trực tiếp (`120/IP`), từ chối gọn bằng khung `RATE_LIMITED`, test 250 kết nối im lặng không rò luồng & hồi quy 100 client persistent.
+- **XXE đa mã hóa & NAT handshake:** Kiểm tra nội dung XML đã giải nén UTF-8/UTF-16LE/BE bằng `SAXParserFactory` tắt `DOCTYPE`/`ENTITY`; nâng giới hạn `HANDSHAKE`/`PING` lên `300/phút/IP` kèm `UnifiedSocketClient.handshakeWithBackoff`.
+- **Cố định JVM & đo tải minh bạch (`Dockerfile`, `docs/LOAD_TEST_REPORT.md`):** Khóa `JAVA_TOOL_OPTIONS="-Xms256m -Xmx512m"`, đo 10/50/100 persistent có kiểm soát RAM rảnh/sau tải và ghi rõ hạn chế đo chung máy.

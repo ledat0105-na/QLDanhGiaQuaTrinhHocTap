@@ -104,3 +104,13 @@ Dừng và dọn container/volume của dự án: `docker compose down -v`.
 - **Đo tải tách kịch bản & sửa đúng 3 nút thắt (`docs/LOAD_TEST_REPORT.md`):** Thêm HikariCP `5.1.0` (`DbConnectionPool`), sửa lỗi kẹt 32 client persistent trong `UnifiedSocketServer` (`SynchronousQueue`), và thêm giới hạn đồng thời `LOGIN` giữ nguyên `BCRYPT_COST = 12`. Trên Docker Compose MySQL 8.0.40 + TLS `9443`: 100 client persistent đạt **0.00% lỗi**, ĐỌC tăng **~14×** (`617–688 rps`, p50 `89–93 ms`), GHI tăng **~12×** (`1,436–1,683 rps`, p50 `31–44 ms`), RAM container `app` giảm **74%** (`1.161 GiB → 305.8 MiB`).
 - **Rà bảo mật các tính năng mới (`NewFeaturesSecurityAuditTest` 6/6 PASS):** Chống zip-bomb/XXE và giới hạn sheet/cột/ô khi nhập Excel; kiểm phạm vi server khi xuất báo cáo; kiểm chủ sở hữu & ghi audit log khi admin thu hồi phiên; chống CR/LF header injection & che bí mật email; che bí mật JSON lồng nhau trong Audit Log; giới hạn tần suất `HANDSHAKE`/`PING`; xác nhận `OPS_METRICS` chỉ `QUAN_TRI` và 0 PII.
 - **Kiểm chứng cuối:** `clean build` + 2 Swing UI smokes **69/69 JUnit PASSED** + **2/2 Swing UI smokes PASSED** (`64.7%` server LINE coverage), `docker compose build/up/healthcheck/down` **exit 0**, `controller/` và `static/` **0 file thay đổi**. Xem `docs/MORNING_REPORT.md`.
+
+
+---
+
+## Bổ sung Đợt Hardening kết nối, XXE & đo tải có kiểm soát (2026-12-08)
+
+- **DB Pool & ngân sách (`docs/DB_CONNECTIONS.md`, `DbConnectionPoolTest`):** 100% 13 lớp truy cập DB đi qua 1 pool HikariCP dùng chung (`32 << 151` MySQL `max_connections`), kiểm chứng trả kết nối khi giao dịch ném ngoại lệ trên MySQL 8.0.40 thật.
+- **Chống cạn kiệt kết nối (`UnifiedSocketServer`, `SocketConnectionHardeningTest`):** Pre-auth timeout (`10s`), giới hạn kết nối/IP trực tiếp (`120/IP`), từ chối gọn `RATE_LIMITED`, test 250 kết nối im lặng không rò luồng và test hồi quy 100 client persistent.
+- **XXE UTF-8/UTF-16 & NAT Handshake:** `BulkExcelImportService` kiểm tra nội dung XML đã giải nén với `SAXParserFactory` tắt `DOCTYPE`/`ENTITY` (UTF-8/UTF-16LE/BE); ngưỡng `HANDSHAKE`/`PING` = `300/phút/IP` + `UnifiedSocketClient.handshakeWithBackoff`.
+- **Kiểm chứng cuối:** **73/73 JUnit PASSED** + **2/2 Swing UI smokes PASSED** (`65.0%` JaCoCo `:server` LINE), `docker compose build/up/healthcheck/down` (`-Xms256m -Xmx512m`) **exit 0**, `controller/` và `static/` **0 file thay đổi**.
