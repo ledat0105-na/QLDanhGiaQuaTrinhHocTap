@@ -232,7 +232,7 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
   - `62f89e1`: Script sao lưu định kỳ (`scripts/scheduled-backup.ps1`, `scripts/scheduled-backup.sh`) & hướng dẫn Windows Task Scheduler / Linux Cron.
   - `6989fd0`: Đo tải thực tế trên Docker Compose (`mysql:8.0.40` + `app` TLS `9443`) ở 10/50/100 kết nối đồng thời: **0.00% lỗi**, `p50 = 242–330 ms`, `1,986` truy vấn DB (`0` slow query), xem `docs/LOAD_TEST_REPORT.md`.
 - **GĐ 4 (4.1–4.3) hoàn tất:**
-  - `239d344`: Tách `MysqlDossierWorkflowDao` (629 dòng không trống, 92.1% LINE coverage) khỏi `MysqlStore` (`1,807` → `521` dòng không trống, 84.7% LINE coverage).
+  - `239d344`: Tách `MysqlDossierWorkflowDao` (629 dòng không trống, 92.1% LINE coverage) khỏi `MysqlStore` (`1,513` dòng không trống theo `docs/BASELINE.md` → `521` dòng không trống, 84.7% LINE coverage; cách đo: đếm dòng khác rỗng `Trim() -ne ""`).
   - `5343fe6`: Cập nhật `docs/CHANNEL_CONSOLIDATION.md`.
 - **GĐ 5 kiểm chứng cuối:**
   - `.\gradlew.bat clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` → **EXIT 0 (`BUILD SUCCESSFUL in 6m 12s`)**, **62/62 JUnit tests PASSED**, **2/2 Swing UI smokes PASSED**, JaCoCo `:server` LINE **64.4%**.

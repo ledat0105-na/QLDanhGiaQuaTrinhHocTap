@@ -57,7 +57,7 @@ git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/co
 | Độ phủ LINE `RequestDispatcher` | `0.0%` | **84.0%** |
 | Độ phủ LINE `SocketEvidenceTransferService` | Chưa có | **82.6%** |
 | Độ phủ LINE `AcademicSocketHandlers` / `WorkflowSocketHandlers` | `0.0%` | **76.1%** / **73.0%** |
-| `MysqlStore.java` (số dòng **không tính dòng trống**) | `1,807` dòng | **521 dòng** (tách `MysqlAccountStudentOrgDao` 339, `MysqlCreditNotificationDao` 360, `MysqlDossierWorkflowDao` 629) |
+| `MysqlStore.java` (số dòng **không tính dòng trống**, đếm `Trim() -ne ""` khớp `docs/BASELINE.md`) | `1,513` dòng | **521 dòng** (tách `MysqlAccountStudentOrgDao` 339, `MysqlCreditNotificationDao` 360, `MysqlDossierWorkflowDao` 629) |
 | Tổng số commit trên `upgrade/quality` kể từ baseline | `0` | **56+ commit** (Conventional Commits) |
 
 ---
