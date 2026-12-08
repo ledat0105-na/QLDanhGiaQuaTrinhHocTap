@@ -90,3 +90,15 @@ git log --oneline ba9721c..HEAD
 # git push origin v1.0.0-rc1
 # gh pr create --base hailn --head upgrade/quality --title "Nâng cấp sản phẩm Swing + Unified TLS Socket 9443" --body-file docs/PR_DESCRIPTION.md
 ```
+
+
+---
+
+## Bổ sung Đợt 3: Mạng Docker, Thông báo lỗi Swing & Soak Test 30 phút (2026-12-08)
+
+| Mục | Kết quả thật | Tài liệu / Commit |
+|---|---|---|
+| **1. IP nguồn trong Docker Compose & `TRUSTED_PROXIES`** | Đo thật từ `/app/logs/monitoring-events.log`: Host → `172.18.0.1` (gateway `172.18.0.0/16`), container khác → `172.18.0.4`, healthcheck nội bộ → `127.0.0.1`. Đã thêm `TRUSTED_PROXIES` an toàn (mặc định không tin header) cho cả `UnifiedSocketServer` và `HANDSHAKE`/`PING` + test 3/3 PASS | [DEPLOYMENT_NETWORK.md](DEPLOYMENT_NETWORK.md) (`1d9eb54`) |
+| **2. Thông báo thân thiện trên Swing** | Thêm `SwingErrorMessages` cho `RATE_LIMITED`, `"hệ thống đang bận"`, và hết thời gian chờ kết nối DB (`HikariPool`/timeout); tích hợp `UnifiedRemoteAdapter` + kiểm chứng UI trên EDT qua `FriendlyErrorUiSmokeTest` (PASS trong `:client:test`) | `0f441a7` |
+| **3. Soak Test 30 phút (50 client persistent đọc/ghi)** | **`342,324` request (`0` lỗi), `2,633,508` truy vấn MySQL 8**, luồng JVM phẳng `62–63`, heap răng cưa `22–155 / 512 MB`, `poolActive = 0–6` (quay về `0`, `permits = 32/32`), RSS ổn định `375.2 MiB` → **0 dấu hiệu rò rỉ** | [LOAD_TEST_REPORT.md](LOAD_TEST_REPORT.md) (`a52ddcf`) |
+| **4. Kiểm chứng cuối** | `clean build` + **74/74 server JUnit + 1/1 client UI smoke JUnit + 2/2 Swing UI smokes PASSED** (`BUILD SUCCESSFUL in 6m 43s`, JaCoCo `:server` LINE **65.0%**), `docker compose up/healthcheck/down` (**External TLS SocketHealthCheck exit=0**), `controller/` & `static/` **0 file thay đổi** | Commit chốt này |
