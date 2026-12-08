@@ -278,7 +278,7 @@ public final class BulkExcelImportService {
                 String name = entry.getName() == null ? "" : entry.getName().toLowerCase(java.util.Locale.ROOT);
                 boolean isXml = name.endsWith(".xml") || name.endsWith(".rels");
                 long entryBytes = 0L;
-                StringBuilder xmlHead = isXml ? new StringBuilder() : null;
+                java.io.ByteArrayOutputStream xmlOut = isXml ? new java.io.ByteArrayOutputStream() : null;
                 int n;
                 while ((n = zis.read(buf)) > 0) {
                     entryBytes += n;
@@ -286,15 +286,12 @@ public final class BulkExcelImportService {
                     if (entryBytes > MAX_ENTRY_BYTES || totalUncompressed > MAX_DECOMPRESSED_BYTES) {
                         throw new BusinessException("Dung lượng giải nén tệp Excel vượt giới hạn an toàn (ngăn zip bomb).");
                     }
-                    if (xmlHead != null && xmlHead.length() < 4096) {
-                        xmlHead.append(new String(buf, 0, Math.min(n, 4096 - xmlHead.length()), java.nio.charset.StandardCharsets.UTF_8));
+                    if (xmlOut != null) {
+                        xmlOut.write(buf, 0, n);
                     }
                 }
-                if (xmlHead != null) {
-                    String upper = xmlHead.toString().toUpperCase(java.util.Locale.ROOT);
-                    if (upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY")) {
-                        throw new BusinessException("Tệp Excel chứa khai báo XML không an toàn (DOCTYPE/ENTITY).");
-                    }
+                if (xmlOut != null && xmlOut.size() > 0) {
+                    validateDecompressedXml(xmlOut.toByteArray());
                 }
                 zis.closeEntry();
             }
@@ -306,6 +303,38 @@ public final class BulkExcelImportService {
         if (entryCount == 0) {
             throw new BusinessException("Tệp Excel không hợp lệ hoặc rỗng.");
         }
+    }
+
+    private static void validateDecompressedXml(byte[] xmlBytes) throws BusinessException {
+        java.nio.charset.Charset cs = detectXmlCharset(xmlBytes);
+        String upper = new String(xmlBytes, cs).toUpperCase(java.util.Locale.ROOT);
+        if (upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY")) {
+            throw new BusinessException("Tệp Excel chứa khai báo XML không an toàn (DOCTYPE/ENTITY).");
+        }
+        try {
+            javax.xml.parsers.SAXParserFactory spf = javax.xml.parsers.SAXParserFactory.newInstance();
+            spf.setNamespaceAware(true);
+            spf.setXIncludeAware(false);
+            spf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            spf.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            spf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            spf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            spf.newSAXParser().parse(new ByteArrayInputStream(xmlBytes), new org.xml.sax.helpers.DefaultHandler());
+        } catch (Exception e) {
+            throw new BusinessException("Tệp Excel chứa XML không hợp lệ hoặc khai báo DOCTYPE/ENTITY bị cấm.");
+        }
+    }
+
+    private static java.nio.charset.Charset detectXmlCharset(byte[] b) {
+        if (b.length >= 2) {
+            int b0 = b[0] & 0xFF;
+            int b1 = b[1] & 0xFF;
+            if (b0 == 0xFE && b1 == 0xFF) return java.nio.charset.StandardCharsets.UTF_16BE;
+            if (b0 == 0xFF && b1 == 0xFE) return java.nio.charset.StandardCharsets.UTF_16LE;
+            if (b0 == 0x00 && b1 == '<') return java.nio.charset.StandardCharsets.UTF_16BE;
+            if (b0 == '<' && b1 == 0x00) return java.nio.charset.StandardCharsets.UTF_16LE;
+        }
+        return java.nio.charset.StandardCharsets.UTF_8;
     }
 
     private static boolean isEmptyRow(Row row, DataFormatter fmt) {

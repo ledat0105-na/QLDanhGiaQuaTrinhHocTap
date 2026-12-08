@@ -74,16 +74,44 @@ class NewFeaturesSecurityAuditTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("zip bomb");
 
-        // 2. XXE payload inside XML entry
-        ByteArrayOutputStream xxeOut = new ByteArrayOutputStream();
-        try (ZipOutputStream zos = new ZipOutputStream(xxeOut)) {
-            zos.putNextEntry(new ZipEntry("xl/workbook.xml"));
-            zos.write("<?xml version=\"1.0\"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><workbook/>"
+        // 2a. XXE payload inside sheet XML (UTF-8)
+        ByteArrayOutputStream xxeUtf8Out = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(xxeUtf8Out)) {
+            zos.putNextEntry(new ZipEntry("xl/worksheets/sheet1.xml"));
+            zos.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><worksheet/>"
                     .getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
-        String xxeB64 = Base64.getEncoder().encodeToString(xxeOut.toByteArray());
-        assertThatThrownBy(() -> svc.importStudents(admin, xxeB64, false))
+        String xxeUtf8B64 = Base64.getEncoder().encodeToString(xxeUtf8Out.toByteArray());
+        assertThatThrownBy(() -> svc.importStudents(admin, xxeUtf8B64, false))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("DOCTYPE/ENTITY");
+
+        // 2b. XXE payload inside sheet XML (UTF-16LE with BOM)
+        ByteArrayOutputStream xxeUtf16LeOut = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(xxeUtf16LeOut)) {
+            zos.putNextEntry(new ZipEntry("xl/worksheets/sheet1.xml"));
+            zos.write(new byte[]{(byte) 0xFF, (byte) 0xFE});
+            zos.write("<?xml version=\"1.0\" encoding=\"UTF-16\"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><worksheet/>"
+                    .getBytes(StandardCharsets.UTF_16LE));
+            zos.closeEntry();
+        }
+        String xxeUtf16LeB64 = Base64.getEncoder().encodeToString(xxeUtf16LeOut.toByteArray());
+        assertThatThrownBy(() -> svc.importStudents(admin, xxeUtf16LeB64, false))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("DOCTYPE/ENTITY");
+
+        // 2c. XXE payload inside sheet XML (UTF-16BE with BOM)
+        ByteArrayOutputStream xxeUtf16BeOut = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(xxeUtf16BeOut)) {
+            zos.putNextEntry(new ZipEntry("xl/worksheets/sheet1.xml"));
+            zos.write(new byte[]{(byte) 0xFE, (byte) 0xFF});
+            zos.write("<?xml version=\"1.0\" encoding=\"UTF-16\"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><worksheet/>"
+                    .getBytes(StandardCharsets.UTF_16BE));
+            zos.closeEntry();
+        }
+        String xxeUtf16BeB64 = Base64.getEncoder().encodeToString(xxeUtf16BeOut.toByteArray());
+        assertThatThrownBy(() -> svc.importStudents(admin, xxeUtf16BeB64, false))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("DOCTYPE/ENTITY");
 
@@ -289,6 +317,14 @@ class NewFeaturesSecurityAuditTest {
             String metricsJson = ProtocolEnvelope.mapper().writeValueAsString(admMetrics.payload());
             assertThat(metricsJson).doesNotContain("demo01").doesNotContain("demo_admin")
                     .doesNotContain("@").doesNotContain("10.0.0.").doesNotContain(admin.token());
+
+            // 4c: 100 clients behind same NAT IP connecting within 10s must NOT be falsely rate-limited under default (300/min)
+            RequestDispatcher defaultDispatcher = new RequestDispatcher(core, docSvc, gradeSvc, sessions, monitoring);
+            for (int i = 0; i < 100; i++) {
+                Response natResp = defaultDispatcher.dispatch("nat-" + i, "192.168.50.1",
+                        Request.of("HANDSHAKE", "", Map.of("clientVersion", "1.0.0")));
+                assertThat(natResp.success()).as("NAT client #" + i + " must succeed").isTrue();
+            }
         }
     }
 }

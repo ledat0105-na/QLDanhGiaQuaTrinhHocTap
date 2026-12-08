@@ -146,6 +146,37 @@ public final class UnifiedSocketClient implements AutoCloseable {
         return socket != null && socket.isConnected() && !socket.isClosed();
     }
 
+    /**
+     * Performs an unauthenticated HANDSHAKE with bounded exponential backoff if the server
+     * responds with RATE_LIMITED (e.g., burst behind a shared NAT IP).
+     */
+    public Response handshakeWithBackoff(String clientVersion, int maxAttempts, long initialBackoffMs)
+            throws IOException, BusinessException {
+        int attempts = Math.max(1, maxAttempts);
+        long delayMs = Math.max(50L, initialBackoffMs);
+        BusinessException lastBiz = null;
+        for (int i = 0; i < attempts; i++) {
+            try {
+                return send("HANDSHAKE", "", java.util.Map.of("clientVersion", clientVersion == null ? "" : clientVersion));
+            } catch (BusinessException be) {
+                lastBiz = be;
+                String msg = be.getMessage() == null ? "" : be.getMessage().toLowerCase(java.util.Locale.ROOT);
+                boolean rateLimited = msg.contains("quá nhiều") || msg.contains("rate") || msg.contains("bận");
+                if (!rateLimited || i + 1 >= attempts) {
+                    throw be;
+                }
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw be;
+                }
+                delayMs = Math.min(delayMs * 2L, 5_000L);
+            }
+        }
+        throw lastBiz != null ? lastBiz : new BusinessException("Không thể kiểm tra kết nối tới server.");
+    }
+
     private void openSocket() throws IOException {
         closeSocketQuietly();
         Socket s = socketFactory.createSocket();
