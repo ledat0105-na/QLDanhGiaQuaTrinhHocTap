@@ -213,3 +213,28 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 
 
 
+
+
+---
+
+## Cập nhật chạy tự động qua đêm (GĐ 2 – GĐ 5, 2026-12-08)
+
+- **GĐ 2 (2.1–2.6) hoàn tất:**
+  - `75ce656`: Xuất báo cáo PDF (font Unicode tiếng Việt) & Excel (chống formula injection) qua `REPORT_EXPORT` (`ReportExportService`, `ReportExportHelper`, `WorkflowWindow`).
+  - `baa13ee`: Audit Log cho `QUAN_TRI` (`AUDIT_LOG_LIST`, `AuditLogService` đọc MySQL `lich_su_xu_ly` + `MonitoringEngine`, `AuditLogWindow`).
+  - `e563160`: Thông báo Email bất đồng bộ (`AsyncEmailNotificationService`, mặc định tắt, retry, opt-out `EMAIL_PREF_GET`/`SET`, test GreenMail).
+  - `651ac72`: Dashboard Lãnh đạo & Khoa (`EXECUTIVE_DASHBOARD`, `ExecutiveDashboardService`, `ExecutiveDashboardWindow` với biểu đồ cột Swing `Graphics2D`).
+  - `42d595f`: Nhập Excel hàng loạt sinh viên & điểm (`IMPORT_STUDENTS_EXCEL`, `IMPORT_GRADES_EXCEL`, preview + atomic commit + chống formula injection + phân biệt ô trống ≠ 0).
+  - `1217ff0`: Quản lý phiên đăng nhập (`SESSIONS_LIST`, `SESSION_REVOKE`, `SESSION_REVOKE_ALL`, `SessionManagementWindow`, không bao giờ lộ token thô hay full hash).
+- **GĐ 3 (3.1–3.5) hoàn tất:**
+  - `9e11f34`: Script đóng gói Swing client `jpackage` (`scripts/build-client-installer.ps1`, kiểm chứng thật `--type app-image` trên JDK 17.0.21.1).
+  - `95665f4`: Handshake kiểm tra tương thích phiên bản client (`HANDSHAKE`/`PING`) + chỉ số vận hành `OPS_METRICS` (`QUAN_TRI` only, qua socket JSON, không mở cổng HTTP).
+  - `62f89e1`: Script sao lưu định kỳ (`scripts/scheduled-backup.ps1`, `scripts/scheduled-backup.sh`) & hướng dẫn Windows Task Scheduler / Linux Cron.
+  - `6989fd0`: Đo tải thực tế trên Docker Compose (`mysql:8.0.40` + `app` TLS `9443`) ở 10/50/100 kết nối đồng thời: **0.00% lỗi**, `p50 = 242–330 ms`, `1,986` truy vấn DB (`0` slow query), xem `docs/LOAD_TEST_REPORT.md`.
+- **GĐ 4 (4.1–4.3) hoàn tất:**
+  - `239d344`: Tách `MysqlDossierWorkflowDao` (629 dòng không trống, 92.1% LINE coverage) khỏi `MysqlStore` (`1,807` → `521` dòng không trống, 84.7% LINE coverage).
+  - `5343fe6`: Cập nhật `docs/CHANNEL_CONSOLIDATION.md`.
+- **GĐ 5 kiểm chứng cuối:**
+  - `.\gradlew.bat clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` → **EXIT 0 (`BUILD SUCCESSFUL in 6m 12s`)**, **62/62 JUnit tests PASSED**, **2/2 Swing UI smokes PASSED**, JaCoCo `:server` LINE **64.4%**.
+  - `git diff --stat 3f6ce5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller server/src/main/resources/static` → **EMPTY (0 files changed)**.
+  - Báo cáo tổng hợp buổi sáng: `docs/MORNING_REPORT.md`.

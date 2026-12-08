@@ -86,3 +86,12 @@ Dừng và dọn container/volume của dự án: `docker compose down -v`.
 - [ ] Mở `GradeClientMain` và `DocumentClientMain` kết nối cổng `9443`, kiểm tra nhập điểm (0 vs ô trống, tổng 7.60) và ký đề cương 3 bên.
 - [ ] Chạy thử nâng cấp 1 bản sao database MySQL cũ bằng `FLYWAY_BASELINE_ON_MIGRATE=true` theo `docs/FLYWAY_UPGRADE.md`.
 - [ ] Kiểm tra `APP_ENV=PRODUCTION` với `TLS_ENABLED=false` bị chặn khởi động đúng kỳ vọng (`ProductionSafetyGuard`).
+
+
+---
+
+## Bổ sung Giai đoạn 2 – 5 (2026-12-08)
+
+- **Tính năng sản phẩm trên Swing + Socket 9443:** Xuất báo cáo PDF (tiếng Việt) & Excel (`REPORT_EXPORT`), màn hình Audit Log (`AUDIT_LOG_LIST` + `AuditLogWindow`), thông báo Email bất đồng bộ (`AsyncEmailNotificationService` tắt mặc định, test GreenMail), Dashboard Lãnh đạo & Khoa (`EXECUTIVE_DASHBOARD` + `ExecutiveDashboardWindow`), nhập Excel hàng loạt (`IMPORT_STUDENTS_EXCEL` / `IMPORT_GRADES_EXCEL`), quản lý phiên đăng nhập không lộ token (`SESSIONS_LIST` / `SESSION_REVOKE` / `SESSION_REVOKE_ALL` + `SessionManagementWindow`).
+- **Vận hành & đo tải:** Đóng gói `jpackage` (`scripts/build-client-installer.ps1`), handshake tương thích phiên bản client (`HANDSHAKE`), chỉ số vận hành `OPS_METRICS` (admin-only JSON qua socket), script sao lưu định kỳ Windows/Linux (`scripts/scheduled-backup.*`), đo tải thực tế trên Docker Compose (`mysql:8.0.40` + TLS `9443`) ở 10/50/100 kết nối đồng thời (`0.00%` lỗi, `docs/LOAD_TEST_REPORT.md`).
+- **Kiến trúc & kiểm chứng cuối:** Tách `MysqlDossierWorkflowDao` khỏi `MysqlStore` (`521` dòng không trống, DAO mới `92.1%` LINE coverage); `clean build` + 2 Swing UI smokes **62/62 JUnit PASSED** + **2/2 Swing UI smokes PASSED** (`64.4%` server LINE coverage); `controller/` và `static/` **0 file thay đổi** kể từ `3f6ce5f`. Xem chi tiết tại `docs/MORNING_REPORT.md`.

@@ -65,3 +65,14 @@ Mọi thay đổi quan trọng trên nhánh nâng cấp chuẩn sản phẩm `up
 - Báo cáo baseline [docs/BASELINE.md](docs/BASELINE.md) và tiến độ [docs/PROGRESS.md](docs/PROGRESS.md).
 - Sửa `RmiSmoke`, đặt `INTERNSHIP_PASS_THRESHOLD=5.0` cho task `workflowSlideSmoke`, thêm `scripts/run-smokes.ps1` đọc mã thoát Gradle thật.
 - Thêm JUnit 5, AssertJ, JaCoCo, bộ unit/smoke test lõi và GitHub Actions CI + OWASP weekly check.
+
+
+### Giai đoạn 2 – 4 (Bổ sung hoàn thiện Swing + Unified Socket 9443 + Vận hành)
+- **Báo cáo PDF/Excel (`REPORT_EXPORT`):** Xuất báo cáo hồ sơ, bảng điểm, bàn giao ra PDF (nhúng font tiếng Việt) và Excel `.xlsx` (chống formula injection) tích hợp trong `WorkflowWindow`.
+- **Audit Log (`AUDIT_LOG_LIST`):** Màn hình `AuditLogWindow` dành riêng `QUAN_TRI` truy vấn `lich_su_xu_ly` trên MySQL 8 và bộ đệm `MonitoringEngine`, có lọc, phân trang và che bí mật.
+- **Email bất đồng bộ:** `AsyncEmailNotificationService` (tắt mặc định `EMAIL_NOTIFICATIONS_ENABLED=false`), hàng đợi giới hạn, retry có backoff, opt-out từng tài khoản (`EMAIL_PREF_GET`/`SET`), kiểm thử bằng GreenMail.
+- **Dashboard Lãnh đạo & Khoa (`EXECUTIVE_DASHBOARD`):** `ExecutiveDashboardWindow` hiển thị KPI, biểu đồ cột thuần Swing `Graphics2D`, và bảng so sánh các đợt thực tập theo phạm vi vai trò/khoa.
+- **Nhập Excel hàng loạt (`IMPORT_STUDENTS_EXCEL`, `IMPORT_GRADES_EXCEL`):** Giới hạn 5 MB / 1.000 dòng, chế độ xem trước (`commit=false`), ghi nguyên tử (`commit=true`), chặn formula injection và phân biệt ô trống ≠ 0 điểm.
+- **Quản lý phiên (`SESSIONS_LIST`, `SESSION_REVOKE`, `SESSION_REVOKE_ALL`):** `SessionManagementWindow` cho phép tự thu hồi hoặc Admin thu hồi phiên theo mã rút gọn 12 ký tự hex (không bao giờ lộ token thô).
+- **Vận hành & Hiệu năng:** Script đóng gói `jpackage` (`scripts/build-client-installer.ps1`), kiểm tra tương thích phiên bản (`HANDSHAKE`), chỉ số vận hành `OPS_METRICS`, script sao lưu tự động (`scripts/scheduled-backup.ps1`/`.sh`), báo cáo đo tải thực tế Docker Compose MySQL 8 ở 10/50/100 kết nối đồng thời (`docs/LOAD_TEST_REPORT.md`).
+- **Tái cấu trúc DAO:** Tách `MysqlDossierWorkflowDao` khỏi `MysqlStore` (giảm `MysqlStore.java` xuống còn 521 dòng không trống, 92.1% LINE coverage trên DAO mới).
