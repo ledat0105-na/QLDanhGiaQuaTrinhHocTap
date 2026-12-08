@@ -184,4 +184,48 @@ class SocketOperationsTest {
             assertThat(rateLimited).isGreaterThanOrEqualTo(1);
         }
     }
+
+    @Test
+    void attackerWrongLoginsFromOneIpDoNotBlockLegitimateUserAndBcryptCostStays12(@TempDir Path tempDir) throws Exception {
+        // Verify BCrypt cost remains 12 (never lowered)
+        assertThat(vn.quanlythuctap.server.model.Passwords.encode("Demo@12345".toCharArray())).startsWith("$2a$12$");
+
+        DemoStore store = new DemoStore();
+        ObjectMapper json = new ObjectMapper();
+        InternshipController core = new InternshipController(store);
+        DocumentService docSvc = new DocumentService(store, store.documents());
+        GradeService gradeSvc = new GradeService(store, new GradeRepository(json, null, null, null));
+        ClientSessionManager sessions = new ClientSessionManager();
+        try (MonitoringEngine monitoring = new MonitoringEngine(tempDir.resolve("ops-login-order.log"))) {
+            RequestDispatcher dispatcher = new RequestDispatcher(core, docSvc, gradeSvc, sessions, monitoring)
+                    .withLoginConcurrencyLimit(2, 5_000L);
+
+            // Attacker from 10.9.9.9 floods wrong passwords for demo01 -> rate-limited BEFORE semaphore
+            for (int i = 0; i < 15; i++) {
+                Response r = dispatcher.dispatch("atk-" + i, "10.9.9.9",
+                        Request.of("LOGIN", "", Map.of("username", "demo01", "password", "WrongPass99!")));
+                assertThat(r.success()).isFalse();
+            }
+            // Subsequent attacker attempts are rejected instantaneously (< 50ms) without consuming BCrypt permit
+            long t0 = System.nanoTime();
+            Response blocked = dispatcher.dispatch("atk-fast", "10.9.9.9",
+                    Request.of("LOGIN", "", Map.of("username", "demo01", "password", "WrongPass99!")));
+            long blockedMs = (System.nanoTime() - t0) / 1_000_000L;
+            assertThat(blocked.errorCode()).isEqualTo("RATE_LIMITED");
+            assertThat(blockedMs).isLessThan(100L);
+
+            // Legitimate user from another IP succeeds cleanly even under moderate concurrent load (4 concurrent, limit=2)
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+            java.util.List<java.util.concurrent.Future<Response>> legitFutures = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                final int idx = i;
+                legitFutures.add(pool.submit(() -> dispatcher.dispatch("legit-" + idx, "10.1.1." + (idx + 1),
+                        Request.of("LOGIN", "", Map.of("username", "demo03", "password", "Demo@12345")))));
+            }
+            for (var f : legitFutures) {
+                assertThat(f.get().success()).isTrue();
+            }
+            pool.shutdownNow();
+        }
+    }
 }

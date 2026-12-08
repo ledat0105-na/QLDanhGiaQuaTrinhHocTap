@@ -74,11 +74,13 @@ public final class RequestDispatcher {
     private final SocketEventListener events;
     private final LoginRateLimiter rateLimiter;
     private volatile java.util.concurrent.Semaphore loginConcurrencyGuard =
-            new java.util.concurrent.Semaphore(Math.max(8, Runtime.getRuntime().availableProcessors() * 2), true);
-    private volatile long loginQueueTimeoutMs = 15_000L;
+            new java.util.concurrent.Semaphore(
+                    parseIntEnv("LOGIN_MAX_CONCURRENT", Math.max(8, Runtime.getRuntime().availableProcessors() * 2), 1),
+                    true);
+    private volatile long loginQueueTimeoutMs = parseLongEnv("LOGIN_QUEUE_TIMEOUT_MS", 5_000L, 50L);
     private final java.util.concurrent.ConcurrentHashMap<String, java.util.Deque<Long>> handshakeHits =
             new java.util.concurrent.ConcurrentHashMap<>();
-    private volatile int maxHandshakePerMinute = 120;
+    private volatile int maxHandshakePerMinute = parseIntEnv("HANDSHAKE_MAX_PER_MINUTE", 300, 1);
     private volatile AcademicSocketHandlers academicHandlers;
     private volatile WorkflowSocketHandlers workflowHandlers;
     private volatile OtpPasswordResetService otpResetService;
@@ -353,7 +355,7 @@ public final class RequestDispatcher {
             java.util.Arrays.fill(password, '\0');
             return finish(clientId, reqId, "LOGIN", 0, username, startNs,
                     Response.error(reqId, ErrorCode.RATE_LIMITED,
-                            "Hệ thống đang xử lý nhiều yêu cầu đăng nhập cùng lúc. Vui lòng thử lại sau giây lát."));
+                            "Hệ thống đang bận xử lý nhiều yêu cầu đăng nhập, vui lòng thử lại sau giây lát."));
         }
         try {
             Session session = authAndCore.login(username, password, effectiveIp, false);
@@ -762,6 +764,18 @@ public final class RequestDispatcher {
             throw new IllegalArgumentException("Thiếu trường boolean bắt buộc: " + field);
         }
         return node.get(field).asBoolean();
+    }
+
+    private static int parseIntEnv(String key, int fallback, int min) {
+        String raw = System.getProperty(key, System.getenv(key));
+        if (raw == null || raw.isBlank()) return fallback;
+        try { return Math.max(min, Integer.parseInt(raw.trim())); } catch (NumberFormatException e) { return fallback; }
+    }
+
+    private static long parseLongEnv(String key, long fallback, long min) {
+        String raw = System.getProperty(key, System.getenv(key));
+        if (raw == null || raw.isBlank()) return fallback;
+        try { return Math.max(min, Long.parseLong(raw.trim())); } catch (NumberFormatException e) { return fallback; }
     }
 
     private boolean allowHandshake(String remoteIp) {
