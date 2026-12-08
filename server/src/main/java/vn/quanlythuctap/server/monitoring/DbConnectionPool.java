@@ -52,6 +52,13 @@ final class DbConnectionPool {
         return new HikariDataSource(cfg);
     }
 
+    static int activeConnections(String url, String user) {
+        String key = (url == null ? "" : url) + "|" + (user == null ? "" : user);
+        HikariDataSource ds = POOLS.get(key);
+        if (ds == null || ds.isClosed() || ds.getHikariPoolMXBean() == null) return 0;
+        return ds.getHikariPoolMXBean().getActiveConnections();
+    }
+
     static void closeAll() {
         for (HikariDataSource ds : POOLS.values()) {
             try {

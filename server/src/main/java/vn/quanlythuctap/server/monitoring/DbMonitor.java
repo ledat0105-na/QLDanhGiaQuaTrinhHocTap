@@ -65,6 +65,14 @@ public final class DbMonitor {
         }, module);
     }
 
+    public static int activePoolConnections(String url, String user) {
+        try {
+            return DbConnectionPool.activeConnections(url, user);
+        } catch (LinkageError ignored) {
+            return 0;
+        }
+    }
+
     public static void closePools() {
         try {
             DbConnectionPool.closeAll();
