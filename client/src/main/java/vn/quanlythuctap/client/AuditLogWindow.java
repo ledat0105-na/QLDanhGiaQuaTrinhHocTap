@@ -18,8 +18,8 @@ public final class AuditLogWindow extends JFrame {
     private final UnifiedSocketClient socket;
     private final JTextField actorField = new JTextField(12);
     private final JTextField categoryField = new JTextField(12);
-    private final JTextField fromDateField = new JTextField(10);
-    private final JTextField toDateField = new JTextField(10);
+    private final vn.quanlythuctap.client.ui.DatePickerField fromDateField = new vn.quanlythuctap.client.ui.DatePickerField();
+    private final vn.quanlythuctap.client.ui.DatePickerField toDateField = new vn.quanlythuctap.client.ui.DatePickerField();
     private final JButton searchBtn = new JButton("Lọc");
     private final JButton prevBtn = new JButton("← Trang trước");
     private final JButton nextBtn = new JButton("Trang sau →");
@@ -41,7 +41,7 @@ public final class AuditLogWindow extends JFrame {
         JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
         filters.add(new JLabel("Người:")); filters.add(actorField);
         filters.add(new JLabel("Loại/Hành động:")); filters.add(categoryField);
-        filters.add(new JLabel("Từ ngày (yyyy-MM-dd):")); filters.add(fromDateField);
+        filters.add(new JLabel("Từ ngày:")); filters.add(fromDateField);
         filters.add(new JLabel("Đến ngày:")); filters.add(toDateField);
         filters.add(searchBtn);
         add(filters, BorderLayout.NORTH);
@@ -72,8 +72,8 @@ public final class AuditLogWindow extends JFrame {
                 Map<String, Object> payload = new HashMap<>();
                 payload.put("actor", actorField.getText().trim());
                 payload.put("category", categoryField.getText().trim());
-                payload.put("fromDate", fromDateField.getText().trim());
-                payload.put("toDate", toDateField.getText().trim());
+                payload.put("fromDate", fromDateField.getIsoDate());
+                payload.put("toDate", toDateField.getIsoDate());
                 payload.put("page", currentPage);
                 payload.put("pageSize", 20);
                 return socket.send("AUDIT_LOG_LIST", actor.token(), payload).payload();

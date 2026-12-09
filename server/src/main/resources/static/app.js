@@ -26,13 +26,13 @@ function notify(message, isError = false) {
   state.toastTimer = setTimeout(() => toast.classList.add("hidden"), 3800);
 }
 
-function showDialog({title, message = "", bodyHtml = "", inputLabel = "", inputPlaceholder = "",
+function showDialog({title, message = "", bodyHtml = "", inputLabel = "", inputPlaceholder = "", inputType = "textarea",
   inputRequired = false, confirmLabel = "Xác nhận", cancelLabel = "Hủy", closeOnly = false, danger = false}) {
   return new Promise(resolve => {
     const host = $("#dialog-host");
     const field = inputLabel ? `<label class="dialog-field">${escapeHtml(inputLabel)}
-      <textarea data-dialog-input rows="4" maxlength="4000" placeholder="${escapeHtml(inputPlaceholder)}"></textarea>
-      <span class="dialog-validation hidden">Vui lòng nhập nội dung trước khi tiếp tục.</span></label>` : "";
+      ${inputType === "date" ? '<input data-dialog-input type="date">' : `<textarea data-dialog-input rows="4" maxlength="4000" placeholder="${escapeHtml(inputPlaceholder)}"></textarea>`}
+      <span class="dialog-validation hidden">Vui lòng nhập hoặc chọn dữ liệu trước khi tiếp tục.</span></label>` : "";
     host.innerHTML = `<div class="dialog-backdrop"><section class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
       <header class="dialog-header"><div><span class="eyebrow">XÁC NHẬN THAO TÁC</span><h2 id="dialog-title">${escapeHtml(title)}</h2></div>
       <button type="button" class="icon-button" data-dialog-cancel aria-label="Đóng">×</button></header>
@@ -73,6 +73,12 @@ async function confirmDialog(title, message, danger = false) {
 async function requestText(title, message, inputLabel = "Lý do", required = true) {
   const result = await showDialog({title, message, inputLabel, inputRequired: required,
     inputPlaceholder: "Nhập nội dung…", confirmLabel: "Gửi yêu cầu"});
+  return result.confirmed ? result.value : null;
+}
+
+async function requestDate(title, message, inputLabel = "Ngày", required = true) {
+  const result = await showDialog({title, message, inputLabel, inputType: "date", inputRequired: required,
+    confirmLabel: "Xác nhận"});
   return result.confirmed ? result.value : null;
 }
 
@@ -596,7 +602,7 @@ async function renderEligibility(root) {
       <label>Đợt<select name="roundId" required>${rounds.length ? rounds.map(r=>`<option value="${r.id}">${escapeHtml(r.name)} · ${escapeHtml(r.status)}</option>`).join("") : '<option value="">Chưa có đợt</option>'}</select></label>
       <label>Sinh viên<select name="studentId" id="eligibility-student" required><option value="">Chọn đợt trước</option></select></label>
       <div class="wide">
-        <div class="criterion-tools"><div><strong>Tiêu chí và minh chứng</strong><p class="hint">Kết luận tự động đạt khi tất cả tiêu chí đều đạt.</p></div><button type="button" id="add-criterion" class="secondary">Thêm tiêu chí</button></div>
+        <div class="criterion-tools"><div><strong>Tiêu chí và minh chứng</strong><p class="hint">Kết luận tự động đạt khi tất cả tiêu chí đều đạt.</p></div><div class="criterion-preset-tools"><select id="criterion-preset" aria-label="Mẫu tiêu chí"><option value="0">Tín chỉ tích lũy · theo ngưỡng cấu hình theo ngành</option><option value="1">Điểm trung bình tích lũy · theo quy chế đào tạo</option><option value="2">Học phần tiên quyết · theo chương trình đào tạo</option><option value="3">Tình trạng học tập · đang học, không đình chỉ</option><option value="4">Hồ sơ đăng ký · theo checklist của đợt</option></select><button type="button" id="add-criterion-preset" class="secondary">Thêm mẫu đã chọn</button><button type="button" id="add-criterion" class="secondary">Thêm trống</button></div></div>
         <div id="criteria-list" class="criteria-list"></div>
         <p id="eligibility-summary" class="hint" aria-live="polite"></p>
       </div>
@@ -605,13 +611,20 @@ async function renderEligibility(root) {
       <div class="card"><h3>Kết quả đã ghi nhận</h3><div id="eligibility-table"></div></div>`;
 
   const criteriaList = root.querySelector("#criteria-list");
-  const addCriterion = () => {
+  const criterionPresets = [
+    {name:"Tín chỉ tích lũy", threshold:"Theo ngưỡng đã cấu hình theo ngành"},
+    {name:"Điểm trung bình tích lũy", threshold:"Theo quy chế đào tạo áp dụng"},
+    {name:"Học phần tiên quyết", threshold:"Đã hoàn thành theo chương trình đào tạo"},
+    {name:"Tình trạng học tập", threshold:"Đang học, không thuộc diện đình chỉ"},
+    {name:"Hồ sơ đăng ký", threshold:"Đầy đủ theo checklist của đợt"}
+  ];
+  const addCriterion = (preset = null) => {
     if (criteriaList.children.length >= 25) { notify("Mỗi lần xét tối đa 25 tiêu chí.", true); return; }
     criteriaList.insertAdjacentHTML("beforeend", `<div class="criterion-item">
       <div class="criterion-header"><strong>Tiêu chí ${criteriaList.children.length + 1}</strong><button type="button" class="secondary" data-remove-criterion>Gỡ</button></div>
       <div class="criterion-grid">
-        <label>Tên tiêu chí<input name="name" maxlength="200" required placeholder="Ví dụ: Học phần tiên quyết"></label>
-        <label>Ngưỡng áp dụng<input name="threshold" maxlength="150" required placeholder="Ví dụ: Đạt từ 5 điểm"></label>
+        <label>Tên tiêu chí<input name="name" maxlength="200" required placeholder="Ví dụ: Học phần tiên quyết" value="${escapeHtml(preset?.name || "")}"></label>
+        <label>Ngưỡng áp dụng<input name="threshold" maxlength="150" required placeholder="Nhập ngưỡng của ngành / đợt" value="${escapeHtml(preset?.threshold || "")}"></label>
         <label>Giá trị đối chiếu<input name="comparedValue" maxlength="150" required placeholder="Ví dụ: 7.5 điểm"></label>
         <label>Kết quả<select name="passed" required><option value="">Chọn kết quả</option><option value="true">Đạt</option><option value="false">Không đạt</option></select></label>
         <label class="wide">Đường dẫn / ghi chú minh chứng<textarea name="evidence" maxlength="20000" required placeholder="Nhập đường dẫn hoặc mô tả minh chứng"></textarea></label>
@@ -626,6 +639,7 @@ async function renderEligibility(root) {
     criteriaList.querySelectorAll("[data-remove-criterion]").forEach(button => button.disabled = criteriaList.children.length === 1);
     criteriaList.querySelectorAll('[name="passed"]').forEach(select => select.onchange = syncConclusion);
     syncConclusion();
+    criteriaList.lastElementChild?.querySelector(preset ? '[name="comparedValue"]' : '[name="name"]')?.focus();
   };
   const syncConclusion = () => {
     const outcomes = [...criteriaList.querySelectorAll('[name="passed"]')].map(select => select.value);
@@ -633,7 +647,11 @@ async function renderEligibility(root) {
     if (outcomes.some(value => !value)) summary.textContent = "Chọn kết quả cho từng tiêu chí để xác định kết luận.";
     else summary.textContent = `Kết luận dự kiến: ${outcomes.every(value => value === "true") ? "ĐẠT" : "KHÔNG ĐẠT"}.`;
   };
-  root.querySelector("#add-criterion").addEventListener("click", addCriterion);
+  root.querySelector("#add-criterion").addEventListener("click", () => addCriterion());
+  root.querySelector("#add-criterion-preset").addEventListener("click", () => {
+    const index = Number(root.querySelector("#criterion-preset").value);
+    addCriterion(criterionPresets[index] || null);
+  });
   addCriterion();
 
   let loadSequence = 0;
@@ -871,7 +889,7 @@ async function renderDocuments(root) {
         let detail="";
         if(button.dataset.docAction==="CHECK_ADMIN"){const ok=await confirmDialog("Kiểm tra Hành chính","Xác nhận đủ: đúng thẩm quyền, thể thức, số văn bản, phụ lục, danh sách và hiệu lực phê duyệt.");if(!ok)return;detail="THAM_QUYEN,THE_THUC,SO_VAN_BAN,PHU_LUC,DANH_SACH,HIEU_LUC";}
         if(button.dataset.docAction==="RETURN"){detail=await requestText("Trả văn bản","Ghi rõ nội dung sai hoặc thiếu cần Giáo vụ sửa.","Lý do");if(!detail)return;}
-        if(button.dataset.docAction==="RECEIVE") {detail=await requestText("Ghi nhận ngày nhận lại","Nhập ngày nhận lại theo dạng yyyy-MM-dd.","Ngày nhận lại");if(!detail)return;}
+        if(button.dataset.docAction==="RECEIVE") {detail=await requestDate("Ghi nhận ngày nhận lại","Chọn ngày nhận lại văn bản.","Ngày nhận lại");if(!detail)return;}
         try {await api(`/api/van-ban/ho-so/${dossierId}/thao-tac`,{method:"POST",body:{type:button.dataset.type,revision:Number(button.dataset.revision),action:button.dataset.docAction,detail}});notify("Đã cập nhật trạng thái văn bản.");await loadVersions();}
         catch(error){notify(error.message,true);}
       }));

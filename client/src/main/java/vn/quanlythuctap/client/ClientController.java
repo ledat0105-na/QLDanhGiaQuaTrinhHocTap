@@ -61,6 +61,7 @@ final class ClientController {
         view.createRound.addActionListener(e -> createRound());
         view.refreshRounds.addActionListener(e -> refreshPdtCatalog());
         view.addCriterion.addActionListener(e -> view.addCriterionRow());
+        view.addCriterionPreset.addActionListener(e -> view.addSelectedCriterionPreset());
         view.removeCriterion.addActionListener(e -> {
             int row = view.criteriaTable.getSelectedRow();
             if (row >= 0) view.criteriaModel.removeRow(view.criteriaTable.convertRowIndexToModel(row));
@@ -107,7 +108,15 @@ final class ClientController {
 
     private void openWorkflow() {
         if (session == null || socketClient == null || !InternshipView.canViewWorkflow(session.role())) return;
-        new WorkflowWindow(session, socketClient, apiUrl).setVisible(true);
+        new WorkflowWindow(session, socketClient, apiUrl, this::refreshAfterWorkflowAction).setVisible(true);
+    }
+
+    private void refreshAfterWorkflowAction() {
+        if (session == null || remote == null) return;
+        refresh();
+        if (session != null && InternshipView.canViewRoundsTab(session.role())) {
+            refreshPdtCatalog();
+        }
     }
 
     private void signIn() {
@@ -321,11 +330,11 @@ final class ClientController {
         var name = new JTextField("Đợt thực tập " + LocalDate.now().getYear());
         var semester = new JTextField("Học kỳ 1");
         var schoolYear = new JTextField(LocalDate.now().getYear() + "-" + (LocalDate.now().getYear() + 1));
-        var startDate = new JTextField(start.toString());
-        var endDate = new JTextField(end.toString());
-        var opensAt = new JTextField(now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
-        var closesAt = new JTextField(now.plusDays(30).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
-        var reportAt = new JTextField(end.atTime(8, 0).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
+        var startDate = new vn.quanlythuctap.client.ui.DatePickerField(start);
+        var endDate = new vn.quanlythuctap.client.ui.DatePickerField(end);
+        var opensAt = new vn.quanlythuctap.client.ui.DateTimePickerField(now);
+        var closesAt = new vn.quanlythuctap.client.ui.DateTimePickerField(now.plusDays(30));
+        var reportAt = new vn.quanlythuctap.client.ui.DateTimePickerField(end.atTime(8, 0));
         var proposal = new JTextArea(3, 28);
         proposal.setLineWrap(true);
         proposal.setWrapStyleWord(true);
@@ -334,11 +343,11 @@ final class ClientController {
         form.add(new JLabel("Tên đợt")); form.add(name);
         form.add(new JLabel("Học kỳ")); form.add(semester);
         form.add(new JLabel("Năm học")); form.add(schoolYear);
-        form.add(new JLabel("Ngày bắt đầu (yyyy-MM-dd)")); form.add(startDate);
-        form.add(new JLabel("Ngày kết thúc (yyyy-MM-dd)")); form.add(endDate);
-        form.add(new JLabel("Mở đăng ký (yyyy-MM-ddTHH:mm:ss)")); form.add(opensAt);
-        form.add(new JLabel("Đóng đăng ký (yyyy-MM-ddTHH:mm:ss)")); form.add(closesAt);
-        form.add(new JLabel("Lịch báo cáo (yyyy-MM-ddTHH:mm:ss)")); form.add(reportAt);
+        form.add(new JLabel("Ngày bắt đầu")); form.add(startDate);
+        form.add(new JLabel("Ngày kết thúc")); form.add(endDate);
+        form.add(new JLabel("Mở đăng ký · ngày và giờ")); form.add(opensAt);
+        form.add(new JLabel("Đóng đăng ký · ngày và giờ")); form.add(closesAt);
+        form.add(new JLabel("Lịch báo cáo · ngày và giờ")); form.add(reportAt);
         form.add(new JLabel("Nội dung kế hoạch")); form.add(new JScrollPane(proposal));
         if (JOptionPane.showConfirmDialog(view, form, "Tạo kế hoạch và đợt thực tập",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
@@ -347,9 +356,27 @@ final class ClientController {
             showError("Hãy chọn Khoa.");
             return;
         }
+        if (startDate.getDate() == null || endDate.getDate() == null) {
+            showError("Hãy chọn ngày bắt đầu và ngày kết thúc từ lịch.");
+            return;
+        }
+        if (endDate.getDate().isBefore(startDate.getDate())) {
+            showError("Ngày kết thúc phải từ ngày bắt đầu trở đi.");
+            return;
+        }
+        LocalDateTime openTime = opensAt.getDateTime();
+        LocalDateTime closeTime = closesAt.getDateTime();
+        if (openTime == null || closeTime == null || !closeTime.isAfter(openTime)) {
+            showError("Thời điểm đóng đăng ký phải sau thời điểm mở đăng ký.");
+            return;
+        }
+        if (reportAt.getDateTime() == null) {
+            showError("Hãy chọn lịch báo cáo từ lịch.");
+            return;
+        }
         var draft = new RoundDraft(department.id(), name.getText(), semester.getText(), schoolYear.getText(),
-                startDate.getText(), endDate.getText(), opensAt.getText(), closesAt.getText(),
-                reportAt.getText(), proposal.getText());
+                startDate.getIsoDate(), endDate.getIsoDate(), opensAt.getIsoDateTime(), closesAt.getIsoDateTime(),
+                reportAt.getIsoDateTime(), proposal.getText());
         work(() -> remote.createPlanRound(session.token(), draft), created -> {
             showInfo("Đã tạo đợt '" + created.name() + "' ở trạng thái "
                     + InternshipView.roundStatusName(created.status())

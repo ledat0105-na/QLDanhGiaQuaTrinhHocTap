@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 
 final class AccountManagementWindow extends JDialog {
+    private static final int PAGE_SIZE = 5;
     private static final List<RoleChoice> ROLE_CHOICES = List.of(
             new RoleChoice("NHAN_VIEN_DAO_TAO", "Nhân viên phòng đào tạo"),
             new RoleChoice("PHO_PHONG_DAO_TAO", "Phó phòng đào tạo"),
@@ -66,6 +67,9 @@ final class AccountManagementWindow extends JDialog {
     private final JButton accountRefresh = new JButton("Làm mới");
     private final JButton accountCreate = new JButton("Thêm tài khoản");
     private final JButton accountEdit = new JButton("Sửa tài khoản");
+    private final JButton accountPreviousPage = new JButton("‹ Trước");
+    private final JButton accountNextPage = new JButton("Sau ›");
+    private final JLabel accountPageInfo = new JLabel("Trang 1/1");
     private final JLabel accountStatus = new JLabel("Đang tải danh sách tài khoản...");
 
     private final DefaultTableModel studentModel = new DefaultTableModel(
@@ -81,12 +85,17 @@ final class AccountManagementWindow extends JDialog {
     private final JButton studentRefresh = new JButton("Lọc / Làm mới");
     private final JButton studentCreate = new JButton("Thêm sinh viên");
     private final JButton studentEdit = new JButton("Sửa sinh viên");
+    private final JButton studentPreviousPage = new JButton("‹ Trước");
+    private final JButton studentNextPage = new JButton("Sau ›");
+    private final JLabel studentPageInfo = new JLabel("Trang 1/1");
     private final JLabel studentStatus = new JLabel("Đang tải danh sách sinh viên...");
 
     private List<JsonNode> accounts = List.of();
     private List<JsonNode> students = List.of();
     private List<RefItem> activeFaculties = List.of();
     private List<RefItem> activeUnits = List.of();
+    private int accountPage;
+    private int studentPage;
 
     AccountManagementWindow(Frame owner, AcademicCatalogApi api, Session session) {
         super(owner, "Quản lý tài khoản & Sinh viên", ModalityType.APPLICATION_MODAL);
@@ -121,12 +130,16 @@ final class AccountManagementWindow extends JDialog {
         UiTheme.styleSecondaryButton(accountRefresh);
         UiTheme.stylePrimaryButton(accountCreate);
         UiTheme.styleSecondaryButton(accountEdit);
+        UiTheme.styleSecondaryButton(accountPreviousPage);
+        UiTheme.styleSecondaryButton(accountNextPage);
 
         var top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         top.setOpaque(false);
         top.add(new JLabel("Tìm nhanh:"));
         top.add(accountSearch);
         top.add(accountRefresh);
+        top.add(accountCreate);
+        top.add(accountEdit);
         panel.add(top, BorderLayout.NORTH);
 
         accountTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -139,17 +152,18 @@ final class AccountManagementWindow extends JDialog {
 
         var bottom = new JPanel(new BorderLayout(8, 6));
         bottom.setOpaque(false);
-        var btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        btns.setOpaque(false);
-        btns.add(accountCreate);
-        btns.add(accountEdit);
-        bottom.add(btns, BorderLayout.WEST);
         accountStatus.setForeground(UiTheme.TEXT_SECONDARY);
-        bottom.add(accountStatus, BorderLayout.EAST);
+        bottom.add(accountStatus, BorderLayout.WEST);
+        var paging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 2));
+        paging.setOpaque(false);
+        paging.add(accountPreviousPage);
+        paging.add(accountPageInfo);
+        paging.add(accountNextPage);
+        bottom.add(paging, BorderLayout.EAST);
         panel.add(bottom, BorderLayout.SOUTH);
 
-        accountSearch.addActionListener(e -> renderAccounts());
-        accountRefresh.addActionListener(e -> reloadAccounts());
+        accountSearch.addActionListener(e -> { accountPage = 0; renderAccounts(); });
+        accountRefresh.addActionListener(e -> { accountPage = 0; reloadAccounts(); });
         accountCreate.addActionListener(e -> openAccountDialog(null));
         accountEdit.addActionListener(e -> {
             JsonNode selected = selectedItem(accountTable, accounts);
@@ -157,6 +171,18 @@ final class AccountManagementWindow extends JDialog {
         });
         accountTable.getSelectionModel().addListSelectionListener(e ->
                 accountEdit.setEnabled(accountTable.getSelectedRow() >= 0));
+        accountTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent event) {
+                if (event.getButton() != java.awt.event.MouseEvent.BUTTON1 || event.getClickCount() != 1) return;
+                int row = accountTable.rowAtPoint(event.getPoint());
+                if (row < 0) return;
+                accountTable.setRowSelectionInterval(row, row);
+                JsonNode selected = selectedItem(accountTable, accounts);
+                if (selected != null) showAccountDetails(selected);
+            }
+        });
+        accountPreviousPage.addActionListener(e -> { accountPage--; renderAccounts(); });
+        accountNextPage.addActionListener(e -> { accountPage++; renderAccounts(); });
         accountEdit.setEnabled(false);
         return panel;
     }
@@ -171,6 +197,8 @@ final class AccountManagementWindow extends JDialog {
         UiTheme.styleSecondaryButton(studentRefresh);
         UiTheme.stylePrimaryButton(studentCreate);
         UiTheme.styleSecondaryButton(studentEdit);
+        UiTheme.styleSecondaryButton(studentPreviousPage);
+        UiTheme.styleSecondaryButton(studentNextPage);
 
         var top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         top.setOpaque(false);
@@ -179,6 +207,8 @@ final class AccountManagementWindow extends JDialog {
         top.add(new JLabel("Từ khóa (MSSV / Tên / Lớp):"));
         top.add(studentSearch);
         top.add(studentRefresh);
+        top.add(studentCreate);
+        top.add(studentEdit);
         panel.add(top, BorderLayout.NORTH);
 
         studentTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -191,17 +221,18 @@ final class AccountManagementWindow extends JDialog {
 
         var bottom = new JPanel(new BorderLayout(8, 6));
         bottom.setOpaque(false);
-        var btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        btns.setOpaque(false);
-        btns.add(studentCreate);
-        btns.add(studentEdit);
-        bottom.add(btns, BorderLayout.WEST);
         studentStatus.setForeground(UiTheme.TEXT_SECONDARY);
-        bottom.add(studentStatus, BorderLayout.EAST);
+        bottom.add(studentStatus, BorderLayout.WEST);
+        var paging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 2));
+        paging.setOpaque(false);
+        paging.add(studentPreviousPage);
+        paging.add(studentPageInfo);
+        paging.add(studentNextPage);
+        bottom.add(paging, BorderLayout.EAST);
         panel.add(bottom, BorderLayout.SOUTH);
 
-        studentSearch.addActionListener(e -> reloadStudents());
-        studentRefresh.addActionListener(e -> reloadStudents());
+        studentSearch.addActionListener(e -> { studentPage = 0; reloadStudents(); });
+        studentRefresh.addActionListener(e -> { studentPage = 0; reloadStudents(); });
         studentCreate.addActionListener(e -> openStudentDialog(null));
         studentEdit.addActionListener(e -> {
             JsonNode selected = selectedItem(studentTable, students);
@@ -209,6 +240,18 @@ final class AccountManagementWindow extends JDialog {
         });
         studentTable.getSelectionModel().addListSelectionListener(e ->
                 studentEdit.setEnabled(studentTable.getSelectedRow() >= 0));
+        studentTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent event) {
+                if (event.getButton() != java.awt.event.MouseEvent.BUTTON1 || event.getClickCount() != 1) return;
+                int row = studentTable.rowAtPoint(event.getPoint());
+                if (row < 0) return;
+                studentTable.setRowSelectionInterval(row, row);
+                JsonNode selected = selectedItem(studentTable, students);
+                if (selected != null) showStudentDetails(selected);
+            }
+        });
+        studentPreviousPage.addActionListener(e -> { studentPage--; renderStudents(); });
+        studentNextPage.addActionListener(e -> { studentPage++; renderStudents(); });
         studentEdit.setEnabled(false);
         return panel;
     }
@@ -257,16 +300,21 @@ final class AccountManagementWindow extends JDialog {
         Map<Long, String> unitMap = new HashMap<>();
         for (RefItem u : activeUnits) unitMap.put(u.id(), u.label());
 
+        List<JsonNode> filtered = accounts.stream().filter(row -> {
+            String blob = text(row, "username") + " " + text(row, "fullName") + " "
+                    + text(row, "email") + " " + text(row, "role");
+            return q.isBlank() || blob.toLowerCase(Locale.ROOT).contains(q);
+        }).toList();
+        int pageCount = Math.max(1, (filtered.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        accountPage = Math.max(0, Math.min(accountPage, pageCount - 1));
+        int from = accountPage * PAGE_SIZE;
+        int to = Math.min(from + PAGE_SIZE, filtered.size());
         accountModel.setRowCount(0);
-        for (JsonNode row : accounts) {
+        for (JsonNode row : filtered.subList(from, to)) {
             String username = text(row, "username");
             String fullName = text(row, "fullName");
             String email = text(row, "email");
             String role = text(row, "role");
-            if (!q.isBlank() && !(username + " " + fullName + " " + email + " " + role)
-                    .toLowerCase(Locale.ROOT).contains(q)) {
-                continue;
-            }
             String scope = "-";
             if (row.has("facultyId") && !row.get("facultyId").isNull()) {
                 long fid = row.get("facultyId").asLong(0);
@@ -286,7 +334,11 @@ final class AccountManagementWindow extends JDialog {
             });
         }
         accountEdit.setEnabled(accountTable.getSelectedRow() >= 0);
-        accountStatus.setText("Hiển thị " + accountModel.getRowCount() + " / " + accounts.size() + " tài khoản.");
+        accountPreviousPage.setEnabled(accountPage > 0);
+        accountNextPage.setEnabled(accountPage + 1 < pageCount);
+        accountPageInfo.setText("Trang " + (accountPage + 1) + "/" + pageCount);
+        accountStatus.setText(filtered.isEmpty() ? "Không có tài khoản phù hợp."
+                : "Hiển thị " + (from + 1) + "–" + to + " / " + filtered.size() + " tài khoản.");
     }
 
     private void reloadStudents() {
@@ -337,8 +389,12 @@ final class AccountManagementWindow extends JDialog {
     }
 
     private void renderStudents() {
+        int pageCount = Math.max(1, (students.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        studentPage = Math.max(0, Math.min(studentPage, pageCount - 1));
+        int from = studentPage * PAGE_SIZE;
+        int to = Math.min(from + PAGE_SIZE, students.size());
         studentModel.setRowCount(0);
-        for (JsonNode row : students) {
+        for (JsonNode row : students.subList(from, to)) {
             studentModel.addRow(new Object[]{
                     row.path("id").asLong(),
                     text(row, "studentCode"),
@@ -346,7 +402,7 @@ final class AccountManagementWindow extends JDialog {
                     text(row, "facultyName"),
                     text(row, "className"),
                     text(row, "major"),
-                    text(row, "birthDate"),
+                    displayDate(text(row, "birthDate")),
                     text(row, "email"),
                     text(row, "username"),
                     text(row, "studyStatus"),
@@ -354,7 +410,99 @@ final class AccountManagementWindow extends JDialog {
             });
         }
         studentEdit.setEnabled(studentTable.getSelectedRow() >= 0);
-        studentStatus.setText("Tổng " + students.size() + " sinh viên.");
+        studentPreviousPage.setEnabled(studentPage > 0);
+        studentNextPage.setEnabled(studentPage + 1 < pageCount);
+        studentPageInfo.setText("Trang " + (studentPage + 1) + "/" + pageCount);
+        studentStatus.setText(students.isEmpty() ? "Không có sinh viên phù hợp."
+                : "Hiển thị " + (from + 1) + "–" + to + " / " + students.size() + " sinh viên.");
+    }
+
+    private void showAccountDetails(JsonNode row) {
+        String roleCode = text(row, "role");
+        String role = ROLE_CHOICES.stream().filter(choice -> choice.code().equals(roleCode))
+                .map(RoleChoice::label).findFirst().orElse(roleCode.replace('_', ' '));
+        showDetailsDialog("Chi tiết tài khoản", new String[][]{
+                {"Mã tài khoản", text(row, "id")},
+                {"Tên đăng nhập", text(row, "username")},
+                {"Họ và tên", text(row, "fullName")},
+                {"Email", text(row, "email")},
+                {"Vai trò", role},
+                {"Phạm vi", accountScope(row)},
+                {"Trạng thái", readableAccountStatus(text(row, "status"))}
+        });
+    }
+
+    private void showStudentDetails(JsonNode row) {
+        showDetailsDialog("Chi tiết sinh viên", new String[][]{
+                {"Mã hồ sơ", text(row, "id")},
+                {"Mã sinh viên", text(row, "studentCode")},
+                {"Họ và tên", text(row, "fullName")},
+                {"Khoa", text(row, "facultyName")},
+                {"Lớp", text(row, "className")},
+                {"Ngành", text(row, "major")},
+                {"Ngày sinh", displayDate(text(row, "birthDate"))},
+                {"Email", text(row, "email")},
+                {"Tên tài khoản", text(row, "username")},
+                {"Trạng thái học tập", readableStudyStatus(text(row, "studyStatus"))},
+                {"Trạng thái tài khoản", readableAccountStatus(text(row, "accountStatus"))}
+        });
+    }
+
+    private void showDetailsDialog(String title, String[][] rows) {
+        var detailModel = new DefaultTableModel(new String[]{"Thông tin", "Chi tiết"}, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return false; }
+        };
+        for (String[] row : rows) detailModel.addRow(row);
+        var detailTable = new JTable(detailModel);
+        UiTheme.styleTable(detailTable);
+        detailTable.setRowHeight(34);
+        detailTable.getColumnModel().getColumn(0).setPreferredWidth(165);
+        detailTable.getColumnModel().getColumn(1).setPreferredWidth(360);
+        var scroll = new JScrollPane(detailTable);
+        UiTheme.styleScroll(scroll);
+        scroll.setPreferredSize(new Dimension(560, Math.min(390, 64 + rows.length * 35)));
+        JOptionPane.showMessageDialog(this, scroll, title, JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private String accountScope(JsonNode row) {
+        if (row.has("facultyId") && !row.get("facultyId").isNull()) {
+            long id = row.get("facultyId").asLong();
+            return activeFaculties.stream().filter(item -> item.id() == id).map(RefItem::label)
+                    .findFirst().orElse("Khoa #" + id);
+        }
+        if (row.has("internshipUnitId") && !row.get("internshipUnitId").isNull()) {
+            long id = row.get("internshipUnitId").asLong();
+            return activeUnits.stream().filter(item -> item.id() == id).map(RefItem::label)
+                    .findFirst().orElse("Đơn vị #" + id);
+        }
+        return "Toàn hệ thống";
+    }
+
+    private static String displayDate(String value) {
+        if (value == null || value.isBlank()) return "-";
+        try {
+            return LocalDate.parse(value).format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        } catch (RuntimeException ignored) {
+            return value;
+        }
+    }
+
+    private static String readableStudyStatus(String value) {
+        return switch (value) {
+            case "DANG_HOC" -> "Đang học";
+            case "BAO_LUU" -> "Bảo lưu";
+            case "THOI_HOC" -> "Thôi học";
+            case "DA_TOT_NGHIEP" -> "Đã tốt nghiệp";
+            default -> value.isBlank() ? "-" : value.replace('_', ' ');
+        };
+    }
+
+    private static String readableAccountStatus(String value) {
+        return switch (value) {
+            case "HOAT_DONG" -> "Hoạt động";
+            case "BI_KHOA" -> "Bị khóa";
+            default -> value.isBlank() ? "-" : value.replace('_', ' ');
+        };
     }
 
     private void openAccountDialog(JsonNode existing) {
@@ -460,7 +608,8 @@ final class AccountManagementWindow extends JDialog {
         if (!creating) selectRefItem(facultyCombo, existing.path("facultyId").asLong());
         var classField = new JTextField(creating ? "" : text(existing, "className"), 22);
         var majorField = new JTextField(creating ? "" : text(existing, "major"), 22);
-        var birthField = new JTextField(creating ? "2004-01-01" : text(existing, "birthDate"), 22);
+        var birthField = new vn.quanlythuctap.client.ui.DatePickerField();
+        birthField.setIsoDate(creating ? "2004-01-01" : text(existing, "birthDate"));
         var studyCombo = new JComboBox<>(new String[]{"DANG_HOC", "BAO_LUU", "THOI_HOC", "DA_TOT_NGHIEP"});
         if (!creating) studyCombo.setSelectedItem(text(existing, "studyStatus"));
 
@@ -481,7 +630,7 @@ final class AccountManagementWindow extends JDialog {
         form.add(classField);
         form.add(new JLabel("Ngành học:"));
         form.add(majorField);
-        form.add(new JLabel("Ngày sinh (yyyy-MM-dd):"));
+        form.add(new JLabel("Ngày sinh:"));
         form.add(birthField);
         form.add(new JLabel("Trạng thái học tập:"));
         form.add(studyCombo);
@@ -491,11 +640,9 @@ final class AccountManagementWindow extends JDialog {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (choice != JOptionPane.OK_OPTION) return;
 
-        LocalDate birthDate;
-        try {
-            birthDate = LocalDate.parse(birthField.getText().trim());
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "Ngày sinh phải đúng định dạng yyyy-MM-dd (ví dụ 2004-09-15).",
+        LocalDate birthDate = birthField.getDate();
+        if (birthDate == null) {
+            JOptionPane.showMessageDialog(this, "Hãy chọn ngày sinh từ lịch.",
                     "Dữ liệu không hợp lệ", JOptionPane.ERROR_MESSAGE);
             return;
         }

@@ -5,7 +5,6 @@ import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.awt.Frame;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,8 +71,8 @@ final class AcademicCatalogWindow extends JDialog {
         private final JTextField code = new JTextField(16);
         private final JTextField name = new JTextField(24);
         private final JTextField year = new JTextField(12);
-        private final JTextField startDate = new JTextField(12);
-        private final JTextField endDate = new JTextField(12);
+        private final vn.quanlythuctap.client.ui.DatePickerField startDate = new vn.quanlythuctap.client.ui.DatePickerField();
+        private final vn.quanlythuctap.client.ui.DatePickerField endDate = new vn.quanlythuctap.client.ui.DatePickerField();
         private final JTextField credits = new JTextField(6);
         private final JComboBox<FacultyChoice> faculty = new JComboBox<>();
         private final JButton save = new JButton();
@@ -115,7 +114,7 @@ final class AcademicCatalogWindow extends JDialog {
             UiTheme.styleDangerButton(status);
             UiTheme.stylePrimaryButton(save);
             UiTheme.styleSecondaryButton(cancelEdit);
-            for (var tf : new JTextField[]{code, name, year, startDate, endDate, credits}) UiTheme.styleInput(tf);
+            for (var tf : new JTextField[]{code, name, year, credits}) UiTheme.styleInput(tf);
             UiTheme.styleCombo(faculty);
 
             var top = new JPanel(new BorderLayout(0, 6));
@@ -156,9 +155,9 @@ final class AcademicCatalogWindow extends JDialog {
             if (resource.equals("hoc-ky")) {
                 form.add(new JLabel("Năm học"));
                 form.add(year);
-                form.add(new JLabel("Ngày bắt đầu (yyyy-MM-dd)"));
+                form.add(new JLabel("Ngày bắt đầu"));
                 form.add(startDate);
-                form.add(new JLabel("Ngày kết thúc (yyyy-MM-dd)"));
+                form.add(new JLabel("Ngày kết thúc"));
                 form.add(endDate);
             } else if (resource.equals("hoc-phan")) {
                 form.add(new JLabel("Số tín chỉ"));
@@ -235,8 +234,8 @@ final class AcademicCatalogWindow extends JDialog {
             name.setText(item.path("name").asText());
             if (resource.equals("hoc-ky")) {
                 year.setText(item.path("schoolYear").asText());
-                startDate.setText(item.path("startDate").asText());
-                endDate.setText(item.path("endDate").asText());
+                startDate.setIsoDate(item.path("startDate").asText());
+                endDate.setIsoDate(item.path("endDate").asText());
             } else if (resource.equals("hoc-phan")) {
                 credits.setText(item.path("credits").asText());
                 long facultyId = item.path("facultyId").asLong();
@@ -255,8 +254,12 @@ final class AcademicCatalogWindow extends JDialog {
                 body.put("name", name.getText().trim());
                 if (resource.equals("hoc-ky")) {
                     body.put("schoolYear", year.getText().trim());
-                    body.put("startDate", LocalDate.parse(startDate.getText().trim()).toString());
-                    body.put("endDate", LocalDate.parse(endDate.getText().trim()).toString());
+                    if (startDate.getDate() == null || endDate.getDate() == null)
+                        throw new IllegalArgumentException("Hãy chọn ngày bắt đầu và ngày kết thúc.");
+                    if (endDate.getDate().isBefore(startDate.getDate()))
+                        throw new IllegalArgumentException("Ngày kết thúc phải từ ngày bắt đầu trở đi.");
+                    body.put("startDate", startDate.getIsoDate());
+                    body.put("endDate", endDate.getIsoDate());
                 } else if (resource.equals("hoc-phan")) {
                     body.put("credits", Integer.parseInt(credits.getText().trim()));
                     FacultyChoice selected = (FacultyChoice) faculty.getSelectedItem();
@@ -287,7 +290,7 @@ final class AcademicCatalogWindow extends JDialog {
             } catch (NumberFormatException e) {
                 showError("Số tín chỉ phải là số nguyên dương.");
             } catch (java.time.format.DateTimeParseException e) {
-                showError("Ngày phải đúng định dạng yyyy-MM-dd.");
+                showError("Ngày không hợp lệ. Hãy chọn lại ngày từ lịch.");
             } catch (IllegalArgumentException e) {
                 showError(e.getMessage());
             }
@@ -352,8 +355,8 @@ final class AcademicCatalogWindow extends JDialog {
             code.setText("");
             name.setText("");
             year.setText("");
-            startDate.setText("");
-            endDate.setText("");
+            startDate.setDate(null);
+            endDate.setDate(null);
             credits.setText("");
             save.setText("Thêm " + title.toLowerCase());
             cancelEdit.setVisible(false);

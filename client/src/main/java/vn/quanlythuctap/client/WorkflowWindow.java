@@ -25,6 +25,7 @@ final class WorkflowWindow extends JFrame {
     private final Session actor;
     private final UnifiedSocketClient socket;
     private final String base;
+    private final Runnable onDataChanged;
     private final ObjectMapper json=new ObjectMapper();
     private final HttpClient http=HttpClient.newHttpClient();
     private final JComboBox<String> mode=new JComboBox<>(new String[]{"Hồ sơ","Xét sơ bộ","Kế hoạch"});
@@ -61,11 +62,16 @@ final class WorkflowWindow extends JFrame {
     private List<JsonNode> rows=List.of();
 
     WorkflowWindow(Session actor,String base){
-        this(actor,null,base);
+        this(actor,null,base,()->{});
     }
 
     WorkflowWindow(Session actor,UnifiedSocketClient socket,String base){
+        this(actor,socket,base,()->{});
+    }
+
+    WorkflowWindow(Session actor,UnifiedSocketClient socket,String base,Runnable onDataChanged){
         super("Quy trình thực tập · "+actor.name());this.actor=actor;this.socket=socket;this.base=base.replaceAll("/$","");
+        this.onDataChanged=onDataChanged==null?()->{}:onDataChanged;
         UiTheme.installGlobalDefaults();
         getContentPane().setBackground(UiTheme.BG_APP);
         UiTheme.styleCombo(mode);UiTheme.styleCombo(queueFilter);UiTheme.styleCombo(targets);UiTheme.styleCombo(actions);
@@ -277,21 +283,21 @@ final class WorkflowWindow extends JFrame {
             }
             return data;
         },assets->{
-            JTextArea note=new JTextArea(4,40);JTextField deadline=new JTextField();JComboBox<String> evidence=new JComboBox<>();evidence.addItem("Chọn minh chứng");assets.forEach(a->evidence.addItem(a.path("filename").asText()+" · bản "+a.path("version").asInt()));
+            JTextArea note=new JTextArea(4,40);var deadline=new vn.quanlythuctap.client.ui.DatePickerField();JComboBox<String> evidence=new JComboBox<>();evidence.addItem("Chọn minh chứng");assets.forEach(a->evidence.addItem(a.path("filename").asText()+" · bản "+a.path("version").asInt()));
             String[] results=action.code().equals("DE_NGHI_DIEU_CHINH")?new String[]{"DOI_DON_VI","DOI_PHU_TRACH","GIA_HAN","TAM_DUNG","TIEP_TUC","BIEN_BAN"}:action.code().contains("NGOAI_LE")?new String[]{"KIEM_TRA_LAI","KHONG_DAT"}:new String[]{"DAT","CAN_BO_SUNG","KHONG_DAT","CHO_NGOAI_LE"};
             JComboBox<String> result=new JComboBox<>(results);JCheckBox school=new JCheckBox("Quy chế yêu cầu BGH phê duyệt");
             String[] keys=action.code().equals("KIEM_TRA_VONG_1")?new String[]{"DON_DANG_KY","MINH_CHUNG"}:action.code().equals("KIEM_TRA_VONG_2")?new String[]{"DON_VI","VI_TRI","MO_TA","THOI_GIAN","NGUOI_HUONG_DAN","DIEU_KIEN"}:new String[]{"BAO_CAO","NHAT_KY","PHIEU_NHAN_XET","PHIEU_DIEM","XAC_NHAN_DON_VI","DE_CUONG"};
             JList<String> checks=new JList<>(keys);JTextField unit=new JTextField(),manager=new JTextField(),instructor=new JTextField();
             JPanel form=new JPanel();form.setOpaque(false);form.setLayout(new BoxLayout(form,BoxLayout.Y_AXIS));
             note.setLineWrap(true);note.setWrapStyleWord(true);
-            UiTheme.styleCombo(evidence);UiTheme.styleCombo(result);UiTheme.styleInput(deadline);
+            UiTheme.styleCombo(evidence);UiTheme.styleCombo(result);
             form.add(new LabeledField("Căn cứ / ý kiến",new JScrollPane(note)));
             form.add(Box.createVerticalStrut(8));
             form.add(new LabeledField("Minh chứng",evidence));
             form.add(Box.createVerticalStrut(8));
             form.add(new LabeledField("Kết luận / đề nghị",result));
             form.add(Box.createVerticalStrut(8));
-            form.add(new LabeledField("Thời hạn (yyyy-MM-dd)",deadline));
+            form.add(new LabeledField("Thời hạn",deadline));
             if(action.code().equals("PHE_DUYET_DIEU_CHINH")||action.code().equals("GIOI_THIEU_DON_VI")){
                 form.add(Box.createVerticalStrut(8));form.add(new LabeledField("Đơn vị mới (mã danh mục)",unit));
                 form.add(Box.createVerticalStrut(8));form.add(new LabeledField("Quản lý mới (mã tài khoản)",manager));
@@ -306,7 +312,7 @@ final class WorkflowWindow extends JFrame {
             var formScroll=new JScrollPane(form);formScroll.setBorder(null);formScroll.setPreferredSize(new Dimension(480,380));
             if(!UiDialog.form(this,action.label(),formScroll,"Xác nhận thực hiện"))return;
             if(note.getText().isBlank()){UiDialog.warn(this,"Thiếu thông tin","Cần ghi căn cứ xử lý.");return;}
-            Map<String,Object> body=new LinkedHashMap<>();body.put("action",action.code());body.put("note",note.getText());body.put("evidence",evidence.getSelectedIndex()>0?"asset:"+assets.get(evidence.getSelectedIndex()-1).path("id").asText():"Hồ sơ kế hoạch");body.put("result",result.getSelectedItem());body.put("deadline",deadline.getText().isBlank()?null:deadline.getText());body.put("checklist",checks.getSelectedValuesList());body.put("data",Map.of("organisationId",unit.getText(),"managerId",manager.getText(),"instructorId",instructor.getText(),"requiresBGH",Boolean.toString(school.isSelected())));
+            Map<String,Object> body=new LinkedHashMap<>();body.put("action",action.code());body.put("note",note.getText());body.put("evidence",evidence.getSelectedIndex()>0?"asset:"+assets.get(evidence.getSelectedIndex()-1).path("id").asText():"Hồ sơ kế hoạch");body.put("result",result.getSelectedItem());body.put("deadline",deadline.getDate()==null?null:deadline.getIsoDate());body.put("checklist",checks.getSelectedValuesList());body.put("data",Map.of("organisationId",unit.getText(),"managerId",manager.getText(),"instructorId",instructor.getText(),"requiresBGH",Boolean.toString(school.isSelected())));
             String path=collection+"/"+targetId,code=action.code();
             String sockAction;
             Map<String,Object> sockPayload=new LinkedHashMap<>();
@@ -358,7 +364,7 @@ final class WorkflowWindow extends JFrame {
                 }
             }
             String finalPath=path;Map<String,Object> payload=body;
-            work(()->socket!=null?socket.send(sockAction,actor.token(),sockPayload).payload():call(finalPath.endsWith("/status")?"PUT":"POST",finalPath,payload),r->{message.setText("Đã lưu và bàn giao.");load();});
+            work(()->socket!=null?socket.send(sockAction,actor.token(),sockPayload).payload():call(finalPath.endsWith("/status")?"PUT":"POST",finalPath,payload),r->{message.setText("Đã lưu và bàn giao.");load();notifyDataChanged();});
         });
     }
     void exportReport(){
@@ -380,10 +386,12 @@ final class WorkflowWindow extends JFrame {
             }
             String endpoint="/api/minh-chung/"+res+"/"+targetId;
             String boundary="SwingEvidence"+System.nanoTime();byte[] head=("--"+boundary+"\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\n"+category+"\r\n--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+file.getFileName().toString().replace("\"","") +"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8),tail=("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8);var req=HttpRequest.newBuilder(URI.create(base+endpoint)).header("Authorization","Bearer "+actor.token()).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofByteArray(head),HttpRequest.BodyPublishers.ofFile(file),HttpRequest.BodyPublishers.ofByteArray(tail))).build();var response=http.send(req,HttpResponse.BodyHandlers.ofString());if(response.statusCode()!=200)throw new Exception(json.readTree(response.body()).path("message").asText());return response.body();
-        },r->message.setText("Đã lưu tệp minh chứng và phiên bản."));
+        },r->{message.setText("Đã lưu tệp minh chứng và phiên bản.");notifyDataChanged();});
     }
     JsonNode call(String method,String path,Object body)throws Exception{var builder=HttpRequest.newBuilder(URI.create(base+path)).header("Authorization","Bearer "+actor.token());if(body!=null)builder.header("Content-Type","application/json");var response=http.send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());var data=json.readTree(response.body());if(response.statusCode()>=400)throw new Exception(data.path("message").asText("Không thực hiện được yêu cầu"));return data;}
     <T>void work(java.util.concurrent.Callable<T> task,java.util.function.Consumer<T> success){message.setText("Đang xử lý…");execute.setEnabled(false);new SwingWorker<T,Void>(){protected T doInBackground()throws Exception{return task.call();}protected void done(){try{success.accept(get());}catch(Exception e){UiDialog.error(WorkflowWindow.this,"Không thực hiện được",(e.getCause()==null?e:e.getCause()).getMessage());message.setText("Thao tác chưa được lưu.");}finally{execute.setEnabled(actions.getItemCount()>0);}}}.execute();}
+
+    private void notifyDataChanged(){onDataChanged.run();}
 
     private boolean isCreditPanelRole(){
         return socket!=null&&mode.getSelectedIndex()==1&&Set.of("NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO").contains(actor.role());
@@ -493,7 +501,7 @@ final class WorkflowWindow extends JFrame {
         String selMajor=(String)majorFilter.getSelectedItem();
         if(selMajor==null||"Tất cả".equals(selMajor)){UiDialog.warn(this,"Thiếu ngành","Chọn một ngành cụ thể để cấu hình ngưỡng tín chỉ.");return;}
         int req;try{req=Integer.parseInt(thresholdInput.getText().trim());}catch(NumberFormatException e){UiDialog.warn(this,"Giá trị không hợp lệ","Ngưỡng tín chỉ phải là số nguyên dương.");return;}
-        work(()->socket.send("WF_CREDIT_THRESHOLD_SAVE",actor.token(),Map.of("major",selMajor,"requiredCredits",req)).payload(),r->{message.setText("Đã lưu ngưỡng tín chỉ cho ngành "+selMajor+".");refreshCreditPanel();});
+        work(()->socket.send("WF_CREDIT_THRESHOLD_SAVE",actor.token(),Map.of("major",selMajor,"requiredCredits",req)).payload(),r->{message.setText("Đã lưu ngưỡng tín chỉ cho ngành "+selMajor+".");refreshCreditPanel();notifyDataChanged();});
     }
     private void saveCredits(){
         if(creditTable.isEditing())creditTable.getCellEditor().stopCellEditing();
@@ -502,7 +510,7 @@ final class WorkflowWindow extends JFrame {
         long sid=((Number)creditModel.getValueAt(row,0)).longValue();
         String raw=Objects.toString(creditModel.getValueAt(row,5),"").trim();
         Map<String,Object> payload=new LinkedHashMap<>();payload.put("studentId",sid);payload.put("credits",raw.isEmpty()?null:raw);payload.put("note","Nhập thủ công theo lớp");
-        work(()->socket.send("WF_CREDIT_SAVE",actor.token(),payload).payload(),r->{message.setText("Đã lưu số tín chỉ và đối chiếu tự động.");refreshCreditPanel();});
+        work(()->socket.send("WF_CREDIT_SAVE",actor.token(),payload).payload(),r->{message.setText("Đã lưu số tín chỉ và đối chiếu tự động.");refreshCreditPanel();notifyDataChanged();});
     }
     private void verifyCredits(boolean approved){
         int row=creditTable.getSelectedRow();
@@ -516,7 +524,7 @@ final class WorkflowWindow extends JFrame {
             if(reason.isBlank()){UiDialog.warn(this,"Thiếu lý do","Cần nhập lý do khi trả lại kết quả tín chỉ.");return;}
         }
         String finalReason=reason;
-        work(()->socket.send("WF_CREDIT_VERIFY",actor.token(),Map.of("studentId",sid,"approved",approved,"reason",finalReason)).payload(),r->{message.setText(approved?"Đã xác minh đạt tín chỉ.":"Đã trả lại kết quả tín chỉ.");refreshCreditPanel();});
+        work(()->socket.send("WF_CREDIT_VERIFY",actor.token(),Map.of("studentId",sid,"approved",approved,"reason",finalReason)).payload(),r->{message.setText(approved?"Đã xác minh đạt tín chỉ.":"Đã trả lại kết quả tín chỉ.");refreshCreditPanel();notifyDataChanged();});
     }
     private void proposeQualifiedCredits(){
         var ids=new ArrayList<Long>();
@@ -526,7 +534,7 @@ final class WorkflowWindow extends JFrame {
             }
         }
         if(ids.isEmpty()){UiDialog.warn(this,"Chưa có sinh viên đạt","Chưa có sinh viên nào đạt và được Phó phòng xác minh tín chỉ.");return;}
-        work(()->socket.send("WF_CREDIT_PROPOSE",actor.token(),Map.of("studentIds",ids,"note","Đề xuất xét sơ bộ từ đối soát tín chỉ theo lớp")).payload(),r->{message.setText("Đã gửi đề xuất xét sơ bộ cho "+ids.size()+" sinh viên đạt.");load();});
+        work(()->socket.send("WF_CREDIT_PROPOSE",actor.token(),Map.of("studentIds",ids,"note","Đề xuất xét sơ bộ từ đối soát tín chỉ theo lớp")).payload(),r->{message.setText("Đã gửi đề xuất xét sơ bộ cho "+ids.size()+" sinh viên đạt.");load();notifyDataChanged();});
     }
     private void showCreditHistory(){
         int row=creditTable.getSelectedRow();
