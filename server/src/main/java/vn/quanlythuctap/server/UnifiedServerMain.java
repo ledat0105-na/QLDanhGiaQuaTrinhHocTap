@@ -186,6 +186,7 @@ public final class UnifiedServerMain {
          .withAuditLogService(new vn.quanlythuctap.server.monitoring.AuditLogService(monitoring, dbUrl, dbUser, dbPass))
          .withSessionStore(sessionStore)
          .withAuthHardening(authHardeningService)
+         .withDistributedUsernameGuard(vn.quanlythuctap.server.socket.DistributedUsernameGuard.fromEnvironment())
          .withEmailNotificationService(vn.quanlythuctap.server.notification.AsyncEmailNotificationService.fromEnv());
 
         UnifiedSocketServer server = new UnifiedSocketServer(

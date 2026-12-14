@@ -82,6 +82,7 @@ public final class RequestDispatcher {
     private final ClientSessionManager sessionManager;
     private final SocketEventListener events;
     private final LoginRateLimiter rateLimiter;
+    private volatile DistributedUsernameGuard distributedUsernameGuard = DistributedUsernameGuard.disabled();
     private volatile java.util.concurrent.Semaphore loginConcurrencyGuard =
             new java.util.concurrent.Semaphore(
                     parseIntEnv("LOGIN_MAX_CONCURRENT", Math.max(8, Runtime.getRuntime().availableProcessors() * 2), 1),
@@ -212,6 +213,11 @@ public final class RequestDispatcher {
             );
         }
         syncAuthHardeningWiring();
+        return this;
+    }
+
+    public RequestDispatcher withDistributedUsernameGuard(DistributedUsernameGuard guard) {
+        this.distributedUsernameGuard = guard == null ? DistributedUsernameGuard.disabled() : guard;
         return this;
     }
 
@@ -402,6 +408,14 @@ public final class RequestDispatcher {
                     Response.error(reqId, ErrorCode.RATE_LIMITED,
                             "Bạn đã đăng nhập sai quá số lần quy định. Vui lòng thử lại sau ít phút."));
         }
+        var distributedEval = distributedUsernameGuard.evaluateBeforeLogin(username);
+        if (distributedEval.active() && distributedEval.delayMs() > 0L) {
+            try {
+                Thread.sleep(distributedEval.delayMs());
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+        }
         String passwordStr = text(payload, "password");
         char[] password = passwordStr == null ? new char[0] : passwordStr.toCharArray();
         java.util.concurrent.Semaphore guard = loginConcurrencyGuard;
@@ -455,6 +469,15 @@ public final class RequestDispatcher {
                     Response.ok(reqId, loginPayload));
         } catch (BusinessException e) {
             rateLimiter.recordFailure(effectiveIp, username);
+            var distFailure = distributedUsernameGuard.recordFailure(effectiveIp, username);
+            if (distFailure.shouldAlert()) {
+                events.onSecurityEvent(clientId, effectiveIp, username,
+                        "DISTRIBUTED_LOGIN_ATTACK_WARN username=" + username
+                                + " distinctIps=" + distFailure.distinctIps()
+                                + " failures=" + distFailure.totalFailures()
+                                + " delayMs=" + distFailure.delayMs(),
+                        "AUDIT");
+            }
             if (authHardeningService != null) {
                 authHardeningService.onLoginFailure(username);
             }
