@@ -1,21 +1,32 @@
 ﻿<#
 .SYNOPSIS
-    Công cụ phục hồi khẩn cấp tài khoản QUAN_TRI chạy trực tiếp trên máy chủ (cần quyền truy cập DB).
+    CÔNG CỤ PHỤC HỒI QUẢN TRỊ CỤC BỘ — CHỈ CHẠY TRỰC TIẾP TRÊN MÁY CHỦ CÓ QUYỀN CSDL (KHÔNG QUA MẠNG).
 .DESCRIPTION
-    Mở khóa tài khoản QUAN_TRI đang BI_KHOA và tắt cờ must_change_password khi quản trị bị kẹt.
-    Ghi nhật ký kiểm toán JSON có cấu trúc (không ghi mật khẩu). Không mở qua mạng.
+    Mở khóa tài khoản QUAN_TRI đang BI_KHOA và gỡ kẹt must_change_password.
+    - Thông tin DB đọc hoàn toàn từ biến môi trường DB_URL, DB_USER, DB_PASSWORD (KHÔNG nhận qua tham số dòng lệnh).
+    - KHÔNG in mật khẩu CSDL hay mật khẩu tạm ra màn hình, lịch sử shell hoặc tệp log.
+    - Nếu dùng -ResetPassword, bắt buộc truyền -PasswordOut để ghi mật khẩu tạm vào tệp riêng hạn chế quyền đọc.
+    - Không gõ mật khẩu trực tiếp trong lệnh: hãy nạp từ tệp cấu hình server bảo mật hoặc Read-Host -AsSecureString.
 .EXAMPLE
-    $env:DB_URL="jdbc:mysql://127.0.0.1:3306/ql_thuctap?sslMode=REQUIRED"
-    $env:DB_USER="qltt_app"
-    $env:DB_PASSWORD="..."
+    # Nạp DB_URL/DB_USER/DB_PASSWORD từ môi trường máy chủ (không gõ mật khẩu trực tiếp vào lịch sử lệnh)
     .\scripts\admin-recovery.ps1 -Username "admin_prod" -Reason "Mo khoa quan tri ket ep doi mat khau"
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Username,
     [Parameter(Mandatory = $true)][string]$Reason,
     [switch]$ResetPassword,
+    [string]$PasswordOut = "",
     [string]$AuditLog = "logs/admin-recovery.log"
 )
+
+if ([string]::IsNullOrWhiteSpace($env:DB_URL) -or [string]::IsNullOrWhiteSpace($env:DB_USER)) {
+    [Console]::Error.WriteLine("[ADMIN-RECOVERY ERROR] Thieu bien moi truong DB_URL hoac DB_USER (khong nhan thong tin DB qua tham so dong lenh).")
+    exit 1
+}
+if ($ResetPassword -and [string]::IsNullOrWhiteSpace($PasswordOut)) {
+    [Console]::Error.WriteLine("[ADMIN-RECOVERY ERROR] Khi dung -ResetPassword, bat buoc chi dinh -PasswordOut <duong_dan_tep> (khong in mat khau ra man hinh/log).")
+    exit 1
+}
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
@@ -34,6 +45,7 @@ try {
     )
     if ($ResetPassword) {
         $cliArgs += "--reset-password=true"
+        $cliArgs += "--password-out=$PasswordOut"
     }
     & java @cliArgs
     exit $LASTEXITCODE

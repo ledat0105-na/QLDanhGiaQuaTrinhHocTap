@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Kiểm thử Mục 5 (Cửa sau phục hồi quản trị chạy cục bộ trực tiếp trên server/DB)
+ * Kiểm thử Mục 5 + Mục 2a/2b (Phục hồi quản trị cục bộ chỉ chạy trực tiếp trên server/DB)
  * trên MySQL 8.0.40 thật via Testcontainers + Flyway V1–V10 + V100.
  */
 @Tag("mysql")
@@ -65,7 +65,7 @@ class AdminRecoveryTest {
     }
 
     @Test
-    void unlocksLockedAndStuckAdminWritesAuditLogAndRestoresFullLogin() throws Exception {
+    void unlocksLockedAndStuckAdminWritesRestrictedPasswordFileAndAuditLogWithoutLeakingSecret() throws Exception {
         var mysqlStore = new MysqlStore(dbUrl, dbUser, dbPass);
         var sessions = new JdbcSessionStore(dbUrl, dbUser, dbPass);
         var authStore = new MysqlAuthHardeningStore(dbUrl, dbUser, dbPass);
@@ -77,7 +77,6 @@ class AdminRecoveryTest {
                 .withSessionStore(sessions)
                 .withAuthHardening(new AuthHardeningService(mysqlStore, authStore, sessions, cfg));
 
-        // 1. Tạo một tài khoản quản trị dự phòng bị kẹt (BI_KHOA + must_change_password=1 + mật khẩu quá hạn)
         String adminUser = "admin_stuck_" + UUID.randomUUID().toString().substring(0, 6);
         String adminPass = "bien-xanh-mua-thu-sai-gon-2026";
         var created = mysqlStore.createManagedAccount(new vn.quanlythuctap.server.model.WorkflowStore.AccountDraft(
@@ -97,31 +96,33 @@ class AdminRecoveryTest {
         // Trước khi phục hồi: không đăng nhập được
         assertThat(login(dispatcher, adminUser, adminPass).success()).isFalse();
 
-        // 2. Chạy phục hồi cục bộ (không reset mật khẩu)
-        Path auditLog = Files.createTempDirectory("admin-rec-").resolve("admin-recovery.log");
+        // 1. Phục hồi mở khóa + gỡ kẹt must_change_password (giữ nguyên mật khẩu)
+        Path tempDir = Files.createTempDirectory("admin-rec-");
+        Path auditLog = tempDir.resolve("admin-recovery.log");
         var res = AdminRecoveryMain.recoverAdmin(
                 dbUrl, dbUser, dbPass, adminUser,
-                "Phuc hoi quan tri vien bi khoa va ket ep doi mat khau", false, auditLog);
+                "Phuc hoi quan tri vien bi khoa va ket ep doi mat khau", false, null, auditLog);
 
         assertThat(res.previousStatus()).isEqualTo("BI_KHOA");
         assertThat(res.previousMustChangePassword()).isTrue();
         assertThat(res.passwordReset()).isFalse();
-        assertThat(res.oneTimePassword()).isNull();
-        // Phiên cũ bị thu hồi
+        assertThat(res.passwordOutPath()).isNull();
         assertThat(sessions.resolveAccountId(staleToken)).isEmpty();
 
-        // Sau phục hồi: đăng nhập lại bình thường với phiên đầy đủ (không còn bị kẹt must_change_password)
         Response afterUnlock = login(dispatcher, adminUser, adminPass);
         assertThat(afterUnlock.success()).as("Admin login after recovery: %s", afterUnlock.message()).isTrue();
         assertThat(afterUnlock.payload().path("mustChangePassword").asBoolean()).isFalse();
         assertThat(afterUnlock.payload().path("restrictedSession").asBoolean()).isFalse();
 
-        // 3. Kiểm tra chế độ --reset-password: sinh mật khẩu khẩn cấp ngẫu nhiên 1 lần, không ghi vào log
+        // 2. Chế độ --reset-password=true ghi mật khẩu tạm vào tệp --password-out (KHÔNG in ra màn hình, KHÔNG ghi log)
+        Path passwordOut = tempDir.resolve("once-admin.pwd");
         var resWithReset = AdminRecoveryMain.recoverAdmin(
                 dbUrl, dbUser, dbPass, adminUser,
-                "Dat lai mat khau khan cap cho tai khoan quan tri", true, auditLog);
+                "Dat lai mat khau khan cap cho tai khoan quan tri", true, passwordOut, auditLog);
         assertThat(resWithReset.passwordReset()).isTrue();
-        String emergencyPwd = resWithReset.oneTimePassword();
+        assertThat(resWithReset.passwordOutPath()).isEqualTo(passwordOut);
+        assertThat(Files.exists(passwordOut)).isTrue();
+        String emergencyPwd = Files.readString(passwordOut, StandardCharsets.UTF_8).trim();
         assertThat(emergencyPwd).hasSize(16);
         PasswordPolicy.validate(emergencyPwd.toCharArray(), PasswordPolicy.Context.empty());
 
@@ -129,7 +130,7 @@ class AdminRecoveryTest {
         assertThat(afterResetLogin.success()).isTrue();
         assertThat(afterResetLogin.payload().path("mustChangePassword").asBoolean()).isFalse();
 
-        // Kiểm tra nhật ký kiểm toán JSON có đủ 2 bản ghi và KHÔNG chứa mật khẩu
+        // Kiểm tra nhật ký kiểm toán JSON có đủ 2 bản ghi và TUYỆT ĐỐI KHÔNG chứa mật khẩu
         List<String> lines = Files.readAllLines(auditLog, StandardCharsets.UTF_8);
         assertThat(lines).hasSize(2);
         String allLogs = String.join("\n", lines);
@@ -141,15 +142,39 @@ class AdminRecoveryTest {
     }
 
     @Test
-    void rejectsNonAdminAccountAndBlankReason() throws Exception {
+    void enforcesEnvOnlyDbCredentialsRejectsNonAdminAndRequiresPasswordOutOnReset() throws Exception {
+        // Cấm truyền thông tin DB / mật khẩu qua tham số dòng lệnh
+        assertThatThrownBy(() -> AdminRecoveryMain.parseAndValidateArgs(
+                new String[]{"--username=demo_admin", "--reason=Phuc hoi", "--db-password=secret"}))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("biến môi trường");
+        assertThatThrownBy(() -> AdminRecoveryMain.parseAndValidateArgs(
+                new String[]{"--username=demo_admin", "--reason=Phuc hoi", "--jdbc-url=jdbc:mysql://x/y"}))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("biến môi trường");
+        assertThatThrownBy(() -> AdminRecoveryMain.parseAndValidateArgs(
+                new String[]{"--username=demo_admin", "--reason=Phuc hoi", "--db-user=root"}))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("biến môi trường");
+        assertThatThrownBy(() -> AdminRecoveryMain.parseAndValidateArgs(
+                new String[]{"--username=demo_admin", "--reason=Phuc hoi", "-psecret"}))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("biến môi trường");
+
+        // Bắt buộc --password-out khi bật --reset-password=true
+        assertThatThrownBy(() -> AdminRecoveryMain.parseAndValidateArgs(
+                new String[]{"--username=demo_admin", "--reason=Phuc hoi quan tri", "--reset-password=true"}))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("--password-out");
+
+        // Cấm tác động tài khoản không phải QUAN_TRI và cấm lý do quá ngắn
         Path auditLog = Files.createTempDirectory("admin-rec-err-").resolve("admin-recovery.log");
         assertThatThrownBy(() -> AdminRecoveryMain.recoverAdmin(
-                dbUrl, dbUser, dbPass, "demo01", "Thu mo khoa sinh vien", false, auditLog))
+                dbUrl, dbUser, dbPass, "demo01", "Thu mo khoa sinh vien", false, null, auditLog))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("QUAN_TRI");
-
         assertThatThrownBy(() -> AdminRecoveryMain.recoverAdmin(
-                dbUrl, dbUser, dbPass, "demo_admin", "abc", false, auditLog))
+                dbUrl, dbUser, dbPass, "demo_admin", "abc", false, null, auditLog))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Lý do phục hồi");
     }

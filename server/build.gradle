@@ -21,6 +21,17 @@ dependencies {
     testImplementation 'com.icegreen:greenmail-junit5:2.0.1'
 }
 springBoot { mainClass = 'vn.quanlythuctap.server.ThucTapApplication' }
+def includeAdminRecovery = (findProperty('includeAdminRecovery') ?: 'true').toString().toBoolean()
+tasks.named('jar') {
+    if (!includeAdminRecovery) {
+        exclude '**/AdminRecoveryMain*.class'
+    }
+}
+tasks.named('bootJar') {
+    if (!includeAdminRecovery) {
+        exclude '**/AdminRecoveryMain*.class'
+    }
+}
 tasks.register('rmiSmoke', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

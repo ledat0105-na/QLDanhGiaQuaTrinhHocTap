@@ -26,6 +26,11 @@ $InputLib = Join-Path $RepoRoot "client\build\install\client\lib"
 if (-not (Test-Path $InputLib)) {
     throw "Không tìm thấy thư mục lib: $InputLib"
 }
+$forbiddenArtifacts = Get-ChildItem -Path (Join-Path $RepoRoot "client\build\install") -Recurse -File |
+    Where-Object { $_.Name -match 'admin-recovery|AdminRecovery|^server.*\.jar$' }
+if ($forbiddenArtifacts) {
+    throw "Phát hiện thành phần quản trị/server không được phép đóng gói vào bộ cài client: $($forbiddenArtifacts.Name -join ', ')"
+}
 
 $MainJar = Get-ChildItem -Path $InputLib -Filter "client-*.jar" | Select-Object -First 1
 if (-not $MainJar) {
