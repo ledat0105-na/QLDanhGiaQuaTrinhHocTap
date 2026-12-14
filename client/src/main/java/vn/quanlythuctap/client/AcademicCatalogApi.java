@@ -124,6 +124,24 @@ final class AcademicCatalogApi {
         return toList(send("MANAGED_ORGANISATIONS", token, Map.of()));
     }
 
+    JsonNode adminResetPassword(long accountId, String token) throws IOException {
+        return send("AUTH_ADMIN_RESET_PASSWORD", token, Map.of("accountId", accountId));
+    }
+
+    List<JsonNode> listLockedAccounts(String token) throws IOException {
+        JsonNode resp = send("AUTH_LOCKED_LIST", token, Map.of());
+        return toList(resp == null ? null : resp.path("items"));
+    }
+
+    JsonNode unlockAccount(String username, String remoteIp, String token) throws IOException {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("username", username == null ? "" : username.trim());
+        if (remoteIp != null && !remoteIp.isBlank()) {
+            payload.put("remoteIp", remoteIp.trim());
+        }
+        return send("AUTH_UNLOCK_ACCOUNT", token, payload);
+    }
+
     private JsonNode send(String action, String token, Object payload) throws IOException {
         try {
             Response response = socket.send(action, token, payload);

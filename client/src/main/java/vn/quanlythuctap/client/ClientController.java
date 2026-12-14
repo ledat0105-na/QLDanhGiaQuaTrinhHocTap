@@ -23,7 +23,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 final class ClientController {
-    private record Login(InternshipRemote remote, Session session) {
+    private record Login(UnifiedRemoteAdapter remote, Session session, UnifiedRemoteAdapter.LoginMeta meta) {
     }
 
     private record Options(Round[] rounds, Organisation[] organisations) {
@@ -48,6 +48,7 @@ final class ClientController {
         updateConnectionBadge(ConnectionState.DISCONNECTED);
         view.login.addActionListener(e -> signIn());
         view.forgotPassword.addActionListener(e -> openForgotPassword());
+        view.changePasswordBtn.addActionListener(e -> openChangePassword(false));
         view.logout.addActionListener(e -> signOut());
         view.refresh.addActionListener(e -> refresh());
         view.notificationsBtn.addActionListener(e -> openNotifications());
@@ -118,18 +119,54 @@ final class ClientController {
             try {
                 var socket = ensureSocketConnected();
                 var service = new UnifiedRemoteAdapter(socket);
-                return new Login(service, service.login(username, password));
+                Session s = service.login(username, password);
+                return new Login(service, s, service.lastLoginMeta());
             } finally {
                 Arrays.fill(password, '\0');
             }
         }, login -> {
             remote = login.remote;
             session = login.session;
-            view.showSession(session);
-            showInfo("Đăng nhập thành công. Xin chào " + session.name() + ".");
-            if (InternshipView.canViewRoundsTab(session.role()))
-                refreshPdtCatalog();
-            refresh();
+            if (login.meta.mustChangePassword() || login.meta.restrictedSession()) {
+                var dialog = new ChangePasswordDialog(view, socketClient, session.token(), true);
+                dialog.setVisible(true);
+                if (!dialog.isChanged()) {
+                    signOutAfterCanceledForcedChange();
+                    return;
+                }
+            }
+            enterMainSession(session, login.meta);
+        });
+    }
+
+    private void enterMainSession(Session activeSession, UnifiedRemoteAdapter.LoginMeta meta) {
+        view.showSession(activeSession);
+        view.showLoginInfo(meta.lastLoginAt(), meta.lastLoginIp(), meta.failedSinceLastLogin());
+        showInfo("Đăng nhập thành công. Xin chào " + activeSession.name() + ".");
+        if (InternshipView.canViewRoundsTab(activeSession.role()))
+            refreshPdtCatalog();
+        refresh();
+    }
+
+    private void openChangePassword(boolean forced) {
+        if (session == null || socketClient == null) return;
+        var dialog = new ChangePasswordDialog(view, socketClient, session.token(), forced);
+        dialog.setVisible(true);
+    }
+
+    private void signOutAfterCanceledForcedChange() {
+        work(() -> {
+            if (remote != null && session != null) remote.logout(session.token());
+            if (socketClient != null) {
+                socketClient.close();
+                socketClient = null;
+            }
+            return null;
+        }, result -> {
+            session = null;
+            remote = null;
+            view.showLogin();
+            view.status.setText("Bạn chưa hoàn tất đổi mật khẩu bắt buộc. Phiên đã được đăng xuất.");
         });
     }
 

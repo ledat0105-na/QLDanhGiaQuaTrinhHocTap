@@ -52,7 +52,7 @@ final class AccountManagementWindow extends JDialog {
     private final AcademicCatalogApi api;
     private final String token;
     private final boolean isAdmin;
-    private final JTabbedPane tabs = new JTabbedPane();
+    final JTabbedPane tabs = new JTabbedPane();
 
     private final DefaultTableModel accountModel = new DefaultTableModel(
             new String[]{"ID", "Tên đăng nhập", "Họ tên", "Email", "Vai trò", "Phạm vi", "Trạng thái"}, 0) {
@@ -66,7 +66,21 @@ final class AccountManagementWindow extends JDialog {
     private final JButton accountRefresh = new JButton("Làm mới");
     private final JButton accountCreate = new JButton("Thêm tài khoản");
     private final JButton accountEdit = new JButton("Sửa tài khoản");
+    final JButton accountResetPassword = new JButton("Đặt lại mật khẩu");
     private final JLabel accountStatus = new JLabel("Đang tải danh sách tài khoản...");
+
+    private final DefaultTableModel lockedModel = new DefaultTableModel(
+            new String[]{"Tên đăng nhập", "Địa chỉ IP", "Số lần sai", "Cấp khóa", "Hết khóa lúc", "Còn lại (giây)"}, 0) {
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
+    final JTable lockedTable = new JTable(lockedModel);
+    final JButton lockedRefresh = new JButton("Làm mới");
+    final JButton lockedUnlock = new JButton("Mở khóa đăng nhập");
+    private final JLabel lockedStatus = new JLabel(" ");
+    private List<JsonNode> lockedEntries = List.of();
 
     private final DefaultTableModel studentModel = new DefaultTableModel(
             new String[]{"ID", "MSSV", "Họ tên", "Khoa", "Lớp", "Ngành", "Ngày sinh", "Email", "Tài khoản", "Học tập", "TK"}, 0) {
@@ -103,6 +117,9 @@ final class AccountManagementWindow extends JDialog {
             tabs.addTab("Tài khoản nhân viên / hệ thống", buildAccountPanel());
         }
         tabs.addTab("Sinh viên (Khoa / Lớp / Tài khoản)", buildStudentPanel());
+        if (isAdmin) {
+            tabs.addTab("Tài khoản bị khóa", buildLockedPanel());
+        }
         tabs.addChangeListener(e -> reloadSelectedTab());
         add(tabs, BorderLayout.CENTER);
 
@@ -121,6 +138,7 @@ final class AccountManagementWindow extends JDialog {
         UiTheme.styleSecondaryButton(accountRefresh);
         UiTheme.stylePrimaryButton(accountCreate);
         UiTheme.styleSecondaryButton(accountEdit);
+        UiTheme.styleDangerButton(accountResetPassword);
 
         var top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         top.setOpaque(false);
@@ -143,6 +161,7 @@ final class AccountManagementWindow extends JDialog {
         btns.setOpaque(false);
         btns.add(accountCreate);
         btns.add(accountEdit);
+        btns.add(accountResetPassword);
         bottom.add(btns, BorderLayout.WEST);
         accountStatus.setForeground(UiTheme.TEXT_SECONDARY);
         bottom.add(accountStatus, BorderLayout.EAST);
@@ -155,9 +174,56 @@ final class AccountManagementWindow extends JDialog {
             JsonNode selected = selectedItem(accountTable, accounts);
             if (selected != null) openAccountDialog(selected);
         });
-        accountTable.getSelectionModel().addListSelectionListener(e ->
-                accountEdit.setEnabled(accountTable.getSelectedRow() >= 0));
+        accountResetPassword.addActionListener(e -> {
+            JsonNode selected = selectedItem(accountTable, accounts);
+            if (selected != null) resetAccountPassword(selected);
+        });
+        accountTable.getSelectionModel().addListSelectionListener(e -> {
+            boolean hasSel = accountTable.getSelectedRow() >= 0;
+            accountEdit.setEnabled(hasSel);
+            accountResetPassword.setEnabled(hasSel);
+        });
         accountEdit.setEnabled(false);
+        accountResetPassword.setEnabled(false);
+        return panel;
+    }
+
+    private JPanel buildLockedPanel() {
+        var panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBackground(UiTheme.BG_APP);
+        panel.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+
+        UiTheme.styleSecondaryButton(lockedRefresh);
+        UiTheme.stylePrimaryButton(lockedUnlock);
+
+        var top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        top.setOpaque(false);
+        top.add(new JLabel("Danh sách các cặp (tài khoản, IP) đang bị tạm khóa đăng nhập:"));
+        top.add(lockedRefresh);
+        panel.add(top, BorderLayout.NORTH);
+
+        lockedTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        lockedTable.setAutoCreateRowSorter(true);
+        UiTheme.styleTable(lockedTable);
+        var scroll = new JScrollPane(lockedTable);
+        UiTheme.styleScroll(scroll);
+        panel.add(scroll, BorderLayout.CENTER);
+
+        var bottom = new JPanel(new BorderLayout(8, 6));
+        bottom.setOpaque(false);
+        var btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        btns.setOpaque(false);
+        btns.add(lockedUnlock);
+        bottom.add(btns, BorderLayout.WEST);
+        lockedStatus.setForeground(UiTheme.TEXT_SECONDARY);
+        bottom.add(lockedStatus, BorderLayout.EAST);
+        panel.add(bottom, BorderLayout.SOUTH);
+
+        lockedRefresh.addActionListener(e -> reloadLockedAccounts());
+        lockedUnlock.addActionListener(e -> unlockSelectedAccount());
+        lockedTable.getSelectionModel().addListSelectionListener(e ->
+                lockedUnlock.setEnabled(lockedTable.getSelectedRow() >= 0));
+        lockedUnlock.setEnabled(false);
         return panel;
     }
 
@@ -214,11 +280,158 @@ final class AccountManagementWindow extends JDialog {
     }
 
     private void reloadSelectedTab() {
-        if (isAdmin && tabs.getSelectedIndex() == 0) {
-            reloadAccounts();
-        } else {
+        if (!isAdmin) {
             reloadStudents();
+            return;
         }
+        int idx = tabs.getSelectedIndex();
+        if (idx == 0) {
+            reloadAccounts();
+        } else if (idx == 1) {
+            reloadStudents();
+        } else {
+            reloadLockedAccounts();
+        }
+    }
+
+    private void reloadLockedAccounts() {
+        lockedStatus.setText("Đang tải danh sách tài khoản bị khóa...");
+        lockedRefresh.setEnabled(false);
+        lockedUnlock.setEnabled(false);
+        new SwingWorker<List<JsonNode>, Void>() {
+            @Override
+            protected List<JsonNode> doInBackground() throws Exception {
+                return api.listLockedAccounts(token);
+            }
+
+            @Override
+            protected void done() {
+                lockedRefresh.setEnabled(true);
+                try {
+                    lockedEntries = get();
+                    lockedModel.setRowCount(0);
+                    for (JsonNode item : lockedEntries) {
+                        lockedModel.addRow(new Object[]{
+                                text(item, "username"),
+                                text(item, "remoteIp"),
+                                item.path("failures").asInt(0),
+                                item.path("lockoutCount").asInt(1),
+                                text(item, "lockedUntil"),
+                                item.path("remainingSeconds").asLong(0)
+                        });
+                    }
+                    lockedStatus.setText(lockedEntries.isEmpty()
+                            ? "Hiện không có tài khoản nào đang bị khóa đăng nhập."
+                            : "Đang bị khóa: " + lockedEntries.size() + " mục");
+                    lockedUnlock.setEnabled(lockedTable.getSelectedRow() >= 0);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    lockedStatus.setText("Lỗi tải danh sách khóa: "
+                            + vn.quanlythuctap.client.ui.SwingErrorMessages.toFriendlyMessage(ex.getCause()));
+                }
+            }
+        }.execute();
+    }
+
+    private void unlockSelectedAccount() {
+        int viewRow = lockedTable.getSelectedRow();
+        if (viewRow < 0) return;
+        int modelRow = lockedTable.convertRowIndexToModel(viewRow);
+        String targetUser = String.valueOf(lockedModel.getValueAt(modelRow, 0));
+        String targetIp = String.valueOf(lockedModel.getValueAt(modelRow, 1));
+        if (JOptionPane.showConfirmDialog(this,
+                "Mở khóa đăng nhập cho tài khoản '" + targetUser + "' (IP: " + targetIp + ")?",
+                "Xác nhận mở khóa", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+            return;
+        }
+        lockedRefresh.setEnabled(false);
+        lockedUnlock.setEnabled(false);
+        new SwingWorker<JsonNode, Void>() {
+            @Override
+            protected JsonNode doInBackground() throws Exception {
+                return api.unlockAccount(targetUser, targetIp, token);
+            }
+
+            @Override
+            protected void done() {
+                lockedRefresh.setEnabled(true);
+                try {
+                    get();
+                    JOptionPane.showMessageDialog(AccountManagementWindow.this,
+                            "Đã mở khóa đăng nhập cho tài khoản '" + targetUser + "'.",
+                            "Thành công", JOptionPane.INFORMATION_MESSAGE);
+                    reloadLockedAccounts();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    JOptionPane.showMessageDialog(AccountManagementWindow.this,
+                            vn.quanlythuctap.client.ui.SwingErrorMessages.toFriendlyMessage(ex.getCause()),
+                            "Không thể mở khóa", JOptionPane.ERROR_MESSAGE);
+                    reloadLockedAccounts();
+                }
+            }
+        }.execute();
+    }
+
+    private void resetAccountPassword(JsonNode selected) {
+        long targetId = selected.path("id").asLong();
+        String targetUsername = text(selected, "username");
+        int confirm = JOptionPane.showConfirmDialog(this,
+                "Đặt lại mật khẩu tạm ngẫu nhiên cho tài khoản '" + targetUsername + "'?\n"
+                        + "• Toàn bộ phiên đang đăng nhập của tài khoản này sẽ bị thu hồi.\n"
+                        + "• Người dùng bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp.\n"
+                        + "• Mật khẩu tạm chỉ hiển thị MỘT LẦN và không được ghi vào log.",
+                "Xác nhận đặt lại mật khẩu", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (confirm != JOptionPane.YES_OPTION) return;
+        setAccountButtonsEnabled(false);
+        new SwingWorker<JsonNode, Void>() {
+            @Override
+            protected JsonNode doInBackground() throws Exception {
+                return api.adminResetPassword(targetId, token);
+            }
+
+            @Override
+            protected void done() {
+                setAccountButtonsEnabled(true);
+                try {
+                    JsonNode res = get();
+                    String tempPwd = text(res, "temporaryPassword");
+                    showTemporaryPasswordOnceDialog(targetUsername, tempPwd);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    JOptionPane.showMessageDialog(AccountManagementWindow.this,
+                            vn.quanlythuctap.client.ui.SwingErrorMessages.toFriendlyMessage(ex.getCause()),
+                            "Không thể đặt lại mật khẩu", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
+    private void showTemporaryPasswordOnceDialog(String targetUsername, String tempPwd) {
+        var panel = new JPanel(new BorderLayout(8, 8));
+        var warn = new JLabel("<html><body style='width:380px'>"
+                + "<b>Mật khẩu tạm cho tài khoản " + targetUsername + ":</b><br>"
+                + "Mật khẩu này chỉ hiển thị <b>MỘT LẦN</b> duy nhất và không lưu vào nhật ký. "
+                + "Hãy sao chép và gửi qua kênh an toàn cho người dùng (bắt buộc đổi ở lần đăng nhập kế tiếp)."
+                + "</body></html>");
+        var pwdField = new JTextField(tempPwd, 24);
+        pwdField.setEditable(false);
+        pwdField.setFont(new Font(Font.MONOSPACED, Font.BOLD, 14));
+        var copyBtn = new JButton("Sao chép");
+        copyBtn.addActionListener(e -> {
+            var sel = new java.awt.datatransfer.StringSelection(pwdField.getText());
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, null);
+            copyBtn.setText("Đã sao chép");
+        });
+        var row = new JPanel(new BorderLayout(6, 0));
+        row.add(pwdField, BorderLayout.CENTER);
+        row.add(copyBtn, BorderLayout.EAST);
+        panel.add(warn, BorderLayout.NORTH);
+        panel.add(row, BorderLayout.CENTER);
+        JOptionPane.showMessageDialog(this, panel, "Mật khẩu tạm (hiển thị một lần)", JOptionPane.INFORMATION_MESSAGE);
+        pwdField.setText("");
     }
 
     private void reloadAccounts() {
@@ -594,7 +807,9 @@ final class AccountManagementWindow extends JDialog {
     private void setAccountButtonsEnabled(boolean enabled) {
         accountRefresh.setEnabled(enabled);
         accountCreate.setEnabled(enabled);
-        accountEdit.setEnabled(enabled && accountTable.getSelectedRow() >= 0);
+        boolean hasSel = enabled && accountTable.getSelectedRow() >= 0;
+        accountEdit.setEnabled(hasSel);
+        accountResetPassword.setEnabled(hasSel);
     }
 
     private void setStudentButtonsEnabled(boolean enabled) {

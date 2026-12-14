@@ -13,6 +13,7 @@ final class InternshipView extends JFrame {
     final JButton login = new JButton("Đăng nhập");
     final JButton forgotPassword = new JButton("Quên mật khẩu?");
     final JButton logout = new JButton("Đăng xuất");
+    final JButton changePasswordBtn = new JButton("Đổi mật khẩu");
     final JButton refresh = new JButton("Làm mới");
     final JButton notificationsBtn = new JButton("Thông báo (0)");
     final JButton catalog = new JButton("Danh mục học vụ");
@@ -34,6 +35,7 @@ final class InternshipView extends JFrame {
     final CardLayout layout = new CardLayout();
     final JPanel cards = new JPanel(layout);
     final JLabel account = new JLabel();
+    final JLabel loginInfoLabel = new JLabel(" ");
     final JLabel status = new JLabel(" ");
     final JLabel connectionStatus = new JLabel("Chưa kết nối");
     final JTabbedPane sessionTabs = new JTabbedPane();
@@ -141,6 +143,7 @@ final class InternshipView extends JFrame {
         UiTheme.stylePrimaryButton(submit);
         UiTheme.styleSuccessButton(approve);
         UiTheme.styleDangerButton(reject);
+        UiTheme.styleSecondaryButton(changePasswordBtn);
         UiTheme.styleSecondaryButton(logout);
 
         var screen = new JPanel(new BorderLayout(0, 8));
@@ -151,14 +154,21 @@ final class InternshipView extends JFrame {
         var brandLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         brandLeft.setOpaque(false);
         brandLeft.add(new JLabel(vn.quanlythuctap.client.ui.Icons.logo(28)));
+        var identityCol = new JPanel();
+        identityCol.setOpaque(false);
+        identityCol.setLayout(new BoxLayout(identityCol, BoxLayout.Y_AXIS));
         account.setFont(UiTheme.FONT_SUBTITLE);
         account.setForeground(Color.WHITE);
-        brandLeft.add(account);
+        loginInfoLabel.setFont(UiTheme.FONT_SMALL);
+        loginInfoLabel.setForeground(new Color(203, 213, 225));
+        identityCol.add(account);
+        identityCol.add(loginInfoLabel);
+        brandLeft.add(identityCol);
         headerBar.add(brandLeft, BorderLayout.WEST);
 
         var actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         actions.setOpaque(false);
-        for (var item : new JComponent[]{notificationsBtn, refresh, catalog, courseClasses, accountsBtn, workflow, submit, approve, reject, logout})
+        for (var item : new JComponent[]{notificationsBtn, refresh, catalog, courseClasses, accountsBtn, workflow, submit, approve, reject, changePasswordBtn, logout})
             actions.add(item);
         headerBar.add(actions, BorderLayout.EAST);
         screen.add(headerBar, BorderLayout.NORTH);
@@ -306,6 +316,7 @@ final class InternshipView extends JFrame {
         accountsBtn.setVisible(canViewCatalog(role));
         workflow.setVisible(canViewWorkflow(role));
         createRound.setVisible(canCreateRound(role));
+        changePasswordBtn.setVisible(true);
 
         sessionTabs.removeAll();
         sessionTabs.addTab("Hồ sơ", dossierPage);
@@ -324,8 +335,43 @@ final class InternshipView extends JFrame {
         getRootPane().setDefaultButton(null);
     }
 
+    void showLoginInfo(String lastLoginAt, String lastLoginIp, int failedSinceLastLogin) {
+        if ((lastLoginAt == null || lastLoginAt.isBlank()) && failedSinceLastLogin <= 0) {
+            loginInfoLabel.setText("Lần đăng nhập đầu tiên được ghi nhận");
+            loginInfoLabel.setForeground(new Color(203, 213, 225));
+            return;
+        }
+        String formattedTime = formatInstantLocal(lastLoginAt);
+        String ipText = (lastLoginIp == null || lastLoginIp.isBlank()) ? "không rõ" : lastLoginIp;
+        StringBuilder sb = new StringBuilder();
+        if (!formattedTime.isEmpty()) {
+            sb.append("Đăng nhập gần nhất: ").append(formattedTime).append(" · IP: ").append(ipText);
+        } else {
+            sb.append("Chưa có lần đăng nhập trước đó");
+        }
+        if (failedSinceLastLogin > 0) {
+            sb.append(" · Cảnh báo: ").append(failedSinceLastLogin).append(" lần nhập sai kể từ đó");
+            loginInfoLabel.setForeground(new Color(253, 224, 71));
+        } else {
+            sb.append(" · Sai mật khẩu: 0");
+            loginInfoLabel.setForeground(new Color(203, 213, 225));
+        }
+        loginInfoLabel.setText(sb.toString());
+    }
+
+    private static String formatInstantLocal(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        try {
+            var zdt = java.time.Instant.parse(raw.trim()).atZone(java.time.ZoneId.systemDefault());
+            return zdt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"));
+        } catch (Exception ignored) {
+            return raw.trim();
+        }
+    }
+
     void showLogin() {
         account.setText("");
+        loginInfoLabel.setText(" ");
         showRows(new Dossier[0]);
         clearWorkflowData();
         sessionTabs.removeAll();
@@ -338,6 +384,7 @@ final class InternshipView extends JFrame {
         accountsBtn.setVisible(false);
         workflow.setVisible(false);
         createRound.setVisible(false);
+        changePasswordBtn.setVisible(false);
         dossierFilterBar.setVisible(false);
         notificationsBtn.setVisible(false);
         layout.show(cards, "login");
@@ -542,7 +589,7 @@ final class InternshipView extends JFrame {
     }
 
     void busy(boolean busy) {
-        for (var button : new JButton[]{login, logout, refresh, catalog, courseClasses, workflow, submit, approve, reject})
+        for (var button : new JButton[]{login, logout, changePasswordBtn, refresh, catalog, courseClasses, workflow, submit, approve, reject})
             button.setEnabled(!busy);
     }
 

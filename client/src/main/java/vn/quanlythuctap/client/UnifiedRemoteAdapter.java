@@ -18,11 +18,28 @@ import java.util.Map;
  * so the Swing client communicates over the Unified Socket Gateway instead of RMI.
  */
 final class UnifiedRemoteAdapter implements InternshipRemote, AutoCloseable {
+    record LoginMeta(
+            boolean mustChangePassword,
+            boolean restrictedSession,
+            String lastLoginAt,
+            String lastLoginIp,
+            int failedSinceLastLogin
+    ) {
+        static LoginMeta empty() {
+            return new LoginMeta(false, false, "", "", 0);
+        }
+    }
+
     private final UnifiedSocketClient socket;
     private final ObjectMapper json = ProtocolEnvelope.mapper();
+    private volatile LoginMeta lastLoginMeta = LoginMeta.empty();
 
     UnifiedRemoteAdapter(UnifiedSocketClient socket) {
         this.socket = socket;
+    }
+
+    LoginMeta lastLoginMeta() {
+        return lastLoginMeta;
     }
 
     @Override
@@ -32,13 +49,40 @@ final class UnifiedRemoteAdapter implements InternshipRemote, AutoCloseable {
                     "username", username == null ? "" : username,
                     "password", password == null ? "" : new String(password)
             ));
-            return json.treeToValue(resp.payload(), Session.class);
+            var payload = resp.payload();
+            lastLoginMeta = new LoginMeta(
+                    payload != null && payload.path("mustChangePassword").asBoolean(false),
+                    payload != null && payload.path("restrictedSession").asBoolean(false),
+                    payload == null ? "" : payload.path("lastLoginAt").asText(""),
+                    payload == null ? "" : payload.path("lastLoginIp").asText(""),
+                    payload == null ? 0 : payload.path("failedSinceLastLogin").asInt(0)
+            );
+            return json.treeToValue(payload, Session.class);
         } catch (BusinessException e) {
             throw new BusinessException(SwingErrorMessages.toFriendlyMessage(e));
         } catch (IOException e) {
             throw new RemoteException(SwingErrorMessages.toFriendlyMessage(e), e);
         } finally {
             if (password != null) Arrays.fill(password, '\0');
+        }
+    }
+
+    void changePassword(String token, char[] currentPassword, char[] newPassword)
+            throws RemoteException, BusinessException {
+        try {
+            socket.send("AUTH_CHANGE_PASSWORD", token, Map.of(
+                    "currentPassword", currentPassword == null ? "" : new String(currentPassword),
+                    "newPassword", newPassword == null ? "" : new String(newPassword)
+            ));
+            var prev = lastLoginMeta;
+            lastLoginMeta = new LoginMeta(false, false, prev.lastLoginAt(), prev.lastLoginIp(), prev.failedSinceLastLogin());
+        } catch (BusinessException e) {
+            throw new BusinessException(SwingErrorMessages.toFriendlyMessage(e));
+        } catch (IOException e) {
+            throw new RemoteException(SwingErrorMessages.toFriendlyMessage(e), e);
+        } finally {
+            if (currentPassword != null) Arrays.fill(currentPassword, '\0');
+            if (newPassword != null) Arrays.fill(newPassword, '\0');
         }
     }
 
