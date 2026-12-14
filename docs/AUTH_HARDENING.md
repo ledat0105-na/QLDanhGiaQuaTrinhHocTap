@@ -102,12 +102,19 @@ Tất cả biến dưới đây đều đọc được từ biến môi trườn
 
 ---
 
-## 5. Nợ kỹ thuật — Chưa áp dụng cho REST
+## 5. Khoảng hở REST (kết quả đo thật — chưa sửa `@RestController`)
 
-Theo giới hạn phạm vi của nhánh `upgrade/auth-hardening` (chỉ sửa kênh **Swing + Unified Socket `9443`** và tầng service/store dùng chung, **không** chỉnh sửa web/REST/static/`@RestController`):
+Theo giới hạn phạm vi của nhánh `upgrade/auth-hardening`, mọi `@RestController` hiện có (`AuthApiController`, `AcademicManagementController`...) và giao diện web tĩnh (`server/src/main/resources/static/**`) **không** bị chỉnh sửa. Nhóm đã viết bài kiểm thử đo đạc trực tiếp [RestAuthHardeningGapTest.java](../server/src/test/java/vn/quanlythuctap/server/RestAuthHardeningGapTest.java) gọi thẳng `AuthApiController` và `AcademicManagementController` (MockMvc) song song với `RequestDispatcher` (`9443`) để đo kết quả thật:
 
-- Các `@RestController` hiện có (`AuthApiController`, `AcademicManagementController`...) và giao diện web tĩnh (`server/src/main/resources/static/**`) **chưa** áp dụng:
-  1. `PasswordPolicy` khi tạo/cập nhật tài khoản qua HTTP REST.
-  2. Phiên hạn chế (`must_change_password` / `restrictedSession`) khi đăng nhập qua `POST /api/auth/login`.
-  3. Các endpoint REST tương ứng cho `AUTH_CHANGE_PASSWORD`, `AUTH_ADMIN_RESET_PASSWORD`, `AUTH_LOCKED_LIST`, `AUTH_UNLOCK_ACCOUNT`, `AUTH_LOGIN_INFO`.
-- **Khuyến nghị xử lý ở đợt kế tiếp:** Hoặc giữ tắt hẳn HTTP REST ở production (như cấu hình Docker Compose hiện tại chỉ mở cổng TLS `9443`), hoặc trong một PR riêng dành cho kênh web nối lại trực tiếp `AuthHardeningService`, `PasswordPolicy`, và bộ lọc phiên hạn chế dùng chung đã có sẵn ở tầng `server/model`.
+| Kịch bản kiểm thử | Hành vi Socket `9443` | Kết quả đo thật trên REST (`8080`) | Kết luận | Mức độ rủi ro nếu mở REST ở production |
+|---|---|---|---|---|
+| **(a) Tài khoản đang bật `must_change_password = true`** (sau khi quản trị đặt lại mật khẩu tạm) | Đăng nhập nhận `restrictedSession=true`; gọi `DOSSIERS` bị chặn (`FORBIDDEN`) | `POST /api/auth/login` trả **HTTP `200`** (cấp token + cookie `QLTT_SESSION` đầy đủ); `GET /api/auth/me` trả **HTTP `200`** và gọi nghiệp vụ `dossiers(token)` thành công | **BỊ VÒNG QUA (KHÔNG CHẶN)** | **CAO** — tài khoản bị ép đổi mật khẩu hoặc mới đặt lại mật khẩu tạm có thể truy cập toàn bộ dữ liệu nghiệp vụ qua REST mà không đổi mật khẩu |
+| **(a2) Đổi mật khẩu & Quên mật khẩu trên REST** | Có `AUTH_CHANGE_PASSWORD` & `FORGOT_PASSWORD_*` qua Socket `9443` | `POST /api/auth/change-password` và `POST /api/auth/forgot-password` không có handler (`NoHandlerFoundException`, HTTP `404`/`500`) | **KHÔNG TỒN TẠI TRÊN REST** | **TRUNG BÌNH** — người dùng web không có luồng tự đổi/đặt lại mật khẩu an toàn |
+| **(b) Mật khẩu yếu khi tạo/cập nhật tài khoản** (`Demo@12345`, `password123`, `aaaaaaaaaa`, `1234567890`, trùng `username`, dài 9 ký tự `<10`) | `ACCOUNT_CREATE` từ chối **6/6** (`VALIDATION_ERROR`) | `POST /api/hoc-vu/tai-khoan` trả **HTTP `200`** chấp nhận **6/6** mẫu yếu và không bật `must_change_password` *(chỉ chặn `<8` ký tự và `>72` byte UTF-8 với HTTP `400` nhờ `Passwords.validate` cũ)* | **BỊ VÒNG QUA 6/6 MẪU YẾU** | **CAO** — tạo/đặt mật khẩu mặc định `Demo@12345`, mật khẩu phổ biến hoặc trùng tên đăng nhập qua REST vượt qua hoàn toàn `PasswordPolicy` |
+| **(c) Tài khoản đang bị khóa lũy tiến ở Socket (`198.51.100.77`)** | Socket trả `RATE_LIMITED` (khóa lũy tiến 60s → 120s → ...) | `POST /api/auth/login` từ **cùng IP `198.51.100.77`** trả **HTTP `200`** (đăng nhập thành công vì REST dùng `LoginRateLimiter` riêng biệt trong `ThucTapApplication`) | **BỊ VÒNG QUA KÊNH KHÓA SOCKET** | **CAO** — kẻ tấn công bị khóa ở cổng `9443` có thể chuyển sang dò mật khẩu ở cổng `8080` với bộ đếm tách biệt |
+| **(c2) Tự khóa của chính REST** | Khóa lũy tiến có trần + mở khóa qua `AUTH_LOCKED_LIST`/`AUTH_UNLOCK_ACCOUNT` | REST có khóa cố định **5 phút** (`HTTP 429` sau 5 lần sai cùng IP), nhưng tái phạm lần 2 vẫn chỉ khóa **300 giây cố định** (không lũy tiến, không đồng bộ màn quản trị `AccountManagementWindow`) | **CHẶN MỘT PHẦN (KHÔNG LŨY TIẾN)** | **TRUNG BÌNH** — tốc độ dò mật khẩu qua REST không bị kìm hãm lũy tiến và quản trị không giám sát được |
+
+### Khuyến nghị triển khai bắt buộc ở Production
+1. **Tắt hoàn toàn cổng HTTP REST (`8080`) ở môi trường PRODUCTION** — chỉ chạy `UnifiedServerMain` (cổng TLS `9443`) như cấu hình mặc định trong `docker-compose.yml` (`ports: 9443:9443`, không chạy Spring Boot Tomcat).
+2. **`ProductionSafetyGuard`** (Mục 2) mặc định **từ chối khởi động (fail-closed)** nếu phát hiện `APP_ENV=PRODUCTION` mà cổng HTTP/REST còn bật, trừ khi quản trị cấu hình tường minh chế độ cảnh báo (`REST_HTTP_GUARD_MODE=WARN`).
+3. Nếu về sau cần mở lại kênh web ở production, cần một PR riêng cho nhóm web nối lại trực tiếp `AuthHardeningService`, `PasswordPolicy`, bộ lọc phiên hạn chế và `LoginRateLimiter` dùng chung từ tầng `server/model`.
