@@ -609,4 +609,69 @@ abstract class StoreContractTestBase {
                 Map.of("dossierId", rd.dossierId(), "advisorAccountId", gv.accountId()));
         assertThat(res.path("message").asText()).contains("giảng viên hướng dẫn");
     }
+
+    protected void advanceDossierToLetterIssued(long dossierId, Session clerk, Session pdt, Session deputyPdt,
+                                                Session ctsv, Session deputyCtsv, Session deputyHead,
+                                                Session head, Session gv, Session office) throws Exception {
+        ok("WF_DOSSIER_ASSIGN_ADVISOR", clerk.token(),
+                Map.of("dossierId", dossierId, "advisorAccountId", gv.accountId()));
+        String ev = "asset:" + evidence().upload(pdt.accountId(), "ho-so", dossierId, "ev-p5.txt", "HOC_VU",
+                "Minh chứng Phase 5".getBytes(java.nio.charset.StandardCharsets.UTF_8)).id();
+        ok("WF_DOSSIER_PROCESS", clerk.token(), Map.of("dossierId", dossierId, "command", Map.of(
+                "action", "KIEM_TRA_VONG_1", "note", "Đủ vòng 1", "evidence", ev,
+                "checklist", List.of("DON_DANG_KY", "MINH_CHUNG"))));
+        store().verifyDossier(pdt.accountId(), dossierId, "DAO_TAO",
+                new WorkflowStore.VerificationDraft(true, "Đạt học vụ", ev));
+        store().verifyDossier(deputyPdt.accountId(), dossierId, "DAO_TAO",
+                new WorkflowStore.VerificationDraft(true, "Phó phòng ĐT duyệt", ev));
+        store().verifyDossier(ctsv.accountId(), dossierId, "CTSV",
+                new WorkflowStore.VerificationDraft(true, "Đạt CTSV", ev));
+        store().verifyDossier(deputyCtsv.accountId(), dossierId, "CTSV",
+                new WorkflowStore.VerificationDraft(true, "Phó phòng CTSV duyệt", ev));
+        ok("WF_DOSSIER_PROCESS", clerk.token(), Map.of("dossierId", dossierId, "command", Map.of(
+                "action", "KIEM_TRA_VONG_2", "note", "Đủ vòng 2", "evidence", ev,
+                "checklist", List.of("DON_VI", "VI_TRI", "MO_TA", "THOI_GIAN", "NGUOI_HUONG_DAN", "DIEU_KIEN"))));
+        ok("WF_DOSSIER_FACULTY_REVIEW", deputyHead.token(), Map.of("dossierId", dossierId, "comment", "Đạt chuyên môn"));
+        ok("DECIDE_DOSSIER", head.token(), Map.of("dossierId", dossierId, "approve", true, "reason", "Duyệt đi thực tập"));
+        JsonNode letter = ok("DOC_CREATE", clerk.token(), Map.of("dossierId", dossierId, "draft", Map.of(
+                "type", "GIAY_GIOI_THIEU", "title", "Giấy giới thiệu", "objectives", "",
+                "content", "Giới thiệu sinh viên", "expectedResults", "", "recipient", "Đơn vị thực tập")));
+        int rev = letter.path("revision").asInt();
+        ok("DOC_SUBMIT", clerk.token(), Map.of("dossierId", dossierId, "type", "GIAY_GIOI_THIEU", "revision", rev, "detail", ""));
+        ok("DOC_SIGN", head.token(), Map.of("dossierId", dossierId, "type", "GIAY_GIOI_THIEU", "revision", rev, "detail", ""));
+        ok("DOC_CHECK_ADMIN", office.token(), Map.of("dossierId", dossierId, "type", "GIAY_GIOI_THIEU", "revision", rev,
+                "detail", "THAM_QUYEN,THE_THUC,SO_VAN_BAN,PHU_LUC,DANH_SACH,HIEU_LUC"));
+        ok("DOC_STAMP", office.token(), Map.of("dossierId", dossierId, "type", "GIAY_GIOI_THIEU", "revision", rev, "detail", ""));
+        ok("DOC_ISSUE", office.token(), Map.of("dossierId", dossierId, "type", "GIAY_GIOI_THIEU", "revision", rev, "detail", ""));
+    }
+
+    @Test
+    void phase5Step2IntakeViaSocket() throws Exception {
+        Session clerk = login("demo_giaovu", "Demo@12345");
+        Session pdt = login("demo_pdt", "Demo@12345");
+        Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
+        Session ctsv = login("demo_ctsv", "Demo@12345");
+        Session deputyCtsv = login("demo_phophongctsv", "Demo@12345");
+        Session deputyHead = login("demo_phokhoa", "Demo@12345");
+        Session head = login("demo_truongkhoa", "Demo@12345");
+        Session gv = login("demo_gv", "Demo@12345");
+        Session office = login("demo_hanhchinh", "Demo@12345");
+        Session student = login("demo01", "Demo@12345");
+
+        var rd = createOpenRoundAndSubmittedDossier(clerk, deputyHead, head, pdt, student, "P5-S2");
+
+        // Cannot jump ahead: intake on CHO_DUYET dossier must fail
+        fail("WF_DOSSIER_INTAKE", clerk.token(), Map.of("dossierId", rd.dossierId()));
+
+        advanceDossierToLetterIssued(rd.dossierId(), clerk, pdt, deputyPdt, ctsv, deputyCtsv, deputyHead, head, gv, office);
+
+        // Wrong role (PDT) must be rejected
+        fail("WF_DOSSIER_INTAKE", pdt.token(), Map.of("dossierId", rd.dossierId()));
+
+        // Valid role (GIAO_VU) succeeds and moves dossier to DA_TIEP_NHAN
+        ok("WF_DOSSIER_INTAKE", clerk.token(), Map.of("dossierId", rd.dossierId()));
+        var updated = store().listWorkflowDossiers(student.accountId()).stream()
+                .filter(d -> d.id() == rd.dossierId()).findFirst().orElseThrow();
+        assertThat(updated.status()).isEqualTo("DA_TIEP_NHAN");
+    }
 }

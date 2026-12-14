@@ -138,6 +138,7 @@ final class WorkflowSocketHandlers {
                 yield store.listAdvisors();
             }
             case "WF_DOSSIER_ASSIGN_ADVISOR" -> assignAdvisor(actor, payload);
+            case "WF_DOSSIER_INTAKE" -> receiveDossier(actor, payload);
             case "WF_CREDIT_CLASS_VIEW" -> creditClassView(actor, payload);
             case "WF_CREDIT_THRESHOLD_SAVE" -> saveCreditThreshold(actor, payload);
             case "WF_CREDIT_SAVE" -> saveStudentCredit(actor, payload);
@@ -218,6 +219,13 @@ final class WorkflowSocketHandlers {
         long advisorAccountId = reqPositiveLong(payload, "advisorAccountId", "Giảng viên hướng dẫn");
         store.assignAdvisor(actor.accountId(), dossierId, advisorAccountId);
         return Map.of("message", "Đã phân công giảng viên hướng dẫn.");
+    }
+
+    private Object receiveDossier(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "GIAO_VU");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        store.receiveDossier(actor.accountId(), dossierId);
+        return Map.of("message", "Đã xác nhận tiếp nhận hồ sơ.");
     }
 
     private Object unitConfirm(Session actor, JsonNode payload) throws Exception {

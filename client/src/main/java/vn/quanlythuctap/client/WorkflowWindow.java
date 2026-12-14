@@ -221,6 +221,7 @@ final class WorkflowWindow extends JFrame {
             if(role.equals("GIAO_VU")){
                 if(stage.equals("GIAO_VU_VONG_1"))out.add(new Action("KIEM_TRA_VONG_1","Kiểm tra vòng 1"));
                 if(stage.equals("GIAO_VU_VONG_2"))out.add(new Action("KIEM_TRA_VONG_2","Kiểm tra vòng 2"));
+                if(dossierStatus.equals("CHO_TIEP_NHAN"))out.add(new Action("INTAKE","Tiếp nhận hồ sơ (chuyển đơn vị)"));
                 if(Set.of("GIAO_VU_VONG_1","GIAO_VU_VONG_2","CHO_XAC_MINH").contains(stage))out.add(new Action("TRA_BO_SUNG","Trả bổ sung"));
                 if(stage.equals("GIAO_VU_KIEM_TRA_CUOI_KY")){out.add(new Action("FINAL_CHECK","Kiểm tra cuối kỳ"));out.add(new Action("TRA_HO_SO_CUOI_KY","Trả hồ sơ cuối kỳ"));}
             }
@@ -275,6 +276,7 @@ final class WorkflowWindow extends JFrame {
     }
     void perform(){var action=(Action)actions.getSelectedItem();if(action==null)return;long targetId=id();String collection=collection();
         if("ASSIGN_ADVISOR".equals(action.code())){performAssignAdvisor(targetId);return;}
+        if("INTAKE".equals(action.code())){performIntake(targetId);return;}
         work(()->{
             var data=new ArrayList<JsonNode>();
             if(mode.getSelectedIndex()!=2){
@@ -382,6 +384,13 @@ final class WorkflowWindow extends JFrame {
             work(()->socket.send("WF_DOSSIER_ASSIGN_ADVISOR",actor.token(),Map.of("dossierId",dossierId,"advisorAccountId",chosen.id())).payload(),
                     r->{message.setText("Đã phân công giảng viên hướng dẫn.");load();});
         });
+    }
+
+    private void performIntake(long dossierId){
+        if(socket==null)return;
+        if(!UiDialog.confirm(this,"Tiếp nhận hồ sơ","Xác nhận tiếp nhận hồ sơ #"+dossierId+" và chuyển sang đơn vị thực tập?","Xác nhận tiếp nhận",false))return;
+        work(()->socket.send("WF_DOSSIER_INTAKE",actor.token(),Map.of("dossierId",dossierId)).payload(),
+                r->{message.setText("Đã xác nhận tiếp nhận hồ sơ.");load();});
     }
 
     void exportReport(){
