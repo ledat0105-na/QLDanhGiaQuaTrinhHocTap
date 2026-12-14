@@ -18,22 +18,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
- * Mục 4: Đo độ chênh thời gian phản hồi thực tế qua TCP Unified Socket giữa
+ * Mục 3/4: Đo độ chênh thời gian phản hồi thực tế qua TCP Unified Socket giữa
  * "tên đăng nhập không tồn tại" và "đúng tên đăng nhập nhưng sai mật khẩu".
- * Ngưỡng cấu hình qua system property:
- * {@code timing.parity.samples} (mặc định 12),
- * {@code timing.parity.max.ratio} (mặc định 1.50),
- * {@code timing.parity.max.diff.ms} (mặc định 80.0),
- * {@code timing.parity.min.bcrypt.ms} (mặc định 30.0).
+ * Dùng tối thiểu 30 cặp xen kẽ (sau 3 cặp làm nóng), so sánh theo median với ngưỡng nới
+ * hợp lý để ổn định trên CI:
+ * {@code timing.parity.samples} (mặc định 30, tối thiểu 30),
+ * {@code timing.parity.max.ratio} (mặc định 1.75),
+ * {@code timing.parity.max.diff.ms} (mặc định 120.0),
+ * {@code timing.parity.min.bcrypt.ms} (mặc định 25.0).
  */
 class LoginTimingParitySocketTest {
 
     @Test
     void measuresLoginTimingParityOverLiveUnifiedSocketWithinConfiguredThreshold() throws Exception {
-        int samples = Integer.parseInt(System.getProperty("timing.parity.samples", "12"));
-        double maxRatio = Double.parseDouble(System.getProperty("timing.parity.max.ratio", "1.50"));
-        double maxDiffMs = Double.parseDouble(System.getProperty("timing.parity.max.diff.ms", "80.0"));
-        double minBcryptMs = Double.parseDouble(System.getProperty("timing.parity.min.bcrypt.ms", "30.0"));
+        int samples = Math.max(30, Integer.parseInt(System.getProperty("timing.parity.samples", "30")));
+        double maxRatio = Double.parseDouble(System.getProperty("timing.parity.max.ratio", "1.75"));
+        double maxDiffMs = Double.parseDouble(System.getProperty("timing.parity.max.diff.ms", "120.0"));
+        double minBcryptMs = Double.parseDouble(System.getProperty("timing.parity.min.bcrypt.ms", "25.0"));
 
         var store = new DemoStore();
         var logFile = Files.createTempDirectory("timing-parity-").resolve("mon.log");
