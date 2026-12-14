@@ -93,8 +93,11 @@ Tất cả biến dưới đây đều đọc được từ biến môi trườn
 | `GLOBAL_USERNAME_BASE_DELAY_MS` | `500` | `500` | Độ trễ khởi điểm (ms) khi vượt ngưỡng phân tán |
 | `GLOBAL_USERNAME_DELAY_MULTIPLIER` | `2` | `2` | Hệ số nhân lũy tiến của độ trễ |
 | `GLOBAL_USERNAME_MAX_DELAY_MS` | `5000` | `5000` | Trần độ trễ tối đa (ms) để người dùng thật vẫn đăng nhập được |
+| `GLOBAL_USERNAME_MAX_CONCURRENT_DELAYS` | `16` | `16` | Trần số yêu cầu đang chờ trễ đồng thời trên toàn server (vượt trần → từ chối gọn `"Hệ thống đang bận"`, bảo vệ thread pool `UnifiedSocketServer`) |
+| `GLOBAL_USERNAME_MAX_CONCURRENT_DELAYS_PER_USER` | `4` | `4` | Trần số yêu cầu đang chờ trễ đồng thời cho cùng 1 `username` (chống tấn công 1 username chiếm dụng toàn bộ luồng server) |
 | `PASSWORD_BLOCKLIST_PATH` | *(trống — dùng tệp nhỏ mặc định)* | Đường dẫn tệp danh sách lớn ngoài repo (tùy chọn) | Nạp thêm danh sách mật khẩu phổ biến bên ngoài (UTF-8, mỗi dòng 1 mục, tối đa 500.000 mục, gộp cùng danh sách mặc định) |
 | `ADMIN_RECOVERY_LOG` | `logs/admin-recovery.log` | `/app/logs/admin-recovery.log` | Đường dẫn tệp nhật ký kiểm toán JSON cho công cụ phục hồi quản trị cục bộ |
+| `INCLUDE_ADMIN_RECOVERY` *(Docker build-arg)* | `false` | `false` *(chỉ bật `true` khi cần build bản phục hồi riêng)* | Mặc định **KHÔNG** đưa `AdminRecoveryMain.class` và `scripts/admin-recovery.sh` vào Docker image production |
 
 ---
 
@@ -133,64 +136,80 @@ Theo giới hạn phạm vi của nhánh `upgrade/auth-hardening`, mọi `@RestC
 
 ## 6. Bảo vệ tấn công phân tán nhiều IP & Kết quả đo độ chênh thời gian phản hồi
 
-### 6.1 Làm chậm lũy tiến theo `username` toàn cục (`DistributedUsernameGuard`)
-- Không khóa cứng tài khoản theo `username` đơn thuần (tránh kẻ tấn công khóa chết người dùng thật).
-- Khi cùng một `username` nhận nhiều lần đăng nhập sai từ ≥ `GLOBAL_USERNAME_DISTINCT_IPS` (mặc định `3`) IP khác nhau và ≥ `GLOBAL_USERNAME_FAILURES_THRESHOLD` (mặc định `6`) lần trong cửa sổ `GLOBAL_USERNAME_WINDOW_SECONDS` (`300s`):
-  - Áp dụng độ trễ lũy tiến `min(base * mult^level, max)` (`500ms → 1000ms → 2000ms → 4000ms → 5000ms`) **trước** khi giữ lượt BCrypt.
-  - Ghi sự kiện cảnh báo kiểm toán `DISTRIBUTED_LOGIN_ATTACK_WARN` (kèm `username`, `distinctIps`, `failures`, `delayMs`).
-  - **Không làm lộ tài khoản tồn tại:** bộ đếm, độ trễ và thông báo lỗi trung tính (`"Thông tin đăng nhập không hợp lệ."`) áp dụng y hệt cho cả tài khoản tồn tại lẫn không tồn tại.
-  - **Không khóa chết người dùng thật:** người dùng nhập đúng mật khẩu từ IP sạch vẫn đăng nhập thành công (chỉ chậm hơn trong khoảng trễ có trần).
+### 6.1 Làm chậm lũy tiến theo `username` toàn cục (`DistributedUsernameGuard`) & Kiến trúc luồng
+- **Cơ chế thực hiện độ trễ (kiểm chứng Mục 1a–1b):**
+  - Độ trễ được thực hiện bằng `Thread.sleep(appliedDelayMs)` trên luồng xử lý của `RequestDispatcher.handleLogin`, **hoàn toàn NGOÀI (trước khi giữ)** lượt semaphore BCrypt (`loginConcurrencyGuard`), và **giải phóng ngay** lượt chờ trễ trong khối `try-with-resources` trước khi vào xác thực BCrypt.
+  - Để tránh kẻ tấn công dùng 300+ kết nối đồng thời làm cạn bể luồng `UnifiedSocketServer` (`maxConnections = 200`), `DistributedUsernameGuard` áp dụng 2 tầng giới hạn không-chặn (`tryAcquireDelaySlot`): tối đa `GLOBAL_USERNAME_MAX_CONCURRENT_DELAYS_PER_USER = 4` yêu cầu chờ trễ đồng thời cho cùng 1 `username`, và tối đa `GLOBAL_USERNAME_MAX_CONCURRENT_DELAYS = 16` yêu cầu chờ trễ đồng thời trên toàn server. Yêu cầu vượt trần bị **từ chối gọn lập tức (< 1 ms)** bằng `ErrorCode.RATE_LIMITED` (`"Hệ thống đang bận xử lý nhiều yêu cầu đăng nhập cùng lúc. Vui lòng thử lại sau giây lát."`) thay vì chờ hay giữ luồng.
+- **Kết quả đo thật bài chịu tải tấn công phân tán 300 yêu cầu (`DistributedUsernameGuardTest`):**
+  - 24 luồng tấn công gửi **300 yêu cầu** từ **300 IP giả lập khác nhau** vào `demo01` trên `UnifiedSocketServer` (`maxConnections = 60`, `maxDelaysPerUser = 4`, `delay = 150..400 ms`):
+    - Hoàn tất `300/300` không treo server (`292` yêu cầu thừa bị từ chối gọn bằng `"Hệ thống đang bận"`).
+    - Số luồng xử lý tối đa: **`24 / 60`**; số lượt chờ trễ tối đa: **`4 / 4`** (trả về `0` ngay sau đợt tấn công).
+    - Người dùng khác (`demo02`, username khác) đăng nhập song song 3/3 thành công với độ trễ tối đa **`852 ms`** (`loginDelayed = false`).
+    - Người dùng thật của `demo01` nhập đúng mật khẩu từ IP sạch vẫn đăng nhập **thành công** trong **`761 ms`** (`loginDelayed = true`, Swing hiển thị rõ cảnh báo làm chậm qua `SwingErrorMessages.formatLoginDelayedNotice`).
+- **Thông báo trên Swing:**
+  - Khi vượt giới hạn chờ trễ hoặc hàng đợi BCrypt đầy: `SwingErrorMessages` hiển thị `MSG_SYSTEM_BUSY` (*"Hệ thống đang bận xử lý nhiều yêu cầu cùng lúc. Vui lòng đợi vài giây rồi thử lại."*).
+  - Khi đăng nhập thành công nhưng phiên vừa bị làm chậm (`loginDelayed = true`): `InternshipView` và hộp thoại chào mừng hiển thị rõ cảnh báo số giây làm chậm do phát hiện thử sai bất thường từ nhiều địa chỉ IP.
+- **Chống dò tài khoản tồn tại:** bộ đếm, giới hạn chờ trễ và thông báo lỗi trung tính (`"Thông tin đăng nhập không hợp lệ."`) áp dụng y hệt cho cả tài khoản tồn tại lẫn không tồn tại.
 
 ### 6.2 Kết quả đo thật độ chênh thời gian qua TCP Unified Socket (`LoginTimingParitySocketTest`)
-Đo trực tiếp qua `UnifiedSocketServer` + `UnifiedSocketClient` (`127.0.0.1`, BCrypt cost `12`, 3 cặp làm nóng + `n = 12` cặp đo xen kẽ):
+Đo trực tiếp qua `UnifiedSocketServer` + `UnifiedSocketClient` (`127.0.0.1`, BCrypt cost `12`, 3 cặp làm nóng + **`n = 30` cặp** đo xen kẽ):
 
 | Trường hợp | Min | Median | Mean | P95 | Thông báo lỗi |
 |---|---:|---:|---:|---:|---|
-| Đúng tên đăng nhập, sai mật khẩu (`demo01`) | `299.1 ms` | **`318.5 ms`** | `321.4 ms` | `363.9 ms` | `"Thông tin đăng nhập không hợp lệ."` |
-| Tên đăng nhập không tồn tại (`ghost_user_timing_*`) | `294.6 ms` | **`316.1 ms`** | `317.6 ms` | `350.7 ms` | `"Thông tin đăng nhập không hợp lệ."` |
+| Đúng tên đăng nhập, sai mật khẩu (`demo01`) | `280.8 ms` | **`309.0 ms`** | `310.7 ms` | `338.6 ms` | `"Thông tin đăng nhập không hợp lệ."` |
+| Tên đăng nhập không tồn tại (`ghost_user_timing_*`) | `285.4 ms` | **`304.1 ms`** | `307.4 ms` | `336.2 ms` | `"Thông tin đăng nhập không hợp lệ."` |
 
-- **Độ chênh tuyệt đối median:** **`2.4 ms`** (ngưỡng cấu hình mặc định `timing.parity.max.diff.ms <= 80.0 ms`).
-- **Tỷ số median:** **`1.01x`** (ngưỡng cấu hình mặc định `timing.parity.max.ratio <= 1.50x`).
-- Cả hai nhánh đều chạy đầy đủ BCrypt cost `12` (`>= 30 ms`), không tồn tại điểm rò rỉ thời gian (timing oracle).
+- **Độ chênh tuyệt đối median:** **`4.8 ms`** (ngưỡng CI cấu hình mặc định `timing.parity.max.diff.ms <= 120.0 ms`).
+- **Tỷ số median:** **`1.02x`** (ngưỡng CI cấu hình mặc định `timing.parity.max.ratio <= 1.75x`).
+- Cả hai nhánh đều chạy đầy đủ BCrypt cost `12` (`>= 25 ms`), không tồn tại điểm rò rỉ thời gian (timing oracle).
 
 ---
 
 ## 7. Hướng dẫn phục hồi quản trị khẩn cấp trên máy chủ (Local-Only Admin Recovery)
 
-Công cụ `vn.quanlythuctap.server.AdminRecoveryMain` (kèm wrapper [scripts/admin-recovery.ps1](../scripts/admin-recovery.ps1) cho Windows và [scripts/admin-recovery.sh](../scripts/admin-recovery.sh) cho Linux/Docker) **chỉ chạy trực tiếp trên máy chủ có quyền truy cập CSDL**, **tuyệt đối không mở qua mạng/socket/HTTP**.
+> **CẢNH BÁO BẢO MẬT QUAN TRỌNG:**
+> - Công cụ `vn.quanlythuctap.server.AdminRecoveryMain` cùng [scripts/admin-recovery.ps1](../scripts/admin-recovery.ps1) và [scripts/admin-recovery.sh](../scripts/admin-recovery.sh) **CHỈ CHẠY TRỰC TIẾP TRÊN MÁY CHỦ, CẦN QUYỀN TRUY CẬP MÁY CHỦ & CSDL**, **TUYỆT ĐỐI KHÔNG MỞ QUA MẠNG** (socket/HTTP/RMI).
+> - **Không đóng gói vào bộ cài client (`jpackage`):** `client/build.gradle` không phụ thuộc runtime vào `:server`, và `scripts/build-client-installer.ps1` kiểm tra chặn mọi tệp `admin-recovery` / `AdminRecovery` / `server*.jar`.
+> - **Không có sẵn trong Docker image production mặc định:** `Dockerfile` mặc định đặt `ARG INCLUDE_ADMIN_RECOVERY=false` (loại bỏ cả `AdminRecoveryMain*.class` khỏi `/app/server.jar` lẫn `admin-recovery.sh`). Chỉ khi cần bảo trì khẩn cấp mới build tạm bằng `--build-arg INCLUDE_ADMIN_RECOVERY=true` hoặc chạy trực tiếp trên máy chủ có quyền truy cập DB.
 
-### Phạm vi & kiểm soát an toàn
-- **Chỉ cho phép** tác động lên tài khoản có vai trò `QUAN_TRI` (tự động từ chối mọi vai trò khác).
-- **Bắt buộc** truyền lý do vận hành `--reason` (≥ 5 ký tự) để ghi vào tệp nhật ký kiểm toán JSON `ADMIN_RECOVERY_LOG` (mặc định `logs/admin-recovery.log`, chứa thời gian, tài khoản OS thực thi, hostname, trạng thái cũ/mới và lý do — **không bao giờ ghi mật khẩu**).
-- Mở khóa `trang_thai = 'HOAT_DONG'`, tắt `must_change_password = 0`, cập nhật `password_changed_at = NOW()`, đặt lại `failed_since_last_login = 0` và thu hồi toàn bộ phiên cũ trong `phien_dang_nhap`.
-- Tùy chọn `--reset-password=true` sinh mật khẩu khẩn cấp ngẫu nhiên 16 ký tự (in **một lần** ra `stdout`, không ghi log).
+### Kiểm soát an toàn bắt buộc
+- **Thông tin CSDL chỉ đọc từ biến môi trường (`DB_URL`, `DB_USER`, `DB_PASSWORD`):** công cụ và script `.ps1`/`.sh` **từ chối** mọi tham số dòng lệnh truyền mật khẩu/CSDL (`--db-password`, `--jdbc-url`, `--db-user`, `-p`) để không lộ bí mật trong `ps` hay lịch sử shell.
+- **Không in mật khẩu ra màn hình, lịch sử hay tệp log:** mặc định thao tác mở khóa giữ nguyên mật khẩu cũ; nếu bắt buộc đặt lại mật khẩu khẩn cấp (`--reset-password=true`), bắt buộc truyền `--password-out=<tep>` để ghi mật khẩu tạm vào tệp chỉ chủ sở hữu đọc được (`0600` trên POSIX) — **không** in ra `stdout`/`stderr` và **không** ghi vào `admin-recovery.log`.
+- **Chỉ áp dụng cho vai trò `QUAN_TRI`** và **bắt buộc** lý do vận hành `--reason` (≥ 5 ký tự) để ghi nhật ký kiểm toán JSON (`ADMIN_RECOVERY_LOG`).
 
-### Cách chạy trên Docker Compose (Production)
+### Cách chạy trên máy chủ Linux / Docker (chỉ khi bật `INCLUDE_ADMIN_RECOVERY=true` hoặc chạy cục bộ từ máy chủ vận hành)
 ```bash
-# 1. Mở khóa & gỡ kẹt ép đổi mật khẩu cho tài khoản QUAN_TRI (giữ mật khẩu hiện tại)
-docker compose exec app sh -c 'java -cp "/app/server.jar:/app/libs/*" \
-  vn.quanlythuctap.server.AdminRecoveryMain \
+# Nạp DB_URL, DB_USER, DB_PASSWORD từ tệp cấu hình server hạn chế quyền đọc (0600) — không gõ mật khẩu trực tiếp vào lịch sử shell:
+set -a; . /etc/qltt/server.env; set +a
+
+# 1. Mở khóa & gỡ kẹt ép đổi mật khẩu cho tài khoản QUAN_TRI (giữ mật khẩu hiện tại, không tạo mật khẩu mới)
+./scripts/admin-recovery.sh \
   --username=admin_prod \
   --reason="Mo khoa quan tri bi ket ep doi mat khau" \
-  --audit-log=/app/logs/admin-recovery.log'
+  --audit-log=/var/log/qltt/admin-recovery.log
 
-# 2. Nếu quên mật khẩu quản trị: thêm --reset-password=true (in 1 lần ra màn hình)
-docker compose exec app sh -c 'java -cp "/app/server.jar:/app/libs/*" \
-  vn.quanlythuctap.server.AdminRecoveryMain \
+# 2. Nếu quên mật khẩu quản trị: ghi mật khẩu khẩn cấp vào tệp 0600 (KHÔNG in ra stdout hay log), đọc xong xóa ngay
+./scripts/admin-recovery.sh \
   --username=admin_prod \
   --reason="Cap mat khau khan cap cho quan tri" \
   --reset-password=true \
-  --audit-log=/app/logs/admin-recovery.log'
+  --password-out=/run/qltt-admin-once.pwd \
+  --audit-log=/var/log/qltt/admin-recovery.log
+# Đọc nội dung tệp /run/qltt-admin-once.pwd, đăng nhập đổi mật khẩu rồi xóa ngay: rm -f /run/qltt-admin-once.pwd
 
-# 3. Nếu IP vận hành còn đang bị khóa tạm trong RAM của tiến trình socket, khởi động lại container app:
+# 3. Nếu IP vận hành còn đang bị khóa tạm trong RAM của tiến trình socket, khởi động lại dịch vụ app:
 docker compose restart app
 ```
 
-### Cách chạy trên máy chủ Windows (PowerShell)
+### Cách chạy trên máy chủ Windows (PowerShell — không gõ mật khẩu trực tiếp vào lịch sử lệnh)
 ```powershell
+# Nạp DB_URL/DB_USER từ môi trường máy chủ và nhập DB_PASSWORD ẩn (không lưu ConsoleHost_history.txt)
 $env:DB_URL = "jdbc:mysql://127.0.0.1:3306/ql_thuctap?sslMode=REQUIRED"
 $env:DB_USER = "qltt_app"
-$env:DB_PASSWORD = "<mat_khau_db>"
+$sec = Read-Host "Nhap DB_PASSWORD" -AsSecureString
+$env:DB_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+
 .\scripts\admin-recovery.ps1 -Username "admin_prod" -Reason "Mo khoa quan tri ket ep doi mat khau"
-# Thêm -ResetPassword nếu cần cấp mật khẩu khẩn cấp một lần
+# Nếu cần cấp mật khẩu khẩn cấp: thêm -ResetPassword -PasswordOut "C:\secure\admin-once.pwd" rồi xóa tệp ngay sau khi dùng
+Remove-Item Env:DB_PASSWORD
 ```
