@@ -42,7 +42,7 @@ final class TrackingWindow extends JFrame {
     private final JButton refreshBtn = new JButton("Tải lại");
     private final JButton backBtn = new JButton("\u2190 Quay lại");
     private final JLabel statusLabel = new JLabel("Sẵn sàng");
-    private final JTabbedPane tabs = new JTabbedPane();
+    final JTabbedPane tabs = new JTabbedPane();
 
     // Tab 1: Rubric criteria
     private final DefaultTableModel criteriaModel = new DefaultTableModel(
@@ -51,9 +51,9 @@ final class TrackingWindow extends JFrame {
     };
     private final JTable criteriaTable = new JTable(criteriaModel);
     private final JLabel totalWeightLabel = new JLabel("Tổng trọng số: 0%");
-    private final JButton addCriterionBtn = new JButton("Thêm tiêu chí");
-    private final JButton removeCriterionBtn = new JButton("Xóa dòng");
-    private final JButton saveCriteriaBtn = new JButton("Lưu tiêu chí (tổng 100%)");
+    final JButton addCriterionBtn = new JButton("Thêm tiêu chí");
+    final JButton removeCriterionBtn = new JButton("Xóa dòng");
+    final JButton saveCriteriaBtn = new JButton("Lưu tiêu chí (tổng 100%)");
 
     // Tab 2: Schedules
     private final DefaultTableModel scheduleModel = new DefaultTableModel(
@@ -61,9 +61,9 @@ final class TrackingWindow extends JFrame {
         @Override public boolean isCellEditable(int row, int col) { return false; }
     };
     private final JTable scheduleTable = new JTable(scheduleModel);
-    private final JButton addScheduleBtn = new JButton("Thêm lịch thực tập");
-    private final JButton updateScheduleBtn = new JButton("Cập nhật lịch");
-    private final JButton completeScheduleBtn = new JButton("Đánh dấu HOÀN THÀNH");
+    final JButton addScheduleBtn = new JButton("Thêm lịch thực tập");
+    final JButton updateScheduleBtn = new JButton("Cập nhật lịch");
+    final JButton completeScheduleBtn = new JButton("Đánh dấu HOÀN THÀNH");
 
     // Tab 3: Logs & Attendance
     private final DefaultTableModel logModel = new DefaultTableModel(
@@ -72,14 +72,14 @@ final class TrackingWindow extends JFrame {
     };
     private final JTable logTable = new JTable(logModel);
     private final JLabel attendanceSummaryLabel = new JLabel("Chuyên cần: chưa có dữ liệu");
-    private final JButton addLogBtn = new JButton("Ghi nhật ký mới");
-    private final JButton confirmLogBtn = new JButton("Xác nhận & chấm chuyên cần");
+    final JButton addLogBtn = new JButton("Ghi nhật ký mới");
+    final JButton confirmLogBtn = new JButton("Xác nhận & chấm chuyên cần");
 
     // Tab 4: Comment & Score sheets
     private final JTextArea commentSheetArea = new JTextArea(4, 60);
     private final JLabel commentStatusLabel = new JLabel("Phiếu nhận xét: chưa có");
-    private final JButton saveCommentDraftBtn = new JButton("Lưu nháp nhận xét");
-    private final JButton submitCommentBtn = new JButton("Nộp phiếu nhận xét");
+    final JButton saveCommentDraftBtn = new JButton("Lưu nháp nhận xét");
+    final JButton submitCommentBtn = new JButton("Nộp phiếu nhận xét");
     private final DefaultTableModel scoreModel = new DefaultTableModel(
             new String[]{"ID", "Tiêu chí", "Điểm tối đa", "Trọng số (%)", "Điểm (trống ≠ 0)", "Nhận xét"}, 0) {
         @Override public boolean isCellEditable(int row, int col) {
@@ -89,8 +89,8 @@ final class TrackingWindow extends JFrame {
     private final JTable scoreTable = new JTable(scoreModel);
     private final JTextField scoreCommentField = new JTextField(32);
     private final JLabel scoreStatusLabel = new JLabel("Phiếu điểm: chưa có");
-    private final JButton saveScoreDraftBtn = new JButton("Lưu nháp phiếu điểm");
-    private final JButton submitScoreBtn = new JButton("Nộp phiếu điểm");
+    final JButton saveScoreDraftBtn = new JButton("Lưu nháp phiếu điểm");
+    final JButton submitScoreBtn = new JButton("Nộp phiếu điểm");
 
     private boolean loadingSelectors;
 

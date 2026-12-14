@@ -1089,6 +1089,7 @@ abstract class StoreContractTestBase {
 
     @Test
     void phase5Step7EvaluationsViaSocket() throws Exception {
+        Session admin = login("demo_admin", "Demo@12345");
         Session clerk = login("demo_giaovu", "Demo@12345");
         Session pdt = login("demo_pdt", "Demo@12345");
         Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
@@ -1099,6 +1100,11 @@ abstract class StoreContractTestBase {
         Session gv = login("demo_gv", "Demo@12345");
         Session office = login("demo_hanhchinh", "Demo@12345");
         Session student = login("demo01", "Demo@12345");
+
+        // Out-of-order: cannot evaluate a CHO_DUYET dossier before DANG_THUC_TAP
+        var early = createOpenRoundAndSubmittedDossier(clerk, deputyHead, head, pdt, student, "P5-S7-EARLY");
+        fail("TRACKING_COMMENT_SAVE", gv.token(), Map.of(
+                "dossierId", early.dossierId(), "generalComment", "Nhảy cóc trước thực tập", "submit", true));
 
         var setup = createPracticingDossierWithOutline("P5-S7", clerk, pdt, deputyPdt, ctsv, deputyCtsv, deputyHead, head, gv, office, student);
         JsonNode criteria = ok("TRACKING_CRITERIA_SAVE", clerk.token(), Map.of("roundId", setup.roundId(), "criteria", List.of(
@@ -1113,6 +1119,18 @@ abstract class StoreContractTestBase {
         fail("TRACKING_SCORE_SAVE", clerk.token(), Map.of(
                 "dossierId", setup.dossierId(), "generalComment", "GV tự chấm", "submit", true,
                 "scores", List.of(Map.of("criterionId", criteria.get(0).path("id").asLong(), "score", 8, "comment", ""))));
+
+        // Same role (NGUOI_HUONG_DAN) NOT assigned to this dossier must be rejected
+        Session unassignedInstructor = createUnassignedUnitRole(admin, 1L, "NGUOI_HUONG_DAN");
+        fail("TRACKING_COMMENT_SAVE", unassignedInstructor.token(), Map.of(
+                "dossierId", setup.dossierId(), "generalComment", "Không được phân công", "submit", true));
+        fail("TRACKING_SCORE_SAVE", unassignedInstructor.token(), Map.of(
+                "dossierId", setup.dossierId(), "generalComment", "Không được phân công", "submit", true,
+                "scores", List.of(
+                        Map.of("criterionId", criteria.get(0).path("id").asLong(), "score", 8, "comment", ""),
+                        Map.of("criterionId", criteria.get(1).path("id").asLong(), "score", 7, "comment", ""),
+                        Map.of("criterionId", criteria.get(2).path("id").asLong(), "score", 6, "comment", ""),
+                        Map.of("criterionId", criteria.get(3).path("id").asLong(), "score", 9, "comment", ""))));
 
         // Blank score cell MUST be rejected (blank != 0)
         fail("TRACKING_SCORE_SAVE", setup.instructor().token(), Map.of(
@@ -1133,23 +1151,31 @@ abstract class StoreContractTestBase {
                         Map.of("criterionId", criteria.get(3).path("id").asLong(), "score", 9, "comment", ""))));
         assertThat(zeroDraft.path("computedScore").decimalValue()).isEqualByComparingTo("6.80");
 
-        // Submit comment sheet & final score sheet {8, 7, 6, 9} -> 7.60
-        JsonNode commentSheet = ok("TRACKING_COMMENT_SAVE", setup.instructor().token(), Map.of(
-                "dossierId", setup.dossierId(), "generalComment", "Thái độ tốt, chuyên cần, chủ động.", "submit", true));
-        assertThat(commentSheet.path("status").asText()).isEqualTo("DA_NOP");
+        // Submit comment sheet & final score sheet {8, 7, 6, 9} -> 7.60 + idempotency & no-duplicate check
+        var commentPayload = Map.of(
+                "dossierId", setup.dossierId(), "generalComment", "Thái độ tốt, chuyên cần, chủ động.", "submit", true);
+        String idemComment = "idem-s7-comment-" + System.nanoTime();
+        JsonNode commentSheet1 = okWithReqId(idemComment, "TRACKING_COMMENT_SAVE", setup.instructor().token(), commentPayload);
+        JsonNode commentSheet2 = okWithReqId(idemComment, "TRACKING_COMMENT_SAVE", setup.instructor().token(), commentPayload);
+        assertThat(commentSheet1.path("status").asText()).isEqualTo("DA_NOP");
+        assertThat(commentSheet2.path("id").asLong()).isEqualTo(commentSheet1.path("id").asLong());
 
-        JsonNode scoreSheet = ok("TRACKING_SCORE_SAVE", setup.instructor().token(), Map.of(
+        var scorePayload = Map.of(
                 "dossierId", setup.dossierId(), "generalComment", "Đạt chuyên môn.", "submit", true,
                 "scores", List.of(
                         Map.of("criterionId", criteria.get(0).path("id").asLong(), "score", 8, "comment", "Tốt"),
                         Map.of("criterionId", criteria.get(1).path("id").asLong(), "score", 7, "comment", "Khá"),
                         Map.of("criterionId", criteria.get(2).path("id").asLong(), "score", 6, "comment", "Đạt"),
-                        Map.of("criterionId", criteria.get(3).path("id").asLong(), "score", 9, "comment", "Xuất sắc"))));
-        assertThat(scoreSheet.path("status").asText()).isEqualTo("DA_NOP");
-        assertThat(scoreSheet.path("computedScore").decimalValue()).isEqualByComparingTo("7.60");
+                        Map.of("criterionId", criteria.get(3).path("id").asLong(), "score", 9, "comment", "Xuất sắc")));
+        String idemScore = "idem-s7-score-" + System.nanoTime();
+        JsonNode scoreSheet1 = okWithReqId(idemScore, "TRACKING_SCORE_SAVE", setup.instructor().token(), scorePayload);
+        JsonNode scoreSheet2 = okWithReqId(idemScore, "TRACKING_SCORE_SAVE", setup.instructor().token(), scorePayload);
+        assertThat(scoreSheet1.path("status").asText()).isEqualTo("DA_NOP");
+        assertThat(scoreSheet1.path("computedScore").decimalValue()).isEqualByComparingTo("7.60");
+        assertThat(scoreSheet2.path("id").asLong()).isEqualTo(scoreSheet1.path("id").asLong());
 
         JsonNode bundle = ok("TRACKING_EVALUATIONS_GET", setup.instructor().token(), Map.of("dossierId", setup.dossierId()));
-        assertThat(bundle.path("commentSheets").size()).isGreaterThanOrEqualTo(1);
-        assertThat(bundle.path("scoreSheets").size()).isGreaterThanOrEqualTo(1);
+        assertThat(bundle.path("commentSheets").size()).isEqualTo(1);
+        assertThat(bundle.path("scoreSheets").size()).isEqualTo(1);
     }
 }

@@ -217,6 +217,59 @@ final class Phase5SocketPolicy {
                 scheduleId, date, cleanContent, cleanResult, checkIn, checkOut, cleanEvidence);
     }
 
+    // --- Step 2.7: Comment sheet & score sheet ---
+
+    record CommentSaveInput(long dossierId, String generalComment, boolean submit) {}
+    record ScoreSaveInput(long dossierId, String generalComment, boolean submit,
+                          java.util.List<vn.quanlythuctap.server.theodoi.TrackingStore.ScoreLineDraft> scores) {}
+
+    static CommentSaveInput validateCommentSave(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "DON_VI_THUC_TAP",
+                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        String comment = optText(payload, "generalComment");
+        if (blank(comment)) {
+            throw new IllegalArgumentException("Nhập nội dung nhận xét thực tập (thái độ, kỹ năng, chất lượng công việc).");
+        }
+        String cleanComment = comment.trim();
+        if (cleanComment.length() > 10000) throw new IllegalArgumentException("Nội dung nhận xét tối đa 10.000 ký tự.");
+        boolean submit = payload != null && payload.path("submit").asBoolean(false);
+        return new CommentSaveInput(dossierId, cleanComment, submit);
+    }
+
+    static ScoreSaveInput validateScoreSave(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "DON_VI_THUC_TAP",
+                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        JsonNode scoresNode = payload == null ? null : payload.get("scores");
+        if (scoresNode == null || !scoresNode.isArray() || scoresNode.isEmpty()) {
+            throw new IllegalArgumentException("Nhập điểm theo từng tiêu chí trước khi lưu phiếu chấm điểm.");
+        }
+        String comment = optText(payload, "generalComment");
+        String cleanComment = comment == null ? "" : comment.trim();
+        if (cleanComment.length() > 10000) throw new IllegalArgumentException("Nhận xét chung tối đa 10.000 ký tự.");
+        boolean submit = payload.path("submit").asBoolean(false);
+        var clean = new java.util.ArrayList<vn.quanlythuctap.server.theodoi.TrackingStore.ScoreLineDraft>();
+        for (JsonNode line : scoresNode) {
+            long criterionId = line != null && line.has("criterionId") && line.get("criterionId").canConvertToLong()
+                    ? line.get("criterionId").asLong() : 0L;
+            if (criterionId <= 0) {
+                throw new IllegalArgumentException("Mỗi dòng điểm cần chọn tiêu chí hợp lệ.");
+            }
+            JsonNode scoreNode = line.get("score");
+            if (scoreNode == null || scoreNode.isNull()
+                    || (scoreNode.isTextual() && scoreNode.asText().trim().isEmpty())) {
+                throw new IllegalArgumentException("Ô điểm không được để trống (nếu 0 điểm vui lòng nhập rõ số 0).");
+            }
+            BigDecimal score = parseDecimal(scoreNode, "Điểm tiêu chí");
+            String lineComment = optText(line, "comment");
+            String cleanLineComment = lineComment == null ? "" : lineComment.trim();
+            if (cleanLineComment.length() > 4000) throw new IllegalArgumentException("Nhận xét tiêu chí tối đa 4.000 ký tự.");
+            clean.add(new vn.quanlythuctap.server.theodoi.TrackingStore.ScoreLineDraft(criterionId, score, cleanLineComment));
+        }
+        return new ScoreSaveInput(dossierId, cleanComment, submit, clean);
+    }
+
     // --- Shared primitives ---
 
     static void requireRole(Session actor, String... allowed) throws BusinessException {

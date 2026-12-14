@@ -333,99 +333,13 @@ final class WorkflowSocketHandlers {
     }
 
     private Object saveCommentSheet(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "DON_VI_THUC_TAP",
-                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
-        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
-        String comment = optText(payload, "generalComment");
-        if (blank(comment)) {
-            throw new IllegalArgumentException("Nhập nội dung nhận xét thực tập (thái độ, kỹ năng, chất lượng công việc).");
-        }
-        String cleanComment = comment.trim();
-        if (cleanComment.length() > 10000) throw new IllegalArgumentException("Nội dung nhận xét tối đa 10.000 ký tự.");
-        boolean submit = payload != null && payload.path("submit").asBoolean(false);
-        return tracking.saveCommentSheet(actor.accountId(), dossierId, cleanComment, submit);
+        var input = Phase5SocketPolicy.validateCommentSave(actor, payload);
+        return tracking.saveCommentSheet(actor.accountId(), input.dossierId(), input.generalComment(), input.submit());
     }
 
     private Object saveScoreSheet(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "DON_VI_THUC_TAP",
-                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
-        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
-        JsonNode scoresNode = payload == null ? null : payload.get("scores");
-        if (scoresNode == null || !scoresNode.isArray() || scoresNode.isEmpty()) {
-            throw new IllegalArgumentException("Nhập điểm theo từng tiêu chí trước khi lưu phiếu chấm điểm.");
-        }
-        String comment = optText(payload, "generalComment");
-        String cleanComment = comment == null ? "" : comment.trim();
-        if (cleanComment.length() > 10000) throw new IllegalArgumentException("Nhận xét chung tối đa 10.000 ký tự.");
-        boolean submit = payload.path("submit").asBoolean(false);
-        var clean = new ArrayList<TrackingStore.ScoreLineDraft>();
-        for (JsonNode line : scoresNode) {
-            long criterionId = line != null && line.has("criterionId") && line.get("criterionId").canConvertToLong()
-                    ? line.get("criterionId").asLong() : 0L;
-            if (criterionId <= 0) {
-                throw new IllegalArgumentException("Mỗi dòng điểm cần chọn tiêu chí hợp lệ.");
-            }
-            JsonNode scoreNode = line.get("score");
-            if (scoreNode == null || scoreNode.isNull()
-                    || (scoreNode.isTextual() && scoreNode.asText().trim().isEmpty())) {
-                throw new IllegalArgumentException("Ô điểm không được để trống (nếu 0 điểm vui lòng nhập rõ số 0).");
-            }
-            java.math.BigDecimal score = parseDecimal(scoreNode, "Điểm tiêu chí");
-            String lineComment = optText(line, "comment");
-            String cleanLineComment = lineComment == null ? "" : lineComment.trim();
-            if (cleanLineComment.length() > 4000) throw new IllegalArgumentException("Nhận xét tiêu chí tối đa 4.000 ký tự.");
-            clean.add(new TrackingStore.ScoreLineDraft(criterionId, score, cleanLineComment));
-        }
-        return tracking.saveScoreSheet(actor.accountId(), dossierId, cleanComment, submit, clean);
-    }
-
-    private static TrackingStore.LogDraft parseLogDraft(JsonNode payload, boolean requireSchedule) {
-        long scheduleId = payload != null && payload.has("scheduleId") && payload.get("scheduleId").canConvertToLong()
-                ? payload.get("scheduleId").asLong() : 0L;
-        if (requireSchedule && scheduleId <= 0) {
-            throw new IllegalArgumentException("Cần chọn mốc lịch thực tập cho nhật ký.");
-        }
-        LocalDate date = parseOptDate(payload, "date");
-        String content = optText(payload, "content");
-        if (date == null || blank(content)) {
-            throw new IllegalArgumentException("Cần nhập ngày và nội dung công việc thực tập.");
-        }
-        String cleanContent = content.trim();
-        if (cleanContent.length() > 10000) throw new IllegalArgumentException("Nội dung nhật ký tối đa 10.000 ký tự.");
-        String result = optText(payload, "result");
-        String cleanResult = result == null ? "" : result.trim();
-        if (cleanResult.length() > 10000) throw new IllegalArgumentException("Kết quả tối đa 10.000 ký tự.");
-        String evidenceText = optText(payload, "evidence");
-        String cleanEvidence = evidenceText == null ? "" : evidenceText.trim();
-        if (cleanEvidence.length() > 1000) throw new IllegalArgumentException("Minh chứng tối đa 1.000 ký tự.");
-        java.time.LocalDateTime checkIn = parseOptDateTime(payload, "checkIn");
-        java.time.LocalDateTime checkOut = parseOptDateTime(payload, "checkOut");
-        if (checkIn != null && checkOut != null && checkOut.isBefore(checkIn)) {
-            throw new IllegalArgumentException("Giờ ra không được trước giờ vào.");
-        }
-        return new TrackingStore.LogDraft(scheduleId, date, cleanContent, cleanResult, checkIn, checkOut, cleanEvidence);
-    }
-
-    private static java.time.LocalDateTime parseOptDateTime(JsonNode payload, String key) {
-        if (payload == null || !payload.has(key) || payload.get(key).isNull()) return null;
-        String raw = payload.get(key).asText("").trim();
-        if (raw.isEmpty()) return null;
-        try {
-            return java.time.LocalDateTime.parse(raw.replace(' ', 'T'));
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Thời điểm không hợp lệ (" + key + ").");
-        }
-    }
-
-    private static java.math.BigDecimal parseDecimal(JsonNode node, String label) {
-        if (node == null || node.isNull()) throw new IllegalArgumentException(label + " không được để trống.");
-        try {
-            String raw = node.isTextual() ? node.asText().trim() : node.asText();
-            if (raw.isEmpty()) throw new IllegalArgumentException(label + " không được để trống.");
-            return new java.math.BigDecimal(raw);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(label + " phải là số hợp lệ.");
-        }
+        var input = Phase5SocketPolicy.validateScoreSave(actor, payload);
+        return tracking.saveScoreSheet(actor.accountId(), input.dossierId(), input.generalComment(), input.submit(), input.scores());
     }
 
     private Object creditClassView(Session actor, JsonNode payload) throws Exception {

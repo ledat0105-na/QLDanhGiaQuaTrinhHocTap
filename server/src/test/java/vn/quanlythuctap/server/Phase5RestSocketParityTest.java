@@ -366,4 +366,66 @@ class Phase5RestSocketParityTest {
                 () -> trackingRest.confirmLog(bearer(instructor), restLog.id(), new TrackingApiController.LogConfirmRequest("CO_MAT", "Tốt")),
                 "TRACKING_LOG_CONFIRM", instructor, Map.of("logId", sockLogId, "attendanceStatus", "CO_MAT", "comment", "Tốt"));
     }
+
+    @Test
+    void step27EvaluationsParity() throws Exception {
+        Session student = login("demo01");
+        Session otherStudent = login("demo03");
+        Session clerk = login("demo_giaovu");
+        Session instructor = login("demo_huongdan");
+        long dossierId = createPracticingWithOutline(1L);
+        var criteria = tracking.saveRubricCriteria(clerk.accountId(), 1L, List.of(
+                new TrackingStore.RubricCriterionDraft("TC1", new java.math.BigDecimal("10"), new java.math.BigDecimal("10"), 1),
+                new TrackingStore.RubricCriterionDraft("TC2", new java.math.BigDecimal("10"), new java.math.BigDecimal("20"), 2),
+                new TrackingStore.RubricCriterionDraft("TC3", new java.math.BigDecimal("10"), new java.math.BigDecimal("30"), 3),
+                new TrackingStore.RubricCriterionDraft("TC4", new java.math.BigDecimal("10"), new java.math.BigDecimal("40"), 4)));
+
+        // View evaluations denied for unrelated student, allowed for owner
+        assertParity("evaluations denied for other SINH_VIEN", false,
+                () -> trackingRest.evaluations(bearer(otherStudent), dossierId),
+                "TRACKING_EVALUATIONS_GET", otherStudent, Map.of("dossierId", dossierId));
+        assertParity("evaluations allowed for owner SINH_VIEN", true,
+                () -> trackingRest.evaluations(bearer(student), dossierId),
+                "TRACKING_EVALUATIONS_GET", student, Map.of("dossierId", dossierId));
+
+        // Comment sheet: student & blank comment denied; instructor allowed
+        assertParity("saveComment denied for SINH_VIEN", false,
+                () -> trackingRest.saveComment(bearer(student), dossierId, new TrackingApiController.CommentSheetRequest("SV tự nhận xét", true)),
+                "TRACKING_COMMENT_SAVE", student, Map.of("dossierId", dossierId, "generalComment", "SV tự nhận xét", "submit", true));
+        assertParity("saveComment denied for blank comment", false,
+                () -> trackingRest.saveComment(bearer(instructor), dossierId, new TrackingApiController.CommentSheetRequest("   ", true)),
+                "TRACKING_COMMENT_SAVE", instructor, Map.of("dossierId", dossierId, "generalComment", "   ", "submit", true));
+        assertParity("saveComment allowed for NGUOI_HUONG_DAN", true,
+                () -> trackingRest.saveComment(bearer(instructor), dossierId, new TrackingApiController.CommentSheetRequest("Tốt", true)),
+                "TRACKING_COMMENT_SAVE", instructor, Map.of("dossierId", dossierId, "generalComment", "Tốt", "submit", true));
+
+        // Score sheet: blank/null cell rejected identically (blank != 0), explicit 0 accepted identically
+        var nullScoreRest = List.of(
+                new TrackingStore.ScoreLineDraft(criteria.get(0).id(), null, ""),
+                new TrackingStore.ScoreLineDraft(criteria.get(1).id(), new java.math.BigDecimal("7"), ""),
+                new TrackingStore.ScoreLineDraft(criteria.get(2).id(), new java.math.BigDecimal("6"), ""),
+                new TrackingStore.ScoreLineDraft(criteria.get(3).id(), new java.math.BigDecimal("9"), ""));
+        var blankScoreSock = Map.of("dossierId", dossierId, "generalComment", "Blank", "submit", false, "scores", List.of(
+                Map.of("criterionId", criteria.get(0).id(), "score", "", "comment", ""),
+                Map.of("criterionId", criteria.get(1).id(), "score", 7, "comment", ""),
+                Map.of("criterionId", criteria.get(2).id(), "score", 6, "comment", ""),
+                Map.of("criterionId", criteria.get(3).id(), "score", 9, "comment", "")));
+        assertParity("saveScore denied for blank/null score cell", false,
+                () -> trackingRest.saveScore(bearer(instructor), dossierId, new TrackingApiController.ScoreSheetRequest("Blank", false, nullScoreRest)),
+                "TRACKING_SCORE_SAVE", instructor, blankScoreSock);
+
+        var zeroScoreRest = List.of(
+                new TrackingStore.ScoreLineDraft(criteria.get(0).id(), java.math.BigDecimal.ZERO, "0 điểm"),
+                new TrackingStore.ScoreLineDraft(criteria.get(1).id(), new java.math.BigDecimal("7"), ""),
+                new TrackingStore.ScoreLineDraft(criteria.get(2).id(), new java.math.BigDecimal("6"), ""),
+                new TrackingStore.ScoreLineDraft(criteria.get(3).id(), new java.math.BigDecimal("9"), ""));
+        var zeroScoreSock = Map.of("dossierId", dossierId, "generalComment", "Có điểm 0", "submit", false, "scores", List.of(
+                Map.of("criterionId", criteria.get(0).id(), "score", 0, "comment", "0 điểm"),
+                Map.of("criterionId", criteria.get(1).id(), "score", 7, "comment", ""),
+                Map.of("criterionId", criteria.get(2).id(), "score", 6, "comment", ""),
+                Map.of("criterionId", criteria.get(3).id(), "score", 9, "comment", "")));
+        assertParity("saveScore allowed for explicit 0 score", true,
+                () -> trackingRest.saveScore(bearer(instructor), dossierId, new TrackingApiController.ScoreSheetRequest("Có điểm 0", false, zeroScoreRest)),
+                "TRACKING_SCORE_SAVE", instructor, zeroScoreSock);
+    }
 }
