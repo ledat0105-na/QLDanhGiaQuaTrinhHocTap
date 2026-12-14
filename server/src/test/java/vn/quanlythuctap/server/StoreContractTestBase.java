@@ -736,4 +736,35 @@ abstract class StoreContractTestBase {
                 .filter(d -> d.id() == rd.dossierId()).findFirst().orElseThrow();
         assertThat(updated.status()).isEqualTo("DANG_THUC_TAP");
     }
+
+    @Test
+    void phase5Step4RubricCriteriaViaSocket() throws Exception {
+        Session clerk = login("demo_giaovu", "Demo@12345");
+        Session deputyHead = login("demo_phokhoa", "Demo@12345");
+        Session head = login("demo_truongkhoa", "Demo@12345");
+        Session pdt = login("demo_pdt", "Demo@12345");
+        Session student = login("demo01", "Demo@12345");
+
+        var rd = createOpenRoundAndSubmittedDossier(clerk, deputyHead, head, pdt, student, "P5-S4");
+
+        // Wrong role (student) must be rejected
+        fail("TRACKING_CRITERIA_SAVE", student.token(), Map.of("roundId", rd.roundId(), "criteria", List.of(
+                Map.of("name", "TC1", "maxScore", 10, "weight", 100, "order", 1))));
+
+        // Total weight != 100% (90%) must be rejected
+        fail("TRACKING_CRITERIA_SAVE", clerk.token(), Map.of("roundId", rd.roundId(), "criteria", List.of(
+                Map.of("name", "TC1", "maxScore", 10, "weight", 40, "order", 1),
+                Map.of("name", "TC2", "maxScore", 10, "weight", 50, "order", 2))));
+
+        // Total weight == 100% succeeds
+        JsonNode saved = ok("TRACKING_CRITERIA_SAVE", clerk.token(), Map.of("roundId", rd.roundId(), "criteria", List.of(
+                Map.of("name", "Thái độ", "maxScore", 10, "weight", 10, "order", 1),
+                Map.of("name", "Kỹ năng", "maxScore", 10, "weight", 20, "order", 2),
+                Map.of("name", "Chuyên môn", "maxScore", 10, "weight", 30, "order", 3),
+                Map.of("name", "Sản phẩm", "maxScore", 10, "weight", 40, "order", 4))));
+        assertThat(saved.size()).isEqualTo(4);
+
+        JsonNode listed = ok("TRACKING_CRITERIA_LIST", clerk.token(), Map.of("roundId", rd.roundId()));
+        assertThat(listed.size()).isEqualTo(4);
+    }
 }

@@ -154,6 +154,8 @@ final class WorkflowSocketHandlers {
             case "TRACKING_FACULTY_REVIEW" -> trackingFacultyReview(actor, payload);
             case "TRACKING_FACULTY_APPROVE" -> trackingFacultyApprove(actor, payload);
             case "TRACKING_ACADEMIC_RECORD" -> trackingAcademicRecord(actor, payload);
+            case "TRACKING_CRITERIA_LIST" -> tracking.listRubricCriteria(actor.accountId(), reqPositiveLong(payload, "roundId", "Mã đợt"));
+            case "TRACKING_CRITERIA_SAVE" -> saveRubricCriteria(actor, payload);
             case "ACCOUNT_LIST" -> { requireRole(actor, "QUAN_TRI"); yield store.listManagedAccounts(); }
             case "ACCOUNT_CREATE" -> createAccount(actor, payload);
             case "ACCOUNT_UPDATE" -> updateAccount(actor, payload);
@@ -324,6 +326,48 @@ final class WorkflowSocketHandlers {
         long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
         String note = optText(payload, "note");
         return tracking.academicRecordResult(actor.accountId(), dossierId, note == null ? "" : note.trim());
+    }
+
+    private Object saveRubricCriteria(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
+        long roundId = reqPositiveLong(payload, "roundId", "Mã đợt");
+        JsonNode arr = payload == null ? null : payload.get("criteria");
+        if (arr == null || !arr.isArray() || arr.isEmpty() || arr.size() > 20) {
+            throw new IllegalArgumentException("Cần nhập từ 1 đến 20 tiêu chí chấm điểm.");
+        }
+        var clean = new ArrayList<TrackingStore.RubricCriterionDraft>();
+        int idx = 1;
+        for (JsonNode c : arr) {
+            if (c == null || blank(optText(c, "name")) || !c.has("maxScore") || c.get("maxScore").isNull()
+                    || !c.has("weight") || c.get("weight").isNull()) {
+                throw new IllegalArgumentException("Mỗi tiêu chí cần tên, điểm tối đa và trọng số.");
+            }
+            String name = optText(c, "name").trim();
+            if (name.length() > 200) throw new IllegalArgumentException("Tên tiêu chí tối đa 200 ký tự.");
+            java.math.BigDecimal maxScore = parseDecimal(c.get("maxScore"), "Điểm tối đa");
+            java.math.BigDecimal weight = parseDecimal(c.get("weight"), "Trọng số");
+            if (maxScore.compareTo(java.math.BigDecimal.ZERO) <= 0 || maxScore.compareTo(new java.math.BigDecimal("100")) > 0) {
+                throw new IllegalArgumentException("Điểm tối đa phải lớn hơn 0 và không quá 100.");
+            }
+            if (weight.compareTo(java.math.BigDecimal.ZERO) < 0 || weight.compareTo(new java.math.BigDecimal("100")) > 0) {
+                throw new IllegalArgumentException("Trọng số mỗi tiêu chí phải từ 0 đến 100.");
+            }
+            int order = c.has("order") && c.get("order").canConvertToInt() ? c.get("order").asInt() : idx;
+            clean.add(new TrackingStore.RubricCriterionDraft(name, maxScore, weight, order));
+            idx++;
+        }
+        return tracking.saveRubricCriteria(actor.accountId(), roundId, clean);
+    }
+
+    private static java.math.BigDecimal parseDecimal(JsonNode node, String label) {
+        if (node == null || node.isNull()) throw new IllegalArgumentException(label + " không được để trống.");
+        try {
+            String raw = node.isTextual() ? node.asText().trim() : node.asText();
+            if (raw.isEmpty()) throw new IllegalArgumentException(label + " không được để trống.");
+            return new java.math.BigDecimal(raw);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(label + " phải là số hợp lệ.");
+        }
     }
 
     private Object creditClassView(Session actor, JsonNode payload) throws Exception {

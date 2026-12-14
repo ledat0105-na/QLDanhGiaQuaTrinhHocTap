@@ -1,0 +1,304 @@
+package vn.quanlythuctap.client;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.socket.UnifiedSocketClient;
+import vn.quanlythuctap.client.ui.Icons;
+import vn.quanlythuctap.client.ui.PillBadge;
+import vn.quanlythuctap.client.ui.RoundedPanel;
+import vn.quanlythuctap.client.ui.UiDialog;
+
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
+import java.awt.*;
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.List;
+
+/**
+ * Swing window for Phase 5 Tracking & Evaluation over Unified Socket (port 9443).
+ * Covers: Rubric criteria, schedules, logs & attendance, comment sheet & score sheet.
+ */
+final class TrackingWindow extends JFrame {
+    record Option(long id, String label, long extraId) {
+        @Override public String toString() { return label; }
+    }
+
+    private static final Set<String> CRITERIA_EDIT_ROLES = Set.of(
+            "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
+
+    private final Session actor;
+    private final UnifiedSocketClient socket;
+    private final Runnable onChanged;
+
+    private final JComboBox<Option> dossierCombo = new JComboBox<>();
+    private final JComboBox<Option> roundCombo = new JComboBox<>();
+    private final JButton refreshBtn = new JButton("Tải lại");
+    private final JButton backBtn = new JButton("\u2190 Quay lại");
+    private final JLabel statusLabel = new JLabel("Sẵn sàng");
+    private final JTabbedPane tabs = new JTabbedPane();
+
+    // Tab 1: Rubric criteria
+    private final DefaultTableModel criteriaModel = new DefaultTableModel(
+            new String[]{"Tên tiêu chí", "Điểm tối đa", "Trọng số (%)", "Thứ tự"}, 0) {
+        @Override public boolean isCellEditable(int row, int col) { return CRITERIA_EDIT_ROLES.contains(actor.role()); }
+    };
+    private final JTable criteriaTable = new JTable(criteriaModel);
+    private final JLabel totalWeightLabel = new JLabel("Tổng trọng số: 0%");
+    private final JButton addCriterionBtn = new JButton("Thêm tiêu chí");
+    private final JButton removeCriterionBtn = new JButton("Xóa dòng");
+    private final JButton saveCriteriaBtn = new JButton("Lưu tiêu chí (tổng 100%)");
+
+    private boolean loadingSelectors;
+
+    TrackingWindow(Session actor, UnifiedSocketClient socket, Runnable onChanged) {
+        super("Theo dõi & Đánh giá thực tập · " + actor.name());
+        this.actor = actor;
+        this.socket = socket;
+        this.onChanged = onChanged == null ? () -> {} : onChanged;
+
+        UiTheme.installGlobalDefaults();
+        getContentPane().setBackground(UiTheme.BG_APP);
+        UiTheme.styleCombo(roundCombo);
+        UiTheme.styleCombo(dossierCombo);
+        UiTheme.styleSecondaryButton(refreshBtn);
+        UiTheme.styleSecondaryButton(backBtn);
+        backBtn.addActionListener(e -> dispose());
+
+        var header = new JPanel(new BorderLayout(12, 0));
+        header.setBackground(UiTheme.BG_HEADER);
+        header.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
+        var left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        left.setOpaque(false);
+        left.add(backBtn);
+        left.add(new JLabel(Icons.logo(28)));
+        var title = new JLabel("Theo dõi & Đánh giá thực tập · " + actor.name());
+        title.setFont(UiTheme.FONT_SUBTITLE);
+        title.setForeground(Color.WHITE);
+        left.add(title);
+        header.add(left, BorderLayout.WEST);
+        var right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        right.setOpaque(false);
+        right.add(new PillBadge(actor.role(), vn.quanlythuctap.client.ui.UiTheme.Tone.INFO));
+        header.add(right, BorderLayout.EAST);
+
+        var bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
+        bar.setBackground(UiTheme.BG_CARD);
+        bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiTheme.BORDER));
+        bar.add(new JLabel("Đợt:"));
+        bar.add(roundCombo);
+        bar.add(new JLabel("Hồ sơ:"));
+        bar.add(dossierCombo);
+        bar.add(refreshBtn);
+
+        var north = new JPanel(new BorderLayout());
+        north.add(header, BorderLayout.NORTH);
+        north.add(bar, BorderLayout.SOUTH);
+        add(north, BorderLayout.NORTH);
+
+        tabs.addTab("Tiêu chí chấm điểm", buildCriteriaTab());
+        add(tabs, BorderLayout.CENTER);
+
+        statusLabel.setOpaque(true);
+        statusLabel.setBackground(UiTheme.BG_CARD);
+        statusLabel.setForeground(UiTheme.TEXT_SECONDARY);
+        statusLabel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UiTheme.BORDER),
+                BorderFactory.createEmptyBorder(8, 16, 8, 16)));
+        add(statusLabel, BorderLayout.SOUTH);
+
+        setSize(1180, 720);
+        setLocationRelativeTo(null);
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+
+        refreshBtn.addActionListener(e -> loadSelectors());
+        roundCombo.addActionListener(e -> { if (!loadingSelectors) loadCriteria(); });
+        dossierCombo.addActionListener(e -> { if (!loadingSelectors) onDossierSelected(); });
+
+        loadSelectors();
+    }
+
+    private JPanel buildCriteriaTab() {
+        var panel = new RoundedPanel(new BorderLayout(8, 8), UiTheme.SP_2);
+        UiTheme.styleTable(criteriaTable, 7, 8);
+        criteriaModel.addTableModelListener(e -> updateTotalWeight());
+        boolean canEdit = CRITERIA_EDIT_ROLES.contains(actor.role());
+        UiTheme.styleSecondaryButton(addCriterionBtn);
+        UiTheme.styleDangerButton(removeCriterionBtn);
+        UiTheme.stylePrimaryButton(saveCriteriaBtn);
+        addCriterionBtn.setVisible(canEdit);
+        removeCriterionBtn.setVisible(canEdit);
+        saveCriteriaBtn.setVisible(canEdit);
+
+        var top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        top.setOpaque(false);
+        top.add(totalWeightLabel);
+        top.add(addCriterionBtn);
+        top.add(removeCriterionBtn);
+        top.add(saveCriteriaBtn);
+        panel.add(top, BorderLayout.NORTH);
+        var scroll = new JScrollPane(criteriaTable);
+        UiTheme.styleScroll(scroll);
+        panel.add(scroll, BorderLayout.CENTER);
+
+        addCriterionBtn.addActionListener(e -> criteriaModel.addRow(new Object[]{
+                "Tiêu chí " + (criteriaModel.getRowCount() + 1), "10", "25", String.valueOf(criteriaModel.getRowCount() + 1)
+        }));
+        removeCriterionBtn.addActionListener(e -> {
+            int row = criteriaTable.getSelectedRow();
+            if (row >= 0) criteriaModel.removeRow(row);
+        });
+        saveCriteriaBtn.addActionListener(e -> saveCriteria());
+        return panel;
+    }
+
+    private void updateTotalWeight() {
+        BigDecimal sum = BigDecimal.ZERO;
+        for (int i = 0; i < criteriaModel.getRowCount(); i++) {
+            Object raw = criteriaModel.getValueAt(i, 2);
+            if (raw != null && !raw.toString().trim().isEmpty()) {
+                try { sum = sum.add(new BigDecimal(raw.toString().trim())); } catch (NumberFormatException ignored) {}
+            }
+        }
+        totalWeightLabel.setText("Tổng trọng số: " + sum.stripTrailingZeros().toPlainString() + "%");
+        totalWeightLabel.setForeground(sum.compareTo(new BigDecimal("100")) == 0
+                ? new Color(22, 163, 74) : UiTheme.WARNING);
+    }
+
+    private long selectedRoundId() {
+        var opt = (Option) roundCombo.getSelectedItem();
+        return opt == null ? 0L : opt.id();
+    }
+
+    private long selectedDossierId() {
+        var opt = (Option) dossierCombo.getSelectedItem();
+        return opt == null ? 0L : opt.id();
+    }
+
+    private void loadSelectors() {
+        work(() -> {
+            JsonNode cases = socket.send("WF_CASES", actor.token(), null).payload();
+            JsonNode rounds = null;
+            try {
+                rounds = socket.send("WF_ROUNDS", actor.token(), null).payload();
+            } catch (Exception ignored) {
+                // Some roles only have access to their dossiers
+            }
+            return Map.of("cases", cases, "rounds", rounds == null ? com.fasterxml.jackson.databind.node.MissingNode.getInstance() : rounds);
+        }, data -> {
+            loadingSelectors = true;
+            long prevRound = selectedRoundId();
+            long prevDossier = selectedDossierId();
+            roundCombo.removeAllItems();
+            dossierCombo.removeAllItems();
+            var seenRounds = new LinkedHashMap<Long, String>();
+            JsonNode roundsNode = data.get("rounds");
+            if (roundsNode != null && roundsNode.isArray()) {
+                for (JsonNode r : roundsNode) {
+                    long rid = r.path("id").asLong();
+                    if (rid > 0) seenRounds.put(rid, "#" + rid + " · " + r.path("name").asText());
+                }
+            }
+            JsonNode casesNode = data.get("cases");
+            if (casesNode != null && casesNode.isArray()) {
+                for (JsonNode c : casesNode) {
+                    JsonNode d = c.path("dossier");
+                    long did = d.path("id").asLong();
+                    long rid = d.path("roundId").asLong();
+                    String label = "HS #" + did + " · " + d.path("studentCode").asText()
+                            + " · " + d.path("studentName").asText() + " [" + d.path("status").asText() + "]";
+                    dossierCombo.addItem(new Option(did, label, rid));
+                    if (rid > 0 && !seenRounds.containsKey(rid)) {
+                        seenRounds.put(rid, "#" + rid + " · " + d.path("roundName").asText("Đợt " + rid));
+                    }
+                }
+            }
+            for (var e : seenRounds.entrySet()) {
+                roundCombo.addItem(new Option(e.getKey(), e.getValue(), 0));
+            }
+            selectById(roundCombo, prevRound);
+            selectById(dossierCombo, prevDossier);
+            loadingSelectors = false;
+            loadCriteria();
+            onDossierSelected();
+        });
+    }
+
+    private static void selectById(JComboBox<Option> combo, long id) {
+        if (id <= 0) return;
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            if (combo.getItemAt(i).id() == id) {
+                combo.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
+    private void onDossierSelected() {
+        var opt = (Option) dossierCombo.getSelectedItem();
+        if (opt != null && opt.extraId() > 0 && selectedRoundId() != opt.extraId()) {
+            loadingSelectors = true;
+            selectById(roundCombo, opt.extraId());
+            loadingSelectors = false;
+            loadCriteria();
+        }
+    }
+
+    private void loadCriteria() {
+        long rid = selectedRoundId();
+        if (rid <= 0) { criteriaModel.setRowCount(0); updateTotalWeight(); return; }
+        work(() -> socket.send("TRACKING_CRITERIA_LIST", actor.token(), Map.of("roundId", rid)).payload(), arr -> {
+            criteriaModel.setRowCount(0);
+            if (arr != null && arr.isArray()) {
+                for (JsonNode c : arr) {
+                    criteriaModel.addRow(new Object[]{
+                            c.path("name").asText(),
+                            c.path("maxScore").asText(),
+                            c.path("weight").asText(),
+                            c.path("order").asInt()
+                    });
+                }
+            }
+            updateTotalWeight();
+            statusLabel.setText("Đã tải " + criteriaModel.getRowCount() + " tiêu chí chấm điểm cho đợt #" + rid + ".");
+        });
+    }
+
+    private void saveCriteria() {
+        if (criteriaTable.isEditing()) criteriaTable.getCellEditor().stopCellEditing();
+        long rid = selectedRoundId();
+        if (rid <= 0) { UiDialog.warn(this, "Thiếu đợt", "Hãy chọn đợt thực tập."); return; }
+        var list = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < criteriaModel.getRowCount(); i++) {
+            String name = Objects.toString(criteriaModel.getValueAt(i, 0), "").trim();
+            String maxScore = Objects.toString(criteriaModel.getValueAt(i, 1), "").trim();
+            String weight = Objects.toString(criteriaModel.getValueAt(i, 2), "").trim();
+            String orderRaw = Objects.toString(criteriaModel.getValueAt(i, 3), String.valueOf(i + 1)).trim();
+            int order = i + 1;
+            try { order = Integer.parseInt(orderRaw); } catch (NumberFormatException ignored) {}
+            list.add(Map.of("name", name, "maxScore", maxScore, "weight", weight, "order", order));
+        }
+        work(() -> socket.send("TRACKING_CRITERIA_SAVE", actor.token(),
+                Map.of("roundId", rid, "criteria", list)).payload(), saved -> {
+            statusLabel.setText("Đã lưu " + saved.size() + " tiêu chí chấm điểm (tổng 100%).");
+            loadCriteria();
+            onChanged.run();
+        });
+    }
+
+    private <T> void work(java.util.concurrent.Callable<T> task, java.util.function.Consumer<T> success) {
+        statusLabel.setText("Đang xử lý...");
+        new SwingWorker<T, Void>() {
+            @Override protected T doInBackground() throws Exception { return task.call(); }
+            @Override protected void done() {
+                try {
+                    success.accept(get());
+                } catch (Exception e) {
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    UiDialog.error(TrackingWindow.this, "Không thực hiện được", cause.getMessage());
+                    statusLabel.setText("Lỗi: " + cause.getMessage());
+                }
+            }
+        }.execute();
+    }
+}
