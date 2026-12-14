@@ -45,7 +45,13 @@ public class ThucTapApplication {
             String mode = env.getRequiredProperty("internship.mode");
             boolean sslEnabled = Boolean.parseBoolean(env.getProperty("server.ssl.enabled", "false"));
             String dbUrl = env.getProperty("internship.jdbc-url", "");
-            ProductionSafetyGuard.validate(appEnv, mode, sslEnabled, dbUrl, store);
+            String webType = env.getProperty("spring.main.web-application-type", "servlet");
+            boolean httpRestEnabled = !"none".equalsIgnoreCase(webType == null ? "" : webType.trim());
+            String guardModeRaw = env.getProperty("REST_HTTP_GUARD_MODE", env.getProperty("rest.http.guard.mode", ""));
+            ProductionSafetyGuard.RestHttpGuardMode guardMode = guardModeRaw == null || guardModeRaw.isBlank()
+                    ? ProductionSafetyGuard.RestHttpGuardMode.fromEnvironment()
+                    : ProductionSafetyGuard.RestHttpGuardMode.parse(guardModeRaw);
+            ProductionSafetyGuard.validate(appEnv, mode, sslEnabled, dbUrl, store, httpRestEnabled, guardMode);
             if (!mode.equals("mysql") || !(store instanceof MysqlStore mysql)) return;
             try {
                 mysql.checkConnection();

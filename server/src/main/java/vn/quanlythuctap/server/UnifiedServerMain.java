@@ -156,7 +156,8 @@ public final class UnifiedServerMain {
         }
 
         vn.quanlythuctap.server.model.ProductionSafetyGuard.validate(
-                appEnv.name(), mode, tlsEnabled, dbUrl, store);
+                appEnv.name(), mode, tlsEnabled, dbUrl, store, false,
+                vn.quanlythuctap.server.model.ProductionSafetyGuard.RestHttpGuardMode.fromEnvironment());
 
         vn.quanlythuctap.server.model.AuthHardeningConfig authConfig =
                 vn.quanlythuctap.server.model.AuthHardeningConfig.fromEnvironment();
