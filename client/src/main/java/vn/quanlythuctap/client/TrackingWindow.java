@@ -28,6 +28,8 @@ final class TrackingWindow extends JFrame {
             "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
     private static final Set<String> SCHEDULE_EDIT_ROLES = Set.of(
             "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP", "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
+    private static final Set<String> LOG_CONFIRM_ROLES = Set.of(
+            "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "GIANG_VIEN_HUONG_DAN");
 
     private final Session actor;
     private final UnifiedSocketClient socket;
@@ -60,6 +62,16 @@ final class TrackingWindow extends JFrame {
     private final JButton addScheduleBtn = new JButton("Thêm lịch thực tập");
     private final JButton updateScheduleBtn = new JButton("Cập nhật lịch");
     private final JButton completeScheduleBtn = new JButton("Đánh dấu HOÀN THÀNH");
+
+    // Tab 3: Logs & Attendance
+    private final DefaultTableModel logModel = new DefaultTableModel(
+            new String[]{"ID", "Ngày", "Nhiệm vụ lịch", "Nội dung", "Kết quả", "Minh chứng", "Chuyên cần", "Nhận xét", "Người xác nhận"}, 0) {
+        @Override public boolean isCellEditable(int row, int col) { return false; }
+    };
+    private final JTable logTable = new JTable(logModel);
+    private final JLabel attendanceSummaryLabel = new JLabel("Chuyên cần: chưa có dữ liệu");
+    private final JButton addLogBtn = new JButton("Ghi nhật ký mới");
+    private final JButton confirmLogBtn = new JButton("Xác nhận & chấm chuyên cần");
 
     private boolean loadingSelectors;
 
@@ -110,6 +122,7 @@ final class TrackingWindow extends JFrame {
 
         tabs.addTab("Tiêu chí chấm điểm", buildCriteriaTab());
         tabs.addTab("Lịch thực tập", buildSchedulesTab());
+        tabs.addTab("Nhật ký & Chuyên cần", buildLogsTab());
         add(tabs, BorderLayout.CENTER);
 
         statusLabel.setOpaque(true);
@@ -256,6 +269,171 @@ final class TrackingWindow extends JFrame {
             loadCriteria();
         }
         loadSchedules();
+        loadLogs();
+    }
+
+    private JPanel buildLogsTab() {
+        var panel = new RoundedPanel(new BorderLayout(8, 8), UiTheme.SP_2);
+        UiTheme.styleTable(logTable, 7, 8);
+        UiTheme.stylePrimaryButton(addLogBtn);
+        UiTheme.styleSuccessButton(confirmLogBtn);
+        addLogBtn.setVisible("SINH_VIEN".equals(actor.role()));
+        confirmLogBtn.setVisible(LOG_CONFIRM_ROLES.contains(actor.role()));
+
+        var top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        top.setOpaque(false);
+        top.add(attendanceSummaryLabel);
+        top.add(addLogBtn);
+        top.add(confirmLogBtn);
+        panel.add(top, BorderLayout.NORTH);
+        var scroll = new JScrollPane(logTable);
+        UiTheme.styleScroll(scroll);
+        panel.add(scroll, BorderLayout.CENTER);
+
+        addLogBtn.addActionListener(e -> openCreateLogDialog());
+        confirmLogBtn.addActionListener(e -> openConfirmLogDialog());
+        return panel;
+    }
+
+    private void loadLogs() {
+        long did = selectedDossierId();
+        if (did <= 0) {
+            logModel.setRowCount(0);
+            attendanceSummaryLabel.setText("Chuyên cần: chưa chọn hồ sơ");
+            return;
+        }
+        work(() -> socket.send("TRACKING_LOGS_LIST", actor.token(), Map.of("dossierId", did)).payload(), data -> {
+            logModel.setRowCount(0);
+            JsonNode logs = data.path("logs");
+            if (logs.isArray()) {
+                for (JsonNode l : logs) {
+                    logModel.addRow(new Object[]{
+                            l.path("id").asLong(),
+                            l.path("date").asText(),
+                            l.path("scheduleTask").asText(),
+                            l.path("content").asText(),
+                            l.path("result").asText(),
+                            l.path("evidence").asText(),
+                            l.path("attendanceStatus").asText(),
+                            l.path("comment").asText(),
+                            l.path("confirmedByName").asText("")
+                    });
+                }
+            }
+            JsonNode att = data.path("attendance");
+            attendanceSummaryLabel.setText(String.format(
+                    "Tổng %d ngày · Có mặt: %d · Vắng CP: %d · Vắng KP: %d · Chờ xác nhận: %d",
+                    att.path("totalDistinctDays").asInt(),
+                    att.path("presentDays").asInt(),
+                    att.path("excusedDays").asInt(),
+                    att.path("unexcusedDays").asInt(),
+                    att.path("pendingDays").asInt()));
+        });
+    }
+
+    private void openCreateLogDialog() {
+        long did = selectedDossierId();
+        if (did <= 0) { UiDialog.warn(this, "Thiếu hồ sơ", "Hãy chọn hồ sơ thực tập."); return; }
+        work(() -> Map.of(
+                "schedules", socket.send("TRACKING_SCHEDULES_LIST", actor.token(), Map.of("dossierId", did)).payload(),
+                "evidences", socket.send("EVIDENCE_LIST", actor.token(), Map.of("resource", "ho-so", "id", did)).payload()
+        ), data -> {
+            var schedBox = new JComboBox<Option>();
+            for (JsonNode s : data.get("schedules")) {
+                schedBox.addItem(new Option(s.path("id").asLong(),
+                        "#" + s.path("id").asLong() + " · " + s.path("task").asText() + " [" + s.path("status").asText() + "]", 0));
+            }
+            if (schedBox.getItemCount() == 0) {
+                UiDialog.warn(this, "Chưa có lịch", "Cần có ít nhất một mốc lịch thực tập trước khi ghi nhật ký.");
+                return;
+            }
+            var dateField = new JTextField(java.time.LocalDate.now().toString());
+            var contentArea = new JTextArea(4, 38);
+            var resultArea = new JTextArea(3, 38);
+            var evidenceField = new JTextField();
+            var uploadBtn = new JButton("Tải tệp minh chứng lên...");
+            contentArea.setLineWrap(true); contentArea.setWrapStyleWord(true);
+            resultArea.setLineWrap(true); resultArea.setWrapStyleWord(true);
+            UiTheme.styleCombo(schedBox); UiTheme.styleInput(dateField); UiTheme.styleInput(evidenceField);
+            UiTheme.styleSecondaryButton(uploadBtn);
+            JsonNode evs = data.get("evidences");
+            if (evs != null && evs.isArray() && !evs.isEmpty()) {
+                JsonNode last = evs.get(evs.size() - 1);
+                evidenceField.setText("asset:" + last.path("id").asText());
+            }
+            uploadBtn.addActionListener(ev -> {
+                var chooser = new JFileChooser();
+                if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+                var file = chooser.getSelectedFile().toPath();
+                work(() -> vn.quanlythuctap.api.socket.UnifiedEvidenceClient.uploadFile(
+                        socket, actor.token(), "ho-so", did, file, "SAN_PHAM"), uploaded -> {
+                    evidenceField.setText("asset:" + uploaded.path("id").asText());
+                    statusLabel.setText("Đã tải minh chứng: " + uploaded.path("filename").asText());
+                });
+            });
+            var evRow = new JPanel(new BorderLayout(6, 0));
+            evRow.setOpaque(false);
+            evRow.add(evidenceField, BorderLayout.CENTER);
+            evRow.add(uploadBtn, BorderLayout.EAST);
+
+            var form = new JPanel();
+            form.setOpaque(false);
+            form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+            form.add(new vn.quanlythuctap.client.ui.LabeledField("Mốc lịch thực tập", schedBox));
+            form.add(Box.createVerticalStrut(6));
+            form.add(new vn.quanlythuctap.client.ui.LabeledField("Ngày thực hiện (yyyy-MM-dd)", dateField));
+            form.add(Box.createVerticalStrut(6));
+            form.add(new vn.quanlythuctap.client.ui.LabeledField("Nội dung công việc", new JScrollPane(contentArea)));
+            form.add(Box.createVerticalStrut(6));
+            form.add(new vn.quanlythuctap.client.ui.LabeledField("Kết quả đạt được", new JScrollPane(resultArea)));
+            form.add(Box.createVerticalStrut(6));
+            form.add(new vn.quanlythuctap.client.ui.LabeledField("Minh chứng (asset:... hoặc tải tệp)", evRow));
+            var scroll = new JScrollPane(form);
+            scroll.setBorder(null);
+            scroll.setPreferredSize(new Dimension(500, 420));
+            if (!UiDialog.form(this, "Ghi nhật ký thực tập", scroll, "Lưu nhật ký")) return;
+
+            var chosen = (Option) schedBox.getSelectedItem();
+            if (chosen == null) return;
+            work(() -> socket.send("TRACKING_LOG_CREATE", actor.token(), Map.of(
+                    "dossierId", did,
+                    "scheduleId", chosen.id(),
+                    "date", dateField.getText().trim(),
+                    "content", contentArea.getText().trim(),
+                    "result", resultArea.getText().trim(),
+                    "evidence", evidenceField.getText().trim()
+            )).payload(), saved -> {
+                statusLabel.setText("Đã lưu nhật ký thực tập #" + saved.path("id").asLong() + ".");
+                loadLogs();
+                onChanged.run();
+            });
+        });
+    }
+
+    private void openConfirmLogDialog() {
+        int row = logTable.getSelectedRow();
+        if (row < 0) { UiDialog.warn(this, "Chưa chọn nhật ký", "Hãy chọn một dòng nhật ký cần xác nhận."); return; }
+        long logId = ((Number) logModel.getValueAt(row, 0)).longValue();
+        var statusBox = new JComboBox<>(new String[]{"CO_MAT", "VANG_CO_PHEP", "VANG_KHONG_PHEP"});
+        var commentArea = new JTextArea(3, 36);
+        commentArea.setLineWrap(true); commentArea.setWrapStyleWord(true);
+        UiTheme.styleCombo(statusBox);
+        var form = new JPanel();
+        form.setOpaque(false);
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.add(new vn.quanlythuctap.client.ui.LabeledField("Trạng thái chuyên cần", statusBox));
+        form.add(Box.createVerticalStrut(6));
+        form.add(new vn.quanlythuctap.client.ui.LabeledField("Nhận xét của người hướng dẫn", new JScrollPane(commentArea)));
+        if (!UiDialog.form(this, "Xác nhận nhật ký #" + logId, form, "Xác nhận")) return;
+        work(() -> socket.send("TRACKING_LOG_CONFIRM", actor.token(), Map.of(
+                "logId", logId,
+                "attendanceStatus", statusBox.getSelectedItem(),
+                "comment", commentArea.getText().trim()
+        )).payload(), confirmed -> {
+            statusLabel.setText("Đã xác nhận nhật ký #" + logId + " (" + confirmed.path("attendanceStatus").asText() + ").");
+            loadLogs();
+            onChanged.run();
+        });
     }
 
     private JPanel buildSchedulesTab() {

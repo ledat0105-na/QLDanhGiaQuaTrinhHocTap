@@ -159,6 +159,10 @@ final class WorkflowSocketHandlers {
             case "TRACKING_SCHEDULES_LIST" -> tracking.listSchedules(actor.accountId(), reqPositiveLong(payload, "dossierId", "Mã hồ sơ"));
             case "TRACKING_SCHEDULE_CREATE" -> createSchedule(actor, payload);
             case "TRACKING_SCHEDULE_UPDATE" -> updateSchedule(actor, payload);
+            case "TRACKING_LOGS_LIST" -> tracking.listLogsAndAttendance(actor.accountId(), reqPositiveLong(payload, "dossierId", "Mã hồ sơ"));
+            case "TRACKING_LOG_CREATE" -> createLog(actor, payload);
+            case "TRACKING_LOG_UPDATE" -> updateLog(actor, payload);
+            case "TRACKING_LOG_CONFIRM" -> confirmLog(actor, payload);
             case "ACCOUNT_LIST" -> { requireRole(actor, "QUAN_TRI"); yield store.listManagedAccounts(); }
             case "ACCOUNT_CREATE" -> createAccount(actor, payload);
             case "ACCOUNT_UPDATE" -> updateAccount(actor, payload);
@@ -394,6 +398,66 @@ final class WorkflowSocketHandlers {
         String status = optText(payload, "status");
         String cleanStatus = blank(status) ? "DU_KIEN" : status.trim();
         return new TrackingStore.ScheduleDraft(start, end, cleanTask, cleanDeliverable, cleanStatus);
+    }
+
+    private Object createLog(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "SINH_VIEN");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        return tracking.createLog(actor.accountId(), dossierId, parseLogDraft(payload, true));
+    }
+
+    private Object updateLog(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "SINH_VIEN");
+        long logId = reqPositiveLong(payload, "logId", "Mã nhật ký");
+        return tracking.updateLog(actor.accountId(), logId, parseLogDraft(payload, false));
+    }
+
+    private Object confirmLog(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "GIANG_VIEN_HUONG_DAN");
+        long logId = reqPositiveLong(payload, "logId", "Mã nhật ký");
+        String attendanceStatus = reqText(payload, "attendanceStatus", "Trạng thái chuyên cần");
+        String comment = optText(payload, "comment");
+        String cleanComment = comment == null ? "" : comment.trim();
+        if (cleanComment.length() > 4000) throw new IllegalArgumentException("Nhận xét nhật ký tối đa 4.000 ký tự.");
+        return tracking.confirmLog(actor.accountId(), logId, attendanceStatus, cleanComment);
+    }
+
+    private static TrackingStore.LogDraft parseLogDraft(JsonNode payload, boolean requireSchedule) {
+        long scheduleId = payload != null && payload.has("scheduleId") && payload.get("scheduleId").canConvertToLong()
+                ? payload.get("scheduleId").asLong() : 0L;
+        if (requireSchedule && scheduleId <= 0) {
+            throw new IllegalArgumentException("Cần chọn mốc lịch thực tập cho nhật ký.");
+        }
+        LocalDate date = parseOptDate(payload, "date");
+        String content = optText(payload, "content");
+        if (date == null || blank(content)) {
+            throw new IllegalArgumentException("Cần nhập ngày và nội dung công việc thực tập.");
+        }
+        String cleanContent = content.trim();
+        if (cleanContent.length() > 10000) throw new IllegalArgumentException("Nội dung nhật ký tối đa 10.000 ký tự.");
+        String result = optText(payload, "result");
+        String cleanResult = result == null ? "" : result.trim();
+        if (cleanResult.length() > 10000) throw new IllegalArgumentException("Kết quả tối đa 10.000 ký tự.");
+        String evidenceText = optText(payload, "evidence");
+        String cleanEvidence = evidenceText == null ? "" : evidenceText.trim();
+        if (cleanEvidence.length() > 1000) throw new IllegalArgumentException("Minh chứng tối đa 1.000 ký tự.");
+        java.time.LocalDateTime checkIn = parseOptDateTime(payload, "checkIn");
+        java.time.LocalDateTime checkOut = parseOptDateTime(payload, "checkOut");
+        if (checkIn != null && checkOut != null && checkOut.isBefore(checkIn)) {
+            throw new IllegalArgumentException("Giờ ra không được trước giờ vào.");
+        }
+        return new TrackingStore.LogDraft(scheduleId, date, cleanContent, cleanResult, checkIn, checkOut, cleanEvidence);
+    }
+
+    private static java.time.LocalDateTime parseOptDateTime(JsonNode payload, String key) {
+        if (payload == null || !payload.has(key) || payload.get(key).isNull()) return null;
+        String raw = payload.get(key).asText("").trim();
+        if (raw.isEmpty()) return null;
+        try {
+            return java.time.LocalDateTime.parse(raw.replace(' ', 'T'));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Thời điểm không hợp lệ (" + key + ").");
+        }
     }
 
     private static java.math.BigDecimal parseDecimal(JsonNode node, String label) {

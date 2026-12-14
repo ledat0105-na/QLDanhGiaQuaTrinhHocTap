@@ -861,4 +861,54 @@ abstract class StoreContractTestBase {
                 "status", "HOAN_THANH"));
         assertThat(completed.path("status").asText()).isEqualTo("HOAN_THANH");
     }
+
+    @Test
+    void phase5Step6LogsAndAttendanceViaSocket() throws Exception {
+        Session clerk = login("demo_giaovu", "Demo@12345");
+        Session pdt = login("demo_pdt", "Demo@12345");
+        Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
+        Session ctsv = login("demo_ctsv", "Demo@12345");
+        Session deputyCtsv = login("demo_phophongctsv", "Demo@12345");
+        Session deputyHead = login("demo_phokhoa", "Demo@12345");
+        Session head = login("demo_truongkhoa", "Demo@12345");
+        Session gv = login("demo_gv", "Demo@12345");
+        Session office = login("demo_hanhchinh", "Demo@12345");
+        Session student = login("demo01", "Demo@12345");
+
+        var setup = createPracticingDossierWithOutline("P5-S6", clerk, pdt, deputyPdt, ctsv, deputyCtsv, deputyHead, head, gv, office, student);
+        long scheduleId = ok("TRACKING_SCHEDULE_CREATE", setup.manager().token(), Map.of(
+                "dossierId", setup.dossierId(),
+                "startDate", LocalDate.now().toString(),
+                "endDate", LocalDate.now().plusDays(14).toString(),
+                "task", "Lập trình & kiểm thử", "expectedDeliverable", "Báo cáo tuần", "status", "DANG_THUC_HIEN"))
+                .path("id").asLong();
+
+        // Wrong role: clerk cannot create log
+        fail("TRACKING_LOG_CREATE", clerk.token(), Map.of(
+                "dossierId", setup.dossierId(), "scheduleId", scheduleId,
+                "date", LocalDate.now().toString(), "content", "Sai vai trò", "result", "N/A", "evidence", "file.pdf"));
+
+        // Student creates log with evidence
+        String evRef = "asset:" + evidence().upload(student.accountId(), "ho-so", setup.dossierId(), "nhat-ky.txt", "SAN_PHAM",
+                "Minh chứng nhật ký".getBytes(java.nio.charset.StandardCharsets.UTF_8)).id();
+        JsonNode created = ok("TRACKING_LOG_CREATE", student.token(), Map.of(
+                "dossierId", setup.dossierId(), "scheduleId", scheduleId,
+                "date", LocalDate.now().toString(), "content", "Hoàn thành API socket",
+                "result", "Chạy xanh toàn bộ unit test", "evidence", evRef));
+        long logId = created.path("id").asLong();
+        assertThat(logId).isPositive();
+
+        // Wrong role: student cannot confirm own log
+        fail("TRACKING_LOG_CONFIRM", student.token(), Map.of(
+                "logId", logId, "attendanceStatus", "CO_MAT", "comment", "Tự xác nhận"));
+
+        // Instructor confirms log with CO_MAT
+        JsonNode confirmed = ok("TRACKING_LOG_CONFIRM", setup.instructor().token(), Map.of(
+                "logId", logId, "attendanceStatus", "CO_MAT", "comment", "Hoàn thành đúng tiến độ."));
+        assertThat(confirmed.path("attendanceStatus").asText()).isEqualTo("CO_MAT");
+
+        JsonNode view = ok("TRACKING_LOGS_LIST", student.token(), Map.of("dossierId", setup.dossierId()));
+        assertThat(view.path("logs").size()).isEqualTo(1);
+        assertThat(view.path("attendance").path("presentDays").asInt()).isEqualTo(1);
+    }
 }
