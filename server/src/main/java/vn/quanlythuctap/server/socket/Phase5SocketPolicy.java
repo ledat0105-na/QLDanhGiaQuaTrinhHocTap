@@ -40,6 +40,53 @@ final class Phase5SocketPolicy {
         return reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
     }
 
+    // --- Step 2.3: Host unit contacts & decision ---
+
+    static long validateUnitContacts(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP");
+        return reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+    }
+
+    record UnitDecisionInput(long dossierId, vn.quanlythuctap.server.model.WorkflowStore.UnitDecisionDraft draft) {}
+
+    static UnitDecisionInput validateUnitDecision(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        if (payload == null || !payload.has("accepted") || payload.get("accepted").isNull()) {
+            throw new IllegalArgumentException("Thiếu thông tin phản hồi của đơn vị.");
+        }
+        boolean accepted = payload.get("accepted").asBoolean();
+        String reason = optText(payload, "reason");
+        if (!accepted && blank(reason)) {
+            throw new IllegalArgumentException("Nhập lý do đơn vị chưa thể tiếp nhận.");
+        }
+        if (reason != null && reason.length() > 4000) {
+            throw new IllegalArgumentException("Lý do tối đa 4.000 ký tự.");
+        }
+        Long managerId = payload.has("managerAccountId") && payload.get("managerAccountId").canConvertToLong()
+                ? payload.get("managerAccountId").asLong() : null;
+        Long instructorId = payload.has("instructorAccountId") && payload.get("instructorAccountId").canConvertToLong()
+                ? payload.get("instructorAccountId").asLong() : null;
+        LocalDate startDate = parseOptDate(payload, "startDate");
+        LocalDate endDate = parseOptDate(payload, "endDate");
+        String location = optText(payload, "location");
+        String rules = optText(payload, "rules");
+        if (accepted) {
+            if (managerId == null || managerId <= 0 || instructorId == null || instructorId <= 0
+                    || startDate == null || endDate == null
+                    || endDate.isBefore(startDate) || blank(location) || blank(rules)) {
+                throw new IllegalArgumentException("Khi nhận thực tập cần chọn quản lý, người hướng dẫn, thời gian, địa điểm và quy định.");
+            }
+            if (location.length() > 500 || rules.length() > 4000) {
+                throw new IllegalArgumentException("Địa điểm tối đa 500 và quy định tối đa 4.000 ký tự.");
+            }
+        }
+        var draft = new vn.quanlythuctap.server.model.WorkflowStore.UnitDecisionDraft(
+                accepted, reason == null ? "" : reason.trim(), managerId, instructorId,
+                startDate, endDate, location == null ? "" : location.trim(), rules == null ? "" : rules.trim());
+        return new UnitDecisionInput(dossierId, draft);
+    }
+
     // --- Shared primitives ---
 
     static void requireRole(Session actor, String... allowed) throws BusinessException {

@@ -762,8 +762,20 @@ abstract class StoreContractTestBase {
         return login(username, "Demo@12345");
     }
 
+    protected Session createOtherUnitRep(Session admin) throws Exception {
+        long suffix = System.nanoTime() % 100_000;
+        var org = store().createManagedOrganisation(new WorkflowStore.OrganisationDraft(
+                "Đơn vị Khác " + suffix, "Địa chỉ khác", "Đại diện khác", "0912345678"));
+        String user = "other_unit_" + suffix;
+        ok("ACCOUNT_CREATE", admin.token(), Map.of(
+                "username", user, "password", "ContractPass1", "fullName", "Đại diện Đơn vị khác",
+                "email", user + "@example.invalid", "role", "DON_VI_THUC_TAP", "internshipUnitId", org.id()));
+        return login(user, "ContractPass1");
+    }
+
     @Test
     void phase5Step3UnitDecisionViaSocket() throws Exception {
+        Session admin = login("demo_admin", "Demo@12345");
         Session clerk = login("demo_giaovu", "Demo@12345");
         Session pdt = login("demo_pdt", "Demo@12345");
         Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
@@ -790,6 +802,12 @@ abstract class StoreContractTestBase {
         fail("WF_DOSSIER_UNIT_DECISION", clerk.token(), Map.of(
                 "dossierId", rd.dossierId(), "accepted", false, "reason", "Sai vai trò"));
 
+        // Same role (DON_VI_THUC_TAP) from a DIFFERENT unit must be rejected
+        Session otherUnitRep = createOtherUnitRep(admin);
+        fail("WF_UNIT_CONTACTS", otherUnitRep.token(), Map.of("dossierId", rd.dossierId()));
+        fail("WF_DOSSIER_UNIT_DECISION", otherUnitRep.token(), Map.of(
+                "dossierId", rd.dossierId(), "accepted", false, "reason", "Khác đơn vị thực tập"));
+
         JsonNode contacts = ok("WF_UNIT_CONTACTS", unitRep.token(), Map.of("dossierId", rd.dossierId()));
         assertThat(contacts.size()).isGreaterThanOrEqualTo(1);
         long managerId = contacts.get(0).path("accountId").asLong();
@@ -799,18 +817,28 @@ abstract class StoreContractTestBase {
             if ("NGUOI_HUONG_DAN".equals(c.path("role").asText())) instructorId = c.path("accountId").asLong();
         }
 
-        // Validation: missing location / rules rejected
+        // Validation: missing location / rules & inverted dates rejected
         fail("WF_DOSSIER_UNIT_DECISION", unitRep.token(), Map.of(
                 "dossierId", rd.dossierId(), "accepted", true,
                 "managerAccountId", managerId, "instructorAccountId", instructorId,
                 "startDate", LocalDate.now().toString(), "endDate", LocalDate.now().plusDays(30).toString()));
+        fail("WF_DOSSIER_UNIT_DECISION", unitRep.token(), Map.of(
+                "dossierId", rd.dossierId(), "accepted", true, "reason", "Ngày ngược",
+                "managerAccountId", managerId, "instructorAccountId", instructorId,
+                "startDate", LocalDate.now().plusDays(10).toString(), "endDate", LocalDate.now().toString(),
+                "location", "Phòng R&D", "rules", "Nội quy"));
 
-        // Valid accept succeeds -> status becomes DANG_THUC_TAP
-        ok("WF_DOSSIER_UNIT_DECISION", unitRep.token(), Map.of(
+        // Valid accept succeeds -> DANG_THUC_TAP; idempotent replay succeeds; second distinct call rejected
+        var acceptPayload = Map.of(
                 "dossierId", rd.dossierId(), "accepted", true, "reason", "Đồng ý tiếp nhận",
                 "managerAccountId", managerId, "instructorAccountId", instructorId,
                 "startDate", LocalDate.now().toString(), "endDate", LocalDate.now().plusDays(60).toString(),
-                "location", "Phòng R&D Tầng 4", "rules", "Tuân thủ giờ hành chính và bảo mật"));
+                "location", "Phòng R&D Tầng 4", "rules", "Tuân thủ giờ hành chính và bảo mật");
+        String idemId = "idem-s3-" + System.nanoTime();
+        okWithReqId(idemId, "WF_DOSSIER_UNIT_DECISION", unitRep.token(), acceptPayload);
+        okWithReqId(idemId, "WF_DOSSIER_UNIT_DECISION", unitRep.token(), acceptPayload);
+        fail("WF_DOSSIER_UNIT_DECISION", unitRep.token(), acceptPayload);
+
         var updated = store().listWorkflowDossiers(student.accountId()).stream()
                 .filter(d -> d.id() == rd.dossierId()).findFirst().orElseThrow();
         assertThat(updated.status()).isEqualTo("DANG_THUC_TAP");

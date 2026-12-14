@@ -177,4 +177,54 @@ class Phase5RestSocketParityTest {
         assertThat(restAllowed(() -> workflowRest.receiveDossier(bearer(clerk), restDossier))).isTrue();
         assertThat(socketAllowed("WF_DOSSIER_INTAKE", clerk, Map.of("dossierId", sockDossier))).isTrue();
     }
+
+    @Test
+    void step23UnitDecisionParity() throws Exception {
+        Session clerk = login("demo_giaovu");
+        Session student = login("demo01");
+        Session unitRep = login("demo_donvi");
+        Session manager = login("demo_quanlytt");
+        Session instructor = login("demo_huongdan");
+
+        long restDossier = createLetterIssuedDossier(1L);
+        long sockDossier = createLetterIssuedDossier(3L);
+        store.receiveDossier(clerk.accountId(), restDossier);
+        store.receiveDossier(clerk.accountId(), sockDossier);
+
+        // unit-contacts parity
+        assertParity("unitContacts denied for SINH_VIEN", false,
+                () -> workflowRest.unitContacts(bearer(student), restDossier),
+                "WF_UNIT_CONTACTS", student, Map.of("dossierId", sockDossier));
+        assertParity("unitContacts allowed for DON_VI_THUC_TAP", true,
+                () -> workflowRest.unitContacts(bearer(unitRep), restDossier),
+                "WF_UNIT_CONTACTS", unitRep, Map.of("dossierId", sockDossier));
+
+        // unit-decision denied for wrong role, missing reject reason, missing location/rules
+        assertParity("unitDecision denied for GIAO_VU", false,
+                () -> workflowRest.decideByHostUnit(bearer(clerk), restDossier,
+                        new WorkflowApiController.HostDecisionRequest(false, "Sai vai trò", null, null, null, null, null, null)),
+                "WF_DOSSIER_UNIT_DECISION", clerk, Map.of("dossierId", sockDossier, "accepted", false, "reason", "Sai vai trò"));
+        assertParity("unitDecision denied when reject without reason", false,
+                () -> workflowRest.decideByHostUnit(bearer(unitRep), restDossier,
+                        new WorkflowApiController.HostDecisionRequest(false, "", null, null, null, null, null, null)),
+                "WF_DOSSIER_UNIT_DECISION", unitRep, Map.of("dossierId", sockDossier, "accepted", false, "reason", ""));
+        assertParity("unitDecision denied when accept without location", false,
+                () -> workflowRest.decideByHostUnit(bearer(unitRep), restDossier,
+                        new WorkflowApiController.HostDecisionRequest(true, "OK", manager.accountId(), instructor.accountId(),
+                                LocalDate.now(), LocalDate.now().plusDays(30), "", "Nội quy")),
+                "WF_DOSSIER_UNIT_DECISION", unitRep, Map.of("dossierId", sockDossier, "accepted", true, "reason", "OK",
+                        "managerAccountId", manager.accountId(), "instructorAccountId", instructor.accountId(),
+                        "startDate", LocalDate.now().toString(), "endDate", LocalDate.now().plusDays(30).toString(),
+                        "location", "", "rules", "Nội quy"));
+
+        // Valid accept succeeds identically on both channels
+        assertThat(restAllowed(() -> workflowRest.decideByHostUnit(bearer(unitRep), restDossier,
+                new WorkflowApiController.HostDecisionRequest(true, "Tiếp nhận", manager.accountId(), instructor.accountId(),
+                        LocalDate.now(), LocalDate.now().plusDays(60), "Tầng 5", "Tuân thủ nội quy")))).isTrue();
+        assertThat(socketAllowed("WF_DOSSIER_UNIT_DECISION", unitRep, Map.of(
+                "dossierId", sockDossier, "accepted", true, "reason", "Tiếp nhận",
+                "managerAccountId", manager.accountId(), "instructorAccountId", instructor.accountId(),
+                "startDate", LocalDate.now().toString(), "endDate", LocalDate.now().plusDays(60).toString(),
+                "location", "Tầng 5", "rules", "Tuân thủ nội quy"))).isTrue();
+    }
 }
