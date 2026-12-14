@@ -20,6 +20,10 @@ cd C:\test\QLDanhGiaQuaTrinhHocTap
 .\gradlew.bat :client:vanbanRun
 ```
 
+> **Kiểm chứng tài khoản demo từ mã nguồn seed thật** (mật khẩu chung: `Demo@12345`):
+> - **Chế độ `DemoStore` (`:server:unifiedServer` mặc định, `DemoStore.java` L68–120):** `demo01`..`demo10`, `demo_gv`, `demo_gv2`, `demo_pdt`, `demo_phophongpdt`, `demo_ctsv`, `demo_phophongctsv`, `demo_giaovu`, `demo_phokhoa`, `demo_truongkhoa`, `demo_hanhchinh`, `demo_bgh`, `demo_admin`, `demo_donvi`, `demo_tiepnhan`, `demo_quanlytt`, `demo_huongdan`.
+> - **Chế độ MySQL 8 seed (`V100__demo_seed.sql` L28–56, L472):** các tài khoản trường/SV giữ nguyên tên; các tài khoản đơn vị thực tập có hậu tố mã đơn vị `01`..`10` (`demo_donvi01`, `demo_tiepnhan01`, `demo_quanlytt01`, `demo_huongdan01`).
+>
 > **Mẹo thao tác:** Trong cửa sổ **`Quy trình & bàn giao`**, bấm **`Tải lại`** mỗi khi chuyển sang vai trò tiếp theo; có thể chuyển bộ lọc sang **`Việc cần làm`** để chỉ hiện hồ sơ cần mình xử lý.
 
 ---

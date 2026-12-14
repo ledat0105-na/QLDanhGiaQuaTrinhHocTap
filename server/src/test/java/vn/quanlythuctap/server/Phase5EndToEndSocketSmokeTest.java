@@ -230,6 +230,16 @@ class Phase5EndToEndSocketSmokeTest {
             assertThat(finalResult.path("conclusion").asText()).isEqualTo("DAT");
             assertThat(finalResult.path("status").asText()).isEqualTo("DA_GHI_NHAN");
             assertThat(statusOf(store, student.accountId(), dossierId)).isEqualTo("HOAN_THANH");
+
+            // Verify audit log captured mutating actions and never exposed raw passwords or session tokens
+            Thread.sleep(250);
+            Session admin = login(client, "demo_admin");
+            JsonNode auditPage = client.send("AUDIT_LOG_LIST", admin.token(), Map.of("page", 0, "pageSize", 100)).payload();
+            String auditJson = auditPage.toString();
+            assertThat(auditPage.path("total").asLong()).isGreaterThan(0L);
+            assertThat(auditJson).contains("TRACKING_SCORE_SAVE");
+            assertThat(auditJson).doesNotContain("Demo@12345");
+            assertThat(auditJson).doesNotContain(student.token());
         } finally {
             monitoring.close();
         }
