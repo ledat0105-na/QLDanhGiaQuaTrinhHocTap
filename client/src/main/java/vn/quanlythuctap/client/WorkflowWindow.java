@@ -213,6 +213,11 @@ final class WorkflowWindow extends JFrame {
             if(role.equals("TRUONG_KHOA")&&"CHO_PHE_DUYET".equals(rs))out.add(new Action("PHE_DUYET_DOT","Duyệt kế hoạch"));
             if(role.equals("BAN_GIAM_HIEU")&&"CHO_PHE_DUYET".equals(rs)){out.add(new Action("BGH_PHE_DUYET","BGH phê duyệt"));out.add(new Action("BGH_TRA_LAI","BGH trả lại"));}
         }else{
+            String dossierStatus=row.path("dossier").path("status").asText("");
+            if(Set.of("NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO","GIAO_VU","TRUONG_KHOA","QUAN_TRI").contains(role)
+                    &&Set.of("CHO_DUYET","CHO_GOI_DON_VI").contains(dossierStatus)){
+                out.add(new Action("ASSIGN_ADVISOR","Phân công GVHD"));
+            }
             if(role.equals("GIAO_VU")){
                 if(stage.equals("GIAO_VU_VONG_1"))out.add(new Action("KIEM_TRA_VONG_1","Kiểm tra vòng 1"));
                 if(stage.equals("GIAO_VU_VONG_2"))out.add(new Action("KIEM_TRA_VONG_2","Kiểm tra vòng 2"));
@@ -269,6 +274,7 @@ final class WorkflowWindow extends JFrame {
         execute.setEnabled(hasActions);
     }
     void perform(){var action=(Action)actions.getSelectedItem();if(action==null)return;long targetId=id();String collection=collection();
+        if("ASSIGN_ADVISOR".equals(action.code())){performAssignAdvisor(targetId);return;}
         work(()->{
             var data=new ArrayList<JsonNode>();
             if(mode.getSelectedIndex()!=2){
@@ -361,6 +367,23 @@ final class WorkflowWindow extends JFrame {
             work(()->socket!=null?socket.send(sockAction,actor.token(),sockPayload).payload():call(finalPath.endsWith("/status")?"PUT":"POST",finalPath,payload),r->{message.setText("Đã lưu và bàn giao.");load();});
         });
     }
+    private void performAssignAdvisor(long dossierId){
+        if(socket==null)return;
+        work(()->socket.send("WF_ADVISORS",actor.token(),Map.of()).payload(),arr->{
+            var combo=new JComboBox<Entry>();
+            for(var a:arr){
+                combo.addItem(new Entry(a.path("accountId").asLong(),a.path("fullName").asText()+" ("+a.path("username").asText()+")"));
+            }
+            if(combo.getItemCount()==0){UiDialog.warn(this,"Không có GVHD","Chưa có tài khoản giảng viên hướng dẫn hoạt động.");return;}
+            UiTheme.styleCombo(combo);
+            if(!UiDialog.form(this,"Phân công giảng viên hướng dẫn",new LabeledField("Giảng viên hướng dẫn",combo),"Phân công"))return;
+            var chosen=(Entry)combo.getSelectedItem();
+            if(chosen==null)return;
+            work(()->socket.send("WF_DOSSIER_ASSIGN_ADVISOR",actor.token(),Map.of("dossierId",dossierId,"advisorAccountId",chosen.id())).payload(),
+                    r->{message.setText("Đã phân công giảng viên hướng dẫn.");load();});
+        });
+    }
+
     void exportReport(){
         if(socket==null)return;
         String[] types=id()>0&&mode.getSelectedIndex()==0?new String[]{"DOSSIERS - Danh sách hồ sơ","HANDOFF - Biên bản bàn giao HS #"+id()}:new String[]{"DOSSIERS - Danh sách hồ sơ"};

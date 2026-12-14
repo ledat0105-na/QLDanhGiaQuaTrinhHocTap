@@ -133,6 +133,11 @@ final class WorkflowSocketHandlers {
             );
             case "WF_DOSSIER_VERIFY" -> verifyDossier(actor, payload);
             case "WF_DOSSIER_FACULTY_REVIEW" -> facultyReviewDossier(actor, payload);
+            case "WF_ADVISORS" -> {
+                requireRole(actor, "SINH_VIEN", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
+                yield store.listAdvisors();
+            }
+            case "WF_DOSSIER_ASSIGN_ADVISOR" -> assignAdvisor(actor, payload);
             case "WF_CREDIT_CLASS_VIEW" -> creditClassView(actor, payload);
             case "WF_CREDIT_THRESHOLD_SAVE" -> saveCreditThreshold(actor, payload);
             case "WF_CREDIT_SAVE" -> saveStudentCredit(actor, payload);
@@ -205,6 +210,14 @@ final class WorkflowSocketHandlers {
         }
         store.reviewDossier(actor.accountId(), dossierId, comment.trim());
         return Map.of("message", "Đã ghi nhận bước Phó khoa rà soát hồ sơ.");
+    }
+
+    private Object assignAdvisor(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        long advisorAccountId = reqPositiveLong(payload, "advisorAccountId", "Giảng viên hướng dẫn");
+        store.assignAdvisor(actor.accountId(), dossierId, advisorAccountId);
+        return Map.of("message", "Đã phân công giảng viên hướng dẫn.");
     }
 
     private Object unitConfirm(Session actor, JsonNode payload) throws Exception {

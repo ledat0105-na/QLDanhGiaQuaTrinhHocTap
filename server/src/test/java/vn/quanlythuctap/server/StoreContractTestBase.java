@@ -48,6 +48,12 @@ abstract class StoreContractTestBase {
         return r.payload();
     }
 
+    protected Response fail(String action, String token, Object payload) {
+        Response r = dispatcher().dispatch("c-contract", "127.0.0.1", Request.of(action, token, payload));
+        assertThat(r.success()).as("Expected action %s to fail, but succeeded", action).isFalse();
+        return r;
+    }
+
     @Test
     void accountAuthAndStudentContractViaSocket() throws Exception {
         // Case-sensitive username parity
@@ -534,5 +540,73 @@ abstract class StoreContractTestBase {
         var updatedDossier = store().listWorkflowDossiers(student.accountId()).stream()
                 .filter(d -> d.id() == dossierId).findFirst().orElseThrow();
         assertThat(updatedDossier.status()).isEqualTo("DANG_THUC_TAP");
+    }
+
+    protected record RoundAndDossier(long roundId, long dossierId, long orgId) {}
+
+    protected RoundAndDossier createOpenRoundAndSubmittedDossier(Session clerk, Session deputyHead, Session head,
+                                                                 Session pdt, Session student, String tag) throws Exception {
+        long facultyId = ok("DEPARTMENTS", clerk.token(), Map.of()).get(0).path("id").asLong();
+        long orgId = ok("ORGANISATIONS", student.token(), Map.of()).get(0).path("id").asLong();
+        LocalDate base = LocalDate.now();
+        long roundId = ok("CREATE_PLAN_ROUND", clerk.token(), Map.of(
+                "departmentId", facultyId,
+                "name", "Đợt " + tag + " " + (System.nanoTime() % 100_000),
+                "semester", "HK1",
+                "schoolYear", "2026-2027",
+                "startDate", base.toString(),
+                "endDate", base.plusMonths(3).toString(),
+                "opensAt", LocalDateTime.now().minusHours(2).withSecond(0).withNano(0).toString(),
+                "closesAt", LocalDateTime.now().plusDays(10).withSecond(0).withNano(0).toString(),
+                "reportAt", base.plusMonths(3).atTime(9, 0).toString(),
+                "proposal", "Đợt test " + tag
+        )).path("id").asLong();
+        ok("WF_PLAN_STEP", deputyHead.token(), Map.of("roundId", roundId, "command", Map.of(
+                "action", "THAM_DINH_KE_HOACH", "note", "Phó khoa rà soát kế hoạch", "evidence", "Kế hoạch")));
+        ok("CHANGE_PLAN_ROUND_STATUS", clerk.token(), Map.of("roundId", roundId, "status", "CHO_PHE_DUYET"));
+        ok("CHANGE_PLAN_ROUND_STATUS", head.token(), Map.of("roundId", roundId, "status", "DA_PHE_DUYET"));
+        ok("CHANGE_PLAN_ROUND_STATUS", clerk.token(), Map.of("roundId", roundId, "status", "MO_DANG_KY"));
+        // Ensure student eligibility for this new round
+        long studentId = store().listStudents(facultyId).stream()
+                .filter(s -> s.accountId() == student.accountId()).findFirst().orElseThrow().studentId();
+        ok("SAVE_ELIGIBILITY", pdt.token(), Map.of("roundId", roundId, "draft", Map.of(
+                "studentId", studentId, "eligible", true, "reason", "Đạt điều kiện",
+                "criteria", List.of(Map.of("name", "Tín chỉ", "threshold", ">=90", "comparedValue", "100",
+                        "evidence", "Bảng điểm", "passed", true)))));
+        ok("SUBMIT_DOSSIER", student.token(), Map.of(
+                "roundId", roundId, "organisationId", orgId,
+                "position", "TTS Backend", "description", "Hồ sơ test " + tag));
+        long dossierId = store().listWorkflowDossiers(student.accountId()).stream()
+                .filter(d -> d.roundId() == roundId).findFirst().orElseThrow().id();
+        return new RoundAndDossier(roundId, dossierId, orgId);
+    }
+
+    @Test
+    void phase5Step1AssignAdvisorViaSocket() throws Exception {
+        Session clerk = login("demo_giaovu", "Demo@12345");
+        Session deputyHead = login("demo_phokhoa", "Demo@12345");
+        Session head = login("demo_truongkhoa", "Demo@12345");
+        Session pdt = login("demo_pdt", "Demo@12345");
+        Session student = login("demo01", "Demo@12345");
+        Session gv = login("demo_gv", "Demo@12345");
+
+        JsonNode advisors = ok("WF_ADVISORS", clerk.token(), Map.of());
+        assertThat(advisors.isArray()).isTrue();
+        assertThat(advisors.size()).isGreaterThanOrEqualTo(1);
+
+        var rd = createOpenRoundAndSubmittedDossier(clerk, deputyHead, head, pdt, student, "P5-S1");
+
+        // Wrong role (student) must be rejected
+        fail("WF_DOSSIER_ASSIGN_ADVISOR", student.token(),
+                Map.of("dossierId", rd.dossierId(), "advisorAccountId", gv.accountId()));
+
+        // Non-GVHD account must be rejected
+        fail("WF_DOSSIER_ASSIGN_ADVISOR", clerk.token(),
+                Map.of("dossierId", rd.dossierId(), "advisorAccountId", student.accountId()));
+
+        // Valid role + valid GVHD succeeds on CHO_DUYET dossier
+        JsonNode res = ok("WF_DOSSIER_ASSIGN_ADVISOR", clerk.token(),
+                Map.of("dossierId", rd.dossierId(), "advisorAccountId", gv.accountId()));
+        assertThat(res.path("message").asText()).contains("giảng viên hướng dẫn");
     }
 }
