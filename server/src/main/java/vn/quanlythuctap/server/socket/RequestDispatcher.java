@@ -83,6 +83,7 @@ public final class RequestDispatcher {
     private final SocketEventListener events;
     private final LoginRateLimiter rateLimiter;
     private volatile DistributedUsernameGuard distributedUsernameGuard = DistributedUsernameGuard.disabled();
+    private volatile Set<String> customTrustedProxies;
     private volatile java.util.concurrent.Semaphore loginConcurrencyGuard =
             new java.util.concurrent.Semaphore(
                     parseIntEnv("LOGIN_MAX_CONCURRENT", Math.max(8, Runtime.getRuntime().availableProcessors() * 2), 1),
@@ -218,6 +219,11 @@ public final class RequestDispatcher {
 
     public RequestDispatcher withDistributedUsernameGuard(DistributedUsernameGuard guard) {
         this.distributedUsernameGuard = guard == null ? DistributedUsernameGuard.disabled() : guard;
+        return this;
+    }
+
+    public RequestDispatcher withTrustedProxies(Set<String> proxies) {
+        this.customTrustedProxies = proxies == null ? null : Set.copyOf(proxies);
         return this;
     }
 
@@ -409,11 +415,25 @@ public final class RequestDispatcher {
                             "Bạn đã đăng nhập sai quá số lần quy định. Vui lòng thử lại sau ít phút."));
         }
         var distributedEval = distributedUsernameGuard.evaluateBeforeLogin(username);
+        long appliedDelayMs = 0L;
         if (distributedEval.active() && distributedEval.delayMs() > 0L) {
-            try {
-                Thread.sleep(distributedEval.delayMs());
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
+            try (var delayLease = distributedUsernameGuard.tryAcquireDelaySlot(username)) {
+                if (delayLease == null) {
+                    events.onSecurityEvent(clientId, effectiveIp, username,
+                            "DISTRIBUTED_DELAY_OVERLOAD username=" + username
+                                    + " distinctIps=" + distributedEval.distinctIps()
+                                    + " activeDelays=" + distributedUsernameGuard.activeDelayCount(),
+                            ErrorCode.RATE_LIMITED.name());
+                    return finish(clientId, reqId, "LOGIN", 0, username, startNs,
+                            Response.error(reqId, ErrorCode.RATE_LIMITED,
+                                    "Hệ thống đang bận xử lý nhiều yêu cầu đăng nhập cùng lúc. Vui lòng thử lại sau giây lát."));
+                }
+                appliedDelayMs = distributedEval.delayMs();
+                try {
+                    Thread.sleep(appliedDelayMs);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
         String passwordStr = text(payload, "password");
@@ -465,6 +485,8 @@ public final class RequestDispatcher {
             loginPayload.put("lastLoginAt", loginInfo.lastLoginAt());
             loginPayload.put("lastLoginIp", loginInfo.lastLoginIp());
             loginPayload.put("failedSinceLastLogin", loginInfo.failedSinceLastLogin());
+            loginPayload.put("loginDelayed", appliedDelayMs > 0L);
+            loginPayload.put("loginDelayMs", appliedDelayMs);
             return finish(clientId, reqId, "LOGIN", session.accountId(), username, startNs,
                     Response.ok(reqId, loginPayload));
         } catch (BusinessException e) {
@@ -496,7 +518,8 @@ public final class RequestDispatcher {
         }
     }
 
-    private static Set<String> trustedProxies() {
+    private Set<String> trustedProxies() {
+        if (customTrustedProxies != null) return customTrustedProxies;
         String raw = System.getProperty("trusted.proxies", System.getenv("TRUSTED_PROXIES"));
         if (raw == null || raw.isBlank()) return Set.of();
         return java.util.Arrays.stream(raw.split(","))

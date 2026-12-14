@@ -82,5 +82,12 @@ class FriendlyErrorUiSmokeTest {
         // Normal business validation messages are preserved verbatim
         assertThat(SwingErrorMessages.toFriendlyMessage("VALIDATION_ERROR", "Sai tên đăng nhập hoặc mật khẩu."))
                 .isEqualTo("Sai tên đăng nhập hoặc mật khẩu.");
+
+        // Mục 1d: Distributed slowdown notice + busy overload message
+        assertThat(SwingErrorMessages.toFriendlyMessage("RATE_LIMITED",
+                "Hệ thống đang bận xử lý nhiều yêu cầu đăng nhập cùng lúc. Vui lòng thử lại sau giây lát."))
+                .isEqualTo(SwingErrorMessages.MSG_SYSTEM_BUSY);
+        String slowNotice = SwingErrorMessages.formatLoginDelayedNotice(1500L);
+        assertThat(slowNotice).contains("làm chậm").contains("1.5 giây").contains("nhiều địa chỉ IP");
     }
 }

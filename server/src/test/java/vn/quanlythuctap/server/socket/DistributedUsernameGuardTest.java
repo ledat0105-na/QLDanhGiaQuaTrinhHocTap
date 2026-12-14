@@ -112,6 +112,144 @@ class DistributedUsernameGuardTest {
         }
     }
 
+    @Test
+    void threeHundredDistributedFloodRequestsNeverStarveOtherUsersOrExceedThreadBudgetAndRealUserStillLogsIn()
+            throws Exception {
+        var store = new DemoStore();
+        var logFile = Files.createTempDirectory("dist-flood-300-").resolve("mon.log");
+        var monitoring = new MonitoringEngine(logFile);
+        var sm = new ClientSessionManager();
+        var trusted = java.util.Set.of("127.0.0.1");
+        int maxWorkers = 60;
+        var distCfg = new Config(true, 300, 3, 3, 150, 2, 400, 8, 4);
+        var distGuard = new DistributedUsernameGuard(distCfg);
+        var dispatcher = new RequestDispatcher(
+                new InternshipController(store, new vn.quanlythuctap.server.model.InMemorySessionStore(),
+                        new LoginRateLimiter(10, 60_000, 60_000)),
+                null, null, sm, monitoring, new LoginRateLimiter(10, 60_000, 60_000))
+                .withWorkflowServices(store, null, null, null, null)
+                .withDistributedUsernameGuard(distGuard)
+                .withTrustedProxies(trusted);
+
+        try (var server = new UnifiedSocketServer("127.0.0.1", 0, maxWorkers, 15_000,
+                ProtocolEnvelope.DEFAULT_MAX_FRAME_BYTES, javax.net.ServerSocketFactory.getDefault(),
+                sm, dispatcher, monitoring)
+                .withMaxConnectionsPerIp(120)
+                .withTrustedProxies(trusted)) {
+
+            int totalFlood = 300;
+            int attackerThreads = 24;
+            var floodPool = java.util.concurrent.Executors.newFixedThreadPool(attackerThreads);
+            var nextIp = new java.util.concurrent.atomic.AtomicInteger(0);
+            var completed = new java.util.concurrent.atomic.AtomicInteger(0);
+            var fastBusyRejects = new java.util.concurrent.atomic.AtomicInteger(0);
+            var maxObservedWorkers = new java.util.concurrent.atomic.AtomicInteger(0);
+            var maxObservedDelays = new java.util.concurrent.atomic.AtomicInteger(0);
+            var attackStarted = new java.util.concurrent.CountDownLatch(1);
+            var allDone = new java.util.concurrent.CountDownLatch(attackerThreads);
+
+            // Kích hoạt trạng thái bị tấn công phân tán cho demo01 bằng 3 IP đầu tiên
+            try (var seedClient = new vn.quanlythuctap.api.socket.UnifiedSocketClient("127.0.0.1", server.port())) {
+                seedClient.connect();
+                for (int s = 1; s <= 3; s++) {
+                    try {
+                        seedClient.send("LOGIN", "", Map.of(
+                                "username", "demo01", "password", "SeedWrong#" + s,
+                                "xForwardedFor", "198.51.99." + s));
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            assertThat(distGuard.evaluateBeforeLogin("demo01").active()).isTrue();
+
+            for (int t = 0; t < attackerThreads; t++) {
+                floodPool.submit(() -> {
+                    try (var client = new vn.quanlythuctap.api.socket.UnifiedSocketClient("127.0.0.1", server.port())) {
+                        client.connect();
+                        attackStarted.countDown();
+                        while (true) {
+                            int idx = nextIp.getAndIncrement();
+                            if (idx >= totalFlood) break;
+                            String spoofIp = "198.51." + ((idx / 250) + 1) + "." + ((idx % 250) + 1);
+                            maxObservedWorkers.accumulateAndGet(server.activeWorkerCount(), Math::max);
+                            maxObservedDelays.accumulateAndGet(distGuard.activeDelayCount(), Math::max);
+                            try {
+                                client.send("LOGIN", "", Map.of(
+                                        "username", "demo01",
+                                        "password", "FloodWrong#" + idx,
+                                        "xForwardedFor", spoofIp));
+                            } catch (vn.quanlythuctap.api.BusinessException be) {
+                                if (be.getMessage() != null && be.getMessage().contains("Hệ thống đang bận")) {
+                                    fastBusyRejects.incrementAndGet();
+                                }
+                            } catch (Exception ignored) {
+                            } finally {
+                                completed.incrementAndGet();
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        allDone.countDown();
+                    }
+                });
+            }
+
+            assertThat(attackStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(50);
+
+            // Trong lúc 300 yêu cầu đang dội vào demo01, người dùng khác (demo02) vẫn đăng nhập mượt trong thời gian hợp lý
+            long maxOtherUserMs = 0L;
+            try (var innocentClient = new vn.quanlythuctap.api.socket.UnifiedSocketClient("127.0.0.1", server.port())) {
+                innocentClient.connect();
+                for (int k = 0; k < 3; k++) {
+                    long t0 = System.nanoTime();
+                    var resp = innocentClient.send("LOGIN", "", Map.of(
+                            "username", "demo02",
+                            "password", "Demo@12345",
+                            "xForwardedFor", "203.0.113." + (10 + k)));
+                    long elapsed = (System.nanoTime() - t0) / 1_000_000L;
+                    maxOtherUserMs = Math.max(maxOtherUserMs, elapsed);
+                    assertThat(resp.success()).isTrue();
+                    assertThat(resp.payload().path("loginDelayed").asBoolean()).isFalse();
+                }
+            }
+            assertThat(maxOtherUserMs).as("Other username login must stay fast under 300-req attack").isLessThan(4000L);
+
+            assertThat(allDone.await(60, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("All 300 flood requests must finish cleanly without hanging").isTrue();
+            floodPool.shutdownNow();
+
+            assertThat(completed.get()).isEqualTo(totalFlood);
+            assertThat(fastBusyRejects.get()).as("Excess concurrent delays must fail fast with busy message")
+                    .isGreaterThan(0);
+            assertThat(maxObservedWorkers.get()).as("Worker count must never exceed pool budget")
+                    .isLessThanOrEqualTo(maxWorkers);
+            assertThat(maxObservedDelays.get()).as("Concurrent delays per attacked user must stay <= 4")
+                    .isLessThanOrEqualTo(distCfg.maxConcurrentDelaysPerUser());
+            assertThat(distGuard.activeDelayCount()).as("All delay leases must be released").isZero();
+
+            // Người dùng THẬT của username đang bị tấn công (demo01) vẫn đăng nhập ĐƯỢC (chỉ chậm hơn)
+            try (var legitVictimClient = new vn.quanlythuctap.api.socket.UnifiedSocketClient("127.0.0.1", server.port())) {
+                legitVictimClient.connect();
+                long t0 = System.nanoTime();
+                var resp = legitVictimClient.send("LOGIN", "", Map.of(
+                        "username", "demo01",
+                        "password", "Demo@12345",
+                        "xForwardedFor", "203.0.113.50"));
+                long elapsed = (System.nanoTime() - t0) / 1_000_000L;
+                assertThat(resp.success()).as("Legitimate user of attacked username must still log in").isTrue();
+                assertThat(resp.payload().path("loginDelayed").asBoolean()).isTrue();
+                assertThat(resp.payload().path("loginDelayMs").asLong()).isGreaterThanOrEqualTo(150L);
+                assertThat(elapsed).isGreaterThanOrEqualTo(150L);
+                System.out.printf("FLOOD_300_RESULT: completed=%d fastBusyRejects=%d maxWorkers=%d/%d maxDelays=%d/%d otherUserMaxMs=%dms victimLegitMs=%dms%n",
+                        completed.get(), fastBusyRejects.get(), maxObservedWorkers.get(), maxWorkers,
+                        maxObservedDelays.get(), distCfg.maxConcurrentDelaysPerUser(), maxOtherUserMs, elapsed);
+            }
+        } finally {
+            monitoring.close();
+        }
+    }
+
     private static Response login(RequestDispatcher d, String ip, String username, String password) {
         var node = ProtocolEnvelope.mapper().valueToTree(Map.of("username", username, "password", password));
         var req = new Request("dist-" + UUID.randomUUID().toString().substring(0, 8),

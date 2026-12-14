@@ -8,6 +8,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Bảo vệ chống tấn công dò mật khẩu phân tán (nhiều IP nhắm vào cùng một {@code username}):
@@ -15,6 +17,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li><b>Không khóa cứng</b> tài khoản theo username đơn thuần để tránh kẻ tấn công làm gián đoạn người dùng thật.</li>
  *   <li>Khi một {@code username} bị đăng nhập sai nhiều lần từ nhiều IP khác nhau vượt ngưỡng trong cửa sổ trượt,
  *       tự động áp dụng <b>độ trễ lũy tiến có trần</b> và kích hoạt cờ cảnh báo audit log.</li>
+ *   <li><b>Bảo vệ luồng &amp; semaphore BCrypt:</b> độ trễ chạy hoàn toàn <b>ngoài</b> semaphore BCrypt và bị chặn trần
+ *       bởi giới hạn số yêu cầu đang chờ trễ đồng thời (toàn cục và theo từng username). Khi vượt giới hạn chờ trễ,
+ *       từ chối gọn lập tức bằng {@code RATE_LIMITED} ("hệ thống đang bận") thay vì giữ luồng.</li>
  *   <li>Áp dụng hoàn toàn đồng nhất cho cả username tồn tại và không tồn tại để <b>không làm lộ tài khoản tồn tại</b>.</li>
  * </ul>
  */
@@ -29,6 +34,8 @@ public final class DistributedUsernameGuard {
     public static final long DEFAULT_BASE_DELAY_MS = 500L;
     public static final int DEFAULT_DELAY_MULTIPLIER = 2;
     public static final long DEFAULT_MAX_DELAY_MS = 5_000L;
+    public static final int DEFAULT_MAX_CONCURRENT_DELAYS = 16;
+    public static final int DEFAULT_MAX_CONCURRENT_DELAYS_PER_USER = 4;
 
     public record Config(
             boolean enabled,
@@ -37,7 +44,9 @@ public final class DistributedUsernameGuard {
             int minTotalFailures,
             long baseDelayMs,
             int delayMultiplier,
-            long maxDelayMs
+            long maxDelayMs,
+            int maxConcurrentDelays,
+            int maxConcurrentDelaysPerUser
     ) {
         public Config {
             windowSeconds = Math.max(5L, windowSeconds);
@@ -46,16 +55,33 @@ public final class DistributedUsernameGuard {
             baseDelayMs = Math.max(10L, baseDelayMs);
             delayMultiplier = Math.max(1, Math.min(10, delayMultiplier));
             maxDelayMs = Math.max(baseDelayMs, maxDelayMs);
+            maxConcurrentDelays = Math.max(1, maxConcurrentDelays);
+            maxConcurrentDelaysPerUser = Math.max(1, Math.min(maxConcurrentDelays, maxConcurrentDelaysPerUser));
+        }
+
+        public Config(
+                boolean enabled,
+                long windowSeconds,
+                int minDistinctIps,
+                int minTotalFailures,
+                long baseDelayMs,
+                int delayMultiplier,
+                long maxDelayMs
+        ) {
+            this(enabled, windowSeconds, minDistinctIps, minTotalFailures, baseDelayMs, delayMultiplier, maxDelayMs,
+                    DEFAULT_MAX_CONCURRENT_DELAYS, DEFAULT_MAX_CONCURRENT_DELAYS_PER_USER);
         }
 
         public static Config disabled() {
             return new Config(false, DEFAULT_WINDOW_SECONDS, DEFAULT_MIN_DISTINCT_IPS,
-                    DEFAULT_MIN_TOTAL_FAILURES, DEFAULT_BASE_DELAY_MS, DEFAULT_DELAY_MULTIPLIER, DEFAULT_MAX_DELAY_MS);
+                    DEFAULT_MIN_TOTAL_FAILURES, DEFAULT_BASE_DELAY_MS, DEFAULT_DELAY_MULTIPLIER, DEFAULT_MAX_DELAY_MS,
+                    DEFAULT_MAX_CONCURRENT_DELAYS, DEFAULT_MAX_CONCURRENT_DELAYS_PER_USER);
         }
 
         public static Config productionDefaults() {
             return new Config(true, DEFAULT_WINDOW_SECONDS, DEFAULT_MIN_DISTINCT_IPS,
-                    DEFAULT_MIN_TOTAL_FAILURES, DEFAULT_BASE_DELAY_MS, DEFAULT_DELAY_MULTIPLIER, DEFAULT_MAX_DELAY_MS);
+                    DEFAULT_MIN_TOTAL_FAILURES, DEFAULT_BASE_DELAY_MS, DEFAULT_DELAY_MULTIPLIER, DEFAULT_MAX_DELAY_MS,
+                    DEFAULT_MAX_CONCURRENT_DELAYS, DEFAULT_MAX_CONCURRENT_DELAYS_PER_USER);
         }
 
         public static Config fromEnvironment() {
@@ -69,8 +95,12 @@ public final class DistributedUsernameGuard {
             long baseDelay = parseLong("global.username.base.delay.ms", "GLOBAL_USERNAME_BASE_DELAY_MS", DEFAULT_BASE_DELAY_MS);
             int mult = parseInt("global.username.delay.multiplier", "GLOBAL_USERNAME_DELAY_MULTIPLIER", DEFAULT_DELAY_MULTIPLIER);
             long maxDelay = parseLong("global.username.max.delay.ms", "GLOBAL_USERNAME_MAX_DELAY_MS", DEFAULT_MAX_DELAY_MS);
+            int maxDelays = parseInt("global.username.max.concurrent.delays", "GLOBAL_USERNAME_MAX_CONCURRENT_DELAYS",
+                    DEFAULT_MAX_CONCURRENT_DELAYS);
+            int maxDelaysPerUser = parseInt("global.username.max.concurrent.delays.per.user",
+                    "GLOBAL_USERNAME_MAX_CONCURRENT_DELAYS_PER_USER", DEFAULT_MAX_CONCURRENT_DELAYS_PER_USER);
             return new Config(enabled, windowSec, distinctIps, Math.max(distinctIps, minFailures),
-                    baseDelay, mult, Math.max(baseDelay, maxDelay));
+                    baseDelay, mult, Math.max(baseDelay, maxDelay), maxDelays, maxDelaysPerUser);
         }
 
         private static String read(String prop, String env, String fallback) {
@@ -111,16 +141,46 @@ public final class DistributedUsernameGuard {
         }
     }
 
+    /** Lượt chờ trễ có giới hạn; luôn phải đóng trong khối try-with-resources trước khi vào BCrypt. */
+    public static final class DelayLease implements AutoCloseable {
+        private final Semaphore globalSlots;
+        private final Semaphore userSlots;
+        private final java.util.concurrent.atomic.AtomicInteger counter;
+        private final AtomicBoolean released = new AtomicBoolean(false);
+
+        private DelayLease(Semaphore globalSlots, Semaphore userSlots, java.util.concurrent.atomic.AtomicInteger counter) {
+            this.globalSlots = globalSlots;
+            this.userSlots = userSlots;
+            this.counter = counter;
+        }
+
+        @Override
+        public void close() {
+            if (released.compareAndSet(false, true)) {
+                counter.decrementAndGet();
+                globalSlots.release();
+                userSlots.release();
+            }
+        }
+    }
+
     private record FailureHit(long atMs, String ip) {}
 
     private static final class UsernameWindow {
         final Deque<FailureHit> hits = new ArrayDeque<>();
+        final Semaphore delaySlots;
         long lastAlertAtMs;
         long lastAlertDelayMs;
+
+        UsernameWindow(int maxConcurrentPerUser) {
+            this.delaySlots = new Semaphore(maxConcurrentPerUser, true);
+        }
     }
 
     private final Config config;
     private final Clock clock;
+    private final Semaphore globalDelaySlots;
+    private final java.util.concurrent.atomic.AtomicInteger activeDelays = new java.util.concurrent.atomic.AtomicInteger(0);
     private final Map<String, UsernameWindow> windows = new ConcurrentHashMap<>();
 
     public DistributedUsernameGuard(Config config) {
@@ -130,6 +190,7 @@ public final class DistributedUsernameGuard {
     public DistributedUsernameGuard(Config config, Clock clock) {
         this.config = config == null ? Config.disabled() : config;
         this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.globalDelaySlots = new Semaphore(this.config.maxConcurrentDelays(), true);
     }
 
     public static DistributedUsernameGuard disabled() {
@@ -142,6 +203,31 @@ public final class DistributedUsernameGuard {
 
     public Config config() {
         return config;
+    }
+
+    /** Số yêu cầu đang chờ trễ đồng thời hiện tại trên toàn server. */
+    public int activeDelayCount() {
+        return activeDelays.get();
+    }
+
+    /**
+     * Cấp không-chặn (non-blocking) một lượt chờ trễ theo cả trần riêng cho username và trần toàn cục.
+     * Trả về {@code null} ngay lập tức nếu vượt giới hạn để dispatcher từ chối gọn bằng "hệ thống đang bận".
+     */
+    public DelayLease tryAcquireDelaySlot(String username) {
+        if (!config.enabled()) return null;
+        String key = normalizeUser(username);
+        if (key.isEmpty()) return null;
+        UsernameWindow w = windows.computeIfAbsent(key, ignored -> new UsernameWindow(config.maxConcurrentDelaysPerUser()));
+        if (!w.delaySlots.tryAcquire()) {
+            return null;
+        }
+        if (!globalDelaySlots.tryAcquire()) {
+            w.delaySlots.release();
+            return null;
+        }
+        activeDelays.incrementAndGet();
+        return new DelayLease(globalDelaySlots, w.delaySlots, activeDelays);
     }
 
     /** Đánh giá độ trễ làm chậm trước khi xác thực; không bao giờ khóa cứng username. */
@@ -166,7 +252,7 @@ public final class DistributedUsernameGuard {
         long now = clock.millis();
         evictIfNeeded(now);
         String ip = (remoteIp == null || remoteIp.isBlank()) ? "unknown" : remoteIp.trim();
-        UsernameWindow w = windows.computeIfAbsent(key, ignored -> new UsernameWindow());
+        UsernameWindow w = windows.computeIfAbsent(key, ignored -> new UsernameWindow(config.maxConcurrentDelaysPerUser()));
         synchronized (w) {
             prune(w, now);
             w.hits.addLast(new FailureHit(now, ip));
@@ -238,7 +324,7 @@ public final class DistributedUsernameGuard {
             UsernameWindow w = e.getValue();
             synchronized (w) {
                 prune(w, now);
-                return w.hits.isEmpty();
+                return w.hits.isEmpty() && w.delaySlots.availablePermits() == config.maxConcurrentDelaysPerUser();
             }
         });
     }

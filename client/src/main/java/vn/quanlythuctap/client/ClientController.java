@@ -141,8 +141,13 @@ final class ClientController {
 
     private void enterMainSession(Session activeSession, UnifiedRemoteAdapter.LoginMeta meta) {
         view.showSession(activeSession);
-        view.showLoginInfo(meta.lastLoginAt(), meta.lastLoginIp(), meta.failedSinceLastLogin());
-        showInfo("Đăng nhập thành công. Xin chào " + activeSession.name() + ".");
+        view.showLoginInfo(meta.lastLoginAt(), meta.lastLoginIp(), meta.failedSinceLastLogin(),
+                meta.loginDelayed(), meta.loginDelayMs());
+        String welcome = "Đăng nhập thành công. Xin chào " + activeSession.name() + ".";
+        if (meta.loginDelayed() && meta.loginDelayMs() > 0L) {
+            welcome += "\n\n" + vn.quanlythuctap.client.ui.SwingErrorMessages.formatLoginDelayedNotice(meta.loginDelayMs());
+        }
+        showInfo(welcome);
         if (InternshipView.canViewRoundsTab(activeSession.role()))
             refreshPdtCatalog();
         refresh();

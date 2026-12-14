@@ -336,7 +336,12 @@ final class InternshipView extends JFrame {
     }
 
     void showLoginInfo(String lastLoginAt, String lastLoginIp, int failedSinceLastLogin) {
-        if ((lastLoginAt == null || lastLoginAt.isBlank()) && failedSinceLastLogin <= 0) {
+        showLoginInfo(lastLoginAt, lastLoginIp, failedSinceLastLogin, false, 0L);
+    }
+
+    void showLoginInfo(String lastLoginAt, String lastLoginIp, int failedSinceLastLogin,
+                       boolean loginDelayed, long loginDelayMs) {
+        if ((lastLoginAt == null || lastLoginAt.isBlank()) && failedSinceLastLogin <= 0 && !loginDelayed) {
             loginInfoLabel.setText("Lần đăng nhập đầu tiên được ghi nhận");
             loginInfoLabel.setForeground(new Color(203, 213, 225));
             return;
@@ -355,6 +360,10 @@ final class InternshipView extends JFrame {
         } else {
             sb.append(" · Sai mật khẩu: 0");
             loginInfoLabel.setForeground(new Color(203, 213, 225));
+        }
+        if (loginDelayed && loginDelayMs > 0L) {
+            sb.append(" · ").append(vn.quanlythuctap.client.ui.SwingErrorMessages.formatLoginDelayedNotice(loginDelayMs));
+            loginInfoLabel.setForeground(new Color(253, 224, 71));
         }
         loginInfoLabel.setText(sb.toString());
     }

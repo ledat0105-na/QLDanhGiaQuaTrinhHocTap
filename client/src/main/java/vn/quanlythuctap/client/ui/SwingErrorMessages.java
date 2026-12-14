@@ -16,8 +16,18 @@ public final class SwingErrorMessages {
             "Hệ thống dữ liệu đang quá tải (hết thời gian chờ kết nối CSDL). Vui lòng thử lại sau giây lát.";
     public static final String MSG_NETWORK_TIMEOUT =
             "Không nhận được phản hồi kịp thời từ máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.";
+    public static final String MSG_LOGIN_SLOWDOWN_NOTICE =
+            "Phiên đăng nhập vừa bị làm chậm do hệ thống phát hiện nhiều lần thử sai từ nhiều địa chỉ IP vào tài khoản này.";
 
     private SwingErrorMessages() {}
+
+    public static String formatLoginDelayedNotice(long delayMs) {
+        if (delayMs <= 0L) return "";
+        double sec = Math.max(0.1, delayMs / 1000.0);
+        return String.format(Locale.ROOT,
+                "Cảnh báo bảo mật: Đăng nhập bị làm chậm %.1f giây do phát hiện thử sai bất thường từ nhiều địa chỉ IP.",
+                sec);
+    }
 
     public static String toFriendlyMessage(Throwable error) {
         if (error == null) return "Đã xảy ra lỗi không xác định. Vui lòng thử lại.";

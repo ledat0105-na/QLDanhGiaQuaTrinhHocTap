@@ -23,10 +23,12 @@ final class UnifiedRemoteAdapter implements InternshipRemote, AutoCloseable {
             boolean restrictedSession,
             String lastLoginAt,
             String lastLoginIp,
-            int failedSinceLastLogin
+            int failedSinceLastLogin,
+            boolean loginDelayed,
+            long loginDelayMs
     ) {
         static LoginMeta empty() {
-            return new LoginMeta(false, false, "", "", 0);
+            return new LoginMeta(false, false, "", "", 0, false, 0L);
         }
     }
 
@@ -55,7 +57,9 @@ final class UnifiedRemoteAdapter implements InternshipRemote, AutoCloseable {
                     payload != null && payload.path("restrictedSession").asBoolean(false),
                     payload == null ? "" : payload.path("lastLoginAt").asText(""),
                     payload == null ? "" : payload.path("lastLoginIp").asText(""),
-                    payload == null ? 0 : payload.path("failedSinceLastLogin").asInt(0)
+                    payload == null ? 0 : payload.path("failedSinceLastLogin").asInt(0),
+                    payload != null && payload.path("loginDelayed").asBoolean(false),
+                    payload == null ? 0L : payload.path("loginDelayMs").asLong(0L)
             );
             return json.treeToValue(payload, Session.class);
         } catch (BusinessException e) {
@@ -75,7 +79,8 @@ final class UnifiedRemoteAdapter implements InternshipRemote, AutoCloseable {
                     "newPassword", newPassword == null ? "" : new String(newPassword)
             ));
             var prev = lastLoginMeta;
-            lastLoginMeta = new LoginMeta(false, false, prev.lastLoginAt(), prev.lastLoginIp(), prev.failedSinceLastLogin());
+            lastLoginMeta = new LoginMeta(false, false, prev.lastLoginAt(), prev.lastLoginIp(),
+                    prev.failedSinceLastLogin(), prev.loginDelayed(), prev.loginDelayMs());
         } catch (BusinessException e) {
             throw new BusinessException(SwingErrorMessages.toFriendlyMessage(e));
         } catch (IOException e) {
