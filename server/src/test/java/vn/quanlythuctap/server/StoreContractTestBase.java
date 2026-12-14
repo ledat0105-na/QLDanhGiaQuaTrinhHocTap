@@ -604,7 +604,11 @@ abstract class StoreContractTestBase {
                                                                  Session pdt, Session student, String tag) throws Exception {
         long facultyId = ok("DEPARTMENTS", clerk.token(), Map.of()).get(0).path("id").asLong();
         ensureStudentQualifiedForFaculty(student, facultyId);
-        long orgId = ok("ORGANISATIONS", student.token(), Map.of()).get(0).path("id").asLong();
+        JsonNode orgs = ok("ORGANISATIONS", student.token(), Map.of());
+        long orgId = orgs.get(0).path("id").asLong();
+        for (JsonNode o : orgs) {
+            if (o.path("id").asLong() == 1L) { orgId = 1L; break; }
+        }
         LocalDate base = LocalDate.now();
         long roundId = ok("CREATE_PLAN_ROUND", clerk.token(), Map.of(
                 "departmentId", facultyId,
@@ -763,9 +767,17 @@ abstract class StoreContractTestBase {
     }
 
     protected Session createOtherUnitRep(Session admin) throws Exception {
+        // Reuse seeded unit #2 rep if present (e.g. demo_donvi02 on MySQL) to avoid polluting org #1 ordering
+        var existingOther = store().listManagedAccounts().stream()
+                .filter(a -> "HOAT_DONG".equals(a.status()) && "DON_VI_THUC_TAP".equals(a.role())
+                        && a.internshipUnitId() != null && a.internshipUnitId() != 1L)
+                .findFirst();
+        if (existingOther.isPresent()) {
+            return login(existingOther.get().username(), "Demo@12345");
+        }
         long suffix = System.nanoTime() % 100_000;
         var org = store().createManagedOrganisation(new WorkflowStore.OrganisationDraft(
-                "Đơn vị Khác " + suffix, "Địa chỉ khác", "Đại diện khác", "0912345678"));
+                "ZZ Đơn vị Khác " + suffix, "Địa chỉ khác", "Đại diện khác", "0912345678"));
         String user = "other_unit_" + suffix;
         ok("ACCOUNT_CREATE", admin.token(), Map.of(
                 "username", user, "password", "ContractPass1", "fullName", "Đại diện Đơn vị khác",
