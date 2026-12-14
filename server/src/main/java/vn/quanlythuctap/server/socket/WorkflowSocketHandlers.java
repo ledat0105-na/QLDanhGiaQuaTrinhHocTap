@@ -134,7 +134,7 @@ final class WorkflowSocketHandlers {
             case "WF_DOSSIER_VERIFY" -> verifyDossier(actor, payload);
             case "WF_DOSSIER_FACULTY_REVIEW" -> facultyReviewDossier(actor, payload);
             case "WF_ADVISORS" -> {
-                requireRole(actor, "SINH_VIEN", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
+                Phase5SocketPolicy.requireCanListAdvisors(actor);
                 yield store.listAdvisors();
             }
             case "WF_DOSSIER_ASSIGN_ADVISOR" -> assignAdvisor(actor, payload);
@@ -228,10 +228,8 @@ final class WorkflowSocketHandlers {
     }
 
     private Object assignAdvisor(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "TRUONG_KHOA", "QUAN_TRI");
-        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
-        long advisorAccountId = reqPositiveLong(payload, "advisorAccountId", "Giảng viên hướng dẫn");
-        store.assignAdvisor(actor.accountId(), dossierId, advisorAccountId);
+        var input = Phase5SocketPolicy.validateAssignAdvisor(actor, payload);
+        store.assignAdvisor(actor.accountId(), input.dossierId(), input.advisorAccountId());
         return Map.of("message", "Đã phân công giảng viên hướng dẫn.");
     }
 

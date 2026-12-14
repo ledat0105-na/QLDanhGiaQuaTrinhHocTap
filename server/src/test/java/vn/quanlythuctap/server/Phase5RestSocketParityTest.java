@@ -1,0 +1,147 @@
+package vn.quanlythuctap.server;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import vn.quanlythuctap.api.InternshipRemote.Session;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope.Request;
+import vn.quanlythuctap.api.socket.ProtocolEnvelope.Response;
+import vn.quanlythuctap.server.controller.InternshipController;
+import vn.quanlythuctap.server.controller.WorkflowApiController;
+import vn.quanlythuctap.server.model.DemoAcademicCatalogStore;
+import vn.quanlythuctap.server.model.DemoClassRosterStore;
+import vn.quanlythuctap.server.model.DemoCourseClassStore;
+import vn.quanlythuctap.server.model.DemoStore;
+import vn.quanlythuctap.server.model.DocumentService;
+import vn.quanlythuctap.server.model.GradeRepository;
+import vn.quanlythuctap.server.model.GradeService;
+import vn.quanlythuctap.server.model.WorkflowEvidence;
+import vn.quanlythuctap.server.model.WorkflowExtensions;
+import vn.quanlythuctap.server.model.WorkflowProcessService;
+import vn.quanlythuctap.server.socket.ClientSessionManager;
+import vn.quanlythuctap.server.socket.LoginRateLimiter;
+import vn.quanlythuctap.server.socket.RequestDispatcher;
+import vn.quanlythuctap.server.socket.SocketEventListener;
+import vn.quanlythuctap.server.theodoi.TrackingApiController;
+import vn.quanlythuctap.server.theodoi.TrackingConfig;
+import vn.quanlythuctap.server.theodoi.TrackingStore;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Direct REST-controller vs Socket-dispatcher authorization & validation parity tests for Phase 5.
+ * Verifies that for identical inputs and roles, REST (@RestController) and Socket (RequestDispatcher + Phase5SocketPolicy)
+ * allow or reject identically.
+ */
+class Phase5RestSocketParityTest {
+
+    @FunctionalInterface
+    interface RestCall {
+        void run() throws Exception;
+    }
+
+    private DemoStore store;
+    private TrackingStore tracking;
+    private InternshipController sessions;
+    private WorkflowApiController workflowRest;
+    private TrackingApiController trackingRest;
+    private RequestDispatcher dispatcher;
+    private WorkflowEvidence evidence;
+
+    @BeforeEach
+    void setUp() {
+        var catalog = new DemoAcademicCatalogStore();
+        store = new DemoStore(catalog);
+        var classes = new DemoCourseClassStore(catalog, store);
+        var roster = new DemoClassRosterStore(classes, store);
+        tracking = TrackingConfig.create("demo", store, null, null, null);
+        var process = new WorkflowProcessService(store, store.documents(), tracking);
+        var extensions = new WorkflowExtensions(store, process);
+        evidence = new WorkflowEvidence(store, process);
+        sessions = new InternshipController(store);
+        workflowRest = new WorkflowApiController(store, sessions, null);
+        trackingRest = new TrackingApiController(tracking, sessions);
+        var docs = new DocumentService(store, store.documents());
+        var grades = new GradeService(store, new GradeRepository(new ObjectMapper(), null, null, null));
+        dispatcher = new RequestDispatcher(sessions, docs, grades, new ClientSessionManager(),
+                SocketEventListener.NOOP, new LoginRateLimiter(200, 60_000, 60_000))
+                .withAcademicStores(catalog, classes, roster)
+                .withWorkflowServices(store, process, extensions, evidence, tracking);
+    }
+
+    private Session login(String username) throws Exception {
+        Response r = dispatcher.dispatch("parity", "127.0.0.1",
+                Request.of("LOGIN", "", Map.of("username", username, "password", "Demo@12345")));
+        assertThat(r.success()).isTrue();
+        return ProtocolEnvelope.mapper().treeToValue(r.payload(), Session.class);
+    }
+
+    private static String bearer(Session s) {
+        return "Bearer " + s.token();
+    }
+
+    private boolean restAllowed(RestCall call) {
+        try {
+            call.run();
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean socketAllowed(String action, Session actor, Object payload) {
+        return dispatcher.dispatch("parity", "127.0.0.1", Request.of(action, actor.token(), payload)).success();
+    }
+
+    private void assertParity(String desc, boolean expectedAllowed, RestCall restCall,
+                              String socketAction, Session actor, Object socketPayload) {
+        boolean restOk = restAllowed(restCall);
+        boolean sockOk = socketAllowed(socketAction, actor, socketPayload);
+        assertThat(restOk).as("REST %s", desc).isEqualTo(expectedAllowed);
+        assertThat(sockOk).as("Socket %s", desc).isEqualTo(expectedAllowed);
+    }
+
+    @Test
+    void step21AdvisorParity() throws Exception {
+        Session clerk = login("demo_giaovu");
+        Session student = login("demo01");
+        Session office = login("demo_hanhchinh");
+        Session gv = login("demo_gv");
+        Session unitRep = login("demo_donvi");
+
+        // List advisors parity: office & unitRep denied, student & clerk allowed
+        assertParity("advisors denied for HANH_CHINH", false,
+                () -> workflowRest.advisors(bearer(office)), "WF_ADVISORS", office, Map.of());
+        assertParity("advisors denied for DON_VI_THUC_TAP", false,
+                () -> workflowRest.advisors(bearer(unitRep)), "WF_ADVISORS", unitRep, Map.of());
+        assertParity("advisors allowed for SINH_VIEN", true,
+                () -> workflowRest.advisors(bearer(student)), "WF_ADVISORS", student, Map.of());
+        assertParity("advisors allowed for GIAO_VU", true,
+                () -> workflowRest.advisors(bearer(clerk)), "WF_ADVISORS", clerk, Map.of());
+
+        // Create a submitted dossier in round 1
+        store.submit(student.accountId(), 1L, 1L, "TTS Java", "Hồ sơ parity 2.1");
+        long dossierId = store.listWorkflowDossiers(student.accountId()).get(0).id();
+
+        // Assign advisor denied for student & invalid advisorId <= 0
+        assertParity("assignAdvisor denied for SINH_VIEN", false,
+                () -> workflowRest.assignAdvisor(bearer(student), dossierId, new WorkflowApiController.AdvisorRequest(gv.accountId())),
+                "WF_DOSSIER_ASSIGN_ADVISOR", student, Map.of("dossierId", dossierId, "advisorAccountId", gv.accountId()));
+        assertParity("assignAdvisor denied for advisorAccountId=0", false,
+                () -> workflowRest.assignAdvisor(bearer(clerk), dossierId, new WorkflowApiController.AdvisorRequest(0)),
+                "WF_DOSSIER_ASSIGN_ADVISOR", clerk, Map.of("dossierId", dossierId, "advisorAccountId", 0));
+        assertParity("assignAdvisor denied for non-GVHD target", false,
+                () -> workflowRest.assignAdvisor(bearer(clerk), dossierId, new WorkflowApiController.AdvisorRequest(student.accountId())),
+                "WF_DOSSIER_ASSIGN_ADVISOR", clerk, Map.of("dossierId", dossierId, "advisorAccountId", student.accountId()));
+
+        // Valid assignAdvisor allowed on both channels
+        assertParity("assignAdvisor allowed for GIAO_VU", true,
+                () -> workflowRest.assignAdvisor(bearer(clerk), dossierId, new WorkflowApiController.AdvisorRequest(gv.accountId())),
+                "WF_DOSSIER_ASSIGN_ADVISOR", clerk, Map.of("dossierId", dossierId, "advisorAccountId", gv.accountId()));
+    }
+}

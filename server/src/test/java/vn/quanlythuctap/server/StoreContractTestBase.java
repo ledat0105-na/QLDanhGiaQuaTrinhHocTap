@@ -54,6 +54,14 @@ abstract class StoreContractTestBase {
         return r;
     }
 
+    protected JsonNode okWithReqId(String reqId, String action, String token, Object payload) {
+        Request req = new Request(reqId, ProtocolEnvelope.PROTOCOL_VERSION, action, token,
+                ProtocolEnvelope.mapper().valueToTree(payload));
+        Response r = dispatcher().dispatch("c-contract", "127.0.0.1", req);
+        assertThat(r.success()).as("Action %s (reqId=%s) failed: %s (%s)", action, reqId, r.message(), r.errorCode()).isTrue();
+        return r.payload();
+    }
+
     @Test
     void accountAuthAndStudentContractViaSocket() throws Exception {
         // Case-sensitive username parity
@@ -544,9 +552,58 @@ abstract class StoreContractTestBase {
 
     protected record RoundAndDossier(long roundId, long dossierId, long orgId) {}
 
+    protected void ensureStudentQualifiedForFaculty(Session student, long facultyId) throws Exception {
+        long studentId = store().listStudents(facultyId).stream()
+                .filter(s -> s.accountId() == student.accountId()).findFirst().orElseThrow().studentId();
+        var state = store().pipeline().read(vn.quanlythuctap.server.model.WorkflowPipeline.student(studentId));
+        if ("true".equals(state.get("transferred"))) return;
+        Session pdt = login("demo_pdt", "Demo@12345");
+        Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
+        Session ctsv = login("demo_ctsv", "Demo@12345");
+        Session deputyCtsv = login("demo_phophongctsv", "Demo@12345");
+        String ev = "asset:" + evidence().upload(pdt.accountId(), "sinh-vien", studentId, "so-bo.txt", "HOC_VU",
+                "Hồ sơ sơ bộ".getBytes(java.nio.charset.StandardCharsets.UTF_8)).id();
+        if (!"true".equals(state.get("proposed"))) {
+            ok("WF_PRELIMINARY", pdt.token(), Map.of("studentId", studentId, "command", Map.of(
+                    "action", "DE_XUAT", "note", "Đề xuất sơ bộ", "evidence", ev)));
+        }
+        state = store().pipeline().read(vn.quanlythuctap.server.model.WorkflowPipeline.student(studentId));
+        if (!"DAT".equals(state.get("DAO_TAO"))) {
+            if (!"CHO_PHE_DUYET_PHONG".equals(state.get("DAO_TAO"))) {
+                ok("WF_PRELIMINARY", pdt.token(), Map.of("studentId", studentId, "command", Map.of(
+                        "action", "SO_BO_DAO_TAO", "note", "Đạt học vụ", "evidence", ev, "result", "DAT")));
+            }
+            ok("WF_PRELIMINARY", deputyPdt.token(), Map.of("studentId", studentId, "command", Map.of(
+                    "action", "SO_BO_DAO_TAO", "note", "Phó phòng ĐT duyệt", "evidence", ev, "result", "DAT")));
+        }
+        state = store().pipeline().read(vn.quanlythuctap.server.model.WorkflowPipeline.student(studentId));
+        if (!"DAT".equals(state.get("CTSV"))) {
+            if (!"CHO_PHE_DUYET_PHONG".equals(state.get("CTSV"))) {
+                ok("WF_PRELIMINARY", ctsv.token(), Map.of("studentId", studentId, "command", Map.of(
+                        "action", "SO_BO_CTSV", "note", "Đạt CTSV", "evidence", ev, "result", "DAT")));
+            }
+            ok("WF_PRELIMINARY", deputyCtsv.token(), Map.of("studentId", studentId, "command", Map.of(
+                    "action", "SO_BO_CTSV", "note", "Phó phòng CTSV duyệt", "evidence", ev, "result", "DAT")));
+        }
+        ok("WF_PRELIMINARY", pdt.token(), Map.of("studentId", studentId, "command", Map.of(
+                "action", "BAN_GIAO_KHOA", "note", "Bàn giao Khoa", "evidence", ev)));
+    }
+
+    protected Session createOtherFacultyClerk(Session admin) throws Exception {
+        long suffix = System.nanoTime() % 100_000;
+        long otherFacId = ok("CATALOG_CREATE", admin.token(), Map.of(
+                "resource", "khoa", "code", "KF" + suffix, "name", "Khoa Khác " + suffix)).path("id").asLong();
+        String user = "other_clerk_" + suffix;
+        ok("ACCOUNT_CREATE", admin.token(), Map.of(
+                "username", user, "password", "ContractPass1", "fullName", "Giáo vụ Khoa khác",
+                "email", user + "@example.invalid", "role", "GIAO_VU", "facultyId", otherFacId));
+        return login(user, "ContractPass1");
+    }
+
     protected RoundAndDossier createOpenRoundAndSubmittedDossier(Session clerk, Session deputyHead, Session head,
                                                                  Session pdt, Session student, String tag) throws Exception {
         long facultyId = ok("DEPARTMENTS", clerk.token(), Map.of()).get(0).path("id").asLong();
+        ensureStudentQualifiedForFaculty(student, facultyId);
         long orgId = ok("ORGANISATIONS", student.token(), Map.of()).get(0).path("id").asLong();
         LocalDate base = LocalDate.now();
         long roundId = ok("CREATE_PLAN_ROUND", clerk.token(), Map.of(
@@ -556,8 +613,8 @@ abstract class StoreContractTestBase {
                 "schoolYear", "2026-2027",
                 "startDate", base.toString(),
                 "endDate", base.plusMonths(3).toString(),
-                "opensAt", LocalDateTime.now().minusHours(2).withSecond(0).withNano(0).toString(),
-                "closesAt", LocalDateTime.now().plusDays(10).withSecond(0).withNano(0).toString(),
+                "opensAt", base.minusDays(1).atStartOfDay().toString(),
+                "closesAt", base.plusDays(15).atTime(23, 59).toString(),
                 "reportAt", base.plusMonths(3).atTime(9, 0).toString(),
                 "proposal", "Đợt test " + tag
         )).path("id").asLong();
@@ -583,13 +640,17 @@ abstract class StoreContractTestBase {
 
     @Test
     void phase5Step1AssignAdvisorViaSocket() throws Exception {
+        Session admin = login("demo_admin", "Demo@12345");
         Session clerk = login("demo_giaovu", "Demo@12345");
         Session deputyHead = login("demo_phokhoa", "Demo@12345");
         Session head = login("demo_truongkhoa", "Demo@12345");
         Session pdt = login("demo_pdt", "Demo@12345");
         Session student = login("demo01", "Demo@12345");
         Session gv = login("demo_gv", "Demo@12345");
+        Session office = login("demo_hanhchinh", "Demo@12345");
 
+        // Wrong role cannot even list advisors (controller-only guard mirrored in Phase5SocketPolicy)
+        fail("WF_ADVISORS", office.token(), Map.of());
         JsonNode advisors = ok("WF_ADVISORS", clerk.token(), Map.of());
         assertThat(advisors.isArray()).isTrue();
         assertThat(advisors.size()).isGreaterThanOrEqualTo(1);
@@ -600,14 +661,23 @@ abstract class StoreContractTestBase {
         fail("WF_DOSSIER_ASSIGN_ADVISOR", student.token(),
                 Map.of("dossierId", rd.dossierId(), "advisorAccountId", gv.accountId()));
 
+        // Same role (GIAO_VU) in a DIFFERENT faculty must be rejected
+        Session otherClerk = createOtherFacultyClerk(admin);
+        fail("WF_DOSSIER_ASSIGN_ADVISOR", otherClerk.token(),
+                Map.of("dossierId", rd.dossierId(), "advisorAccountId", gv.accountId()));
+
         // Non-GVHD account must be rejected
         fail("WF_DOSSIER_ASSIGN_ADVISOR", clerk.token(),
                 Map.of("dossierId", rd.dossierId(), "advisorAccountId", student.accountId()));
 
-        // Valid role + valid GVHD succeeds on CHO_DUYET dossier
-        JsonNode res = ok("WF_DOSSIER_ASSIGN_ADVISOR", clerk.token(),
+        // Valid role + valid GVHD succeeds on CHO_DUYET dossier, and idempotent replay returns same result
+        String idemId = "idem-s1-" + System.nanoTime();
+        JsonNode res1 = okWithReqId(idemId, "WF_DOSSIER_ASSIGN_ADVISOR", clerk.token(),
                 Map.of("dossierId", rd.dossierId(), "advisorAccountId", gv.accountId()));
-        assertThat(res.path("message").asText()).contains("giảng viên hướng dẫn");
+        JsonNode res2 = okWithReqId(idemId, "WF_DOSSIER_ASSIGN_ADVISOR", clerk.token(),
+                Map.of("dossierId", rd.dossierId(), "advisorAccountId", gv.accountId()));
+        assertThat(res1.path("message").asText()).contains("giảng viên hướng dẫn");
+        assertThat(res2.path("message").asText()).isEqualTo(res1.path("message").asText());
     }
 
     protected void advanceDossierToLetterIssued(long dossierId, Session clerk, Session pdt, Session deputyPdt,
