@@ -102,3 +102,15 @@ git log --oneline ba9721c..HEAD
 | **2. Thông báo thân thiện trên Swing** | Thêm `SwingErrorMessages` cho `RATE_LIMITED`, `"hệ thống đang bận"`, và hết thời gian chờ kết nối DB (`HikariPool`/timeout); tích hợp `UnifiedRemoteAdapter` + kiểm chứng UI trên EDT qua `FriendlyErrorUiSmokeTest` (PASS trong `:client:test`) | `0f441a7` |
 | **3. Soak Test 30 phút (50 client persistent đọc/ghi)** | **`342,324` request (`0` lỗi), `2,633,508` truy vấn MySQL 8**, luồng JVM phẳng `62–63`, heap răng cưa `22–155 / 512 MB`, `poolActive = 0–6` (quay về `0`, `permits = 32/32`), RSS ổn định `375.2 MiB` → **0 dấu hiệu rò rỉ** | [LOAD_TEST_REPORT.md](LOAD_TEST_REPORT.md) (`a52ddcf`) |
 | **4. Kiểm chứng cuối** | `clean build` + **74/74 server JUnit + 1/1 client UI smoke JUnit + 2/2 Swing UI smokes PASSED** (`BUILD SUCCESSFUL in 6m 43s`, JaCoCo `:server` LINE **65.0%**), `docker compose up/healthcheck/down` (**External TLS SocketHealthCheck exit=0**), `controller/` & `static/` **0 file thay đổi** | Commit chốt này |
+
+
+---
+
+## Bổ sung Đợt 4: Hoàn thiện Giai đoạn 5 qua Swing + Unified Socket `9443` (2026-12-14)
+
+| Mục | Kết quả thật | Tài liệu / Commit |
+|---|---|---|
+| **1. Đối chiếu độ phủ Giai đoạn 5** | Kiểm kê 10 bước Giai đoạn 5 (REST vs Socket `9443` vs Swing vs RBAC) | [PHASE5_COVERAGE.md](PHASE5_COVERAGE.md) (`bab79e1`) |
+| **2. Bổ sung Socket `9443` + Swing (7 bước = 7 commit)** | Thêm đủ 17 action socket gọi lại trực tiếp `WorkflowStore` / `TrackingStore` (`WF_ADVISORS`, `WF_DOSSIER_ASSIGN_ADVISOR`, `WF_DOSSIER_INTAKE`, `WF_UNIT_CONTACTS`, `WF_DOSSIER_UNIT_DECISION`, `TRACKING_CRITERIA_*`, `TRACKING_SCHEDULE*`, `TRACKING_LOG*`, `TRACKING_EVALUATIONS_GET`, `TRACKING_COMMENT_SAVE`, `TRACKING_SCORE_SAVE`), bổ sung thao tác vào `WorkflowWindow` và cửa sổ mới `TrackingWindow` (4 tab: Tiêu chí, Lịch, Nhật ký & Chuyên cần, Đánh giá nhận xét & điểm phân biệt ô trống ≠ `0`) | `3ae787b` .. `30871c5` |
+| **3. Kịch bản Demo & Smoke E2E** | Viết kịch bản 100% Swing + Socket `9443` kèm trạng thái hồ sơ sau từng bước + `Phase5EndToEndSocketSmokeTest` đi hết chuỗi trên `DemoStore` qua TCP Socket `9443` (**1/1 PASS**, điểm cuối `7.60`, `DAT`, `DA_GHI_NHAN`, `HOAN_THANH`) | [DEMO_SCRIPT_PHASE5.md](DEMO_SCRIPT_PHASE5.md) (`fef1f99`) |
+| **4. Kiểm chứng & Trạng thái chặn** | **69/69 test không cần Docker PASSED** (gồm `DemoStoreContractTest` 13/13, `FriendlyErrorUiSmokeTest` 1/1, `Phase5EndToEndSocketSmokeTest` 1/1) + **2/2 Swing UI smokes PASSED**; `controller/` & `static/` **0 file thay đổi**. **BLOCKED** ở bước MySQL 8 Testcontainers & `docker compose` do Docker Desktop chưa chạy trên máy host → **CHƯA push**, ghi rõ hướng dẫn chạy lại tại [BLOCKED.md](BLOCKED.md) | [BLOCKED.md](BLOCKED.md) |

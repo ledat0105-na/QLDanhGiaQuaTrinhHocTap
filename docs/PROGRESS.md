@@ -270,3 +270,31 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 - **2) Thông báo thân thiện trên Swing (`0f441a7`):** Thêm `SwingErrorMessages` + nối vào `UnifiedRemoteAdapter` cho `RATE_LIMITED`, `"hệ thống đang bận"`, và hết thời gian chờ kết nối DB (`DATABASE_ERROR`/HikariCP timeout); kiểm chứng bằng `FriendlyErrorUiSmokeTest` (`:client:test` 1/1 PASS).
 - **3) Soak Test 30 phút, 50 client persistent (`a52ddcf`):** Chạy đủ 30 phút trên Docker Compose (`mysql:8.0.40` + `app` TLS `9443`, `-Xms256m -Xmx512m`) với `SocketSoakTestMain`, lấy mẫu mỗi 2 phút qua `OPS_METRICS`: **`342,324` request OK (`0` lỗi), `2,633,508` truy vấn MySQL 8**, số luồng phẳng `62–63`, heap răng cưa ổn định `22–155 / 512 MB`, `poolActive = 0–6` quay về `0` (`permits = 32/32`), RSS `375.2 MiB` — **không có dấu hiệu rò rỉ**. Chi tiết chuỗi thời gian ở `docs/LOAD_TEST_REPORT.md`.
 - **4) Kiểm chứng cuối:** `clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke` → **EXIT 0 (`BUILD SUCCESSFUL in 6m 43s`)**, **74/74 server JUnit + 1/1 client JUnit UI smoke + 2/2 Swing UI smokes PASSED**, JaCoCo `:server` LINE **65.0%** (`6,996 / 10,756`), `docker compose build/up/healthcheck/down` → **External TLS SocketHealthCheck exit=0**, `git diff --stat 3f6ce5f..HEAD -- controller/ static/` → **EMPTY (0 files)**.
+
+
+---
+
+## Bổ sung Giai đoạn 5 hoàn toàn qua Swing + Unified Socket `9443` (2026-12-14)
+
+### Phạm vi tuân thủ
+- `git diff --stat 1cd041b..HEAD -- server/src/main/resources/static server/src/main/java/vn/quanlythuctap/server/controller` → **EMPTY (0 files changed)**.
+- Mọi action socket mới đều gọi lại trực tiếp `WorkflowStore` / `TrackingStore` hiện có, không nhân đôi nghiệp vụ.
+
+### Commits (mỗi bước một commit)
+- `bab79e1` `docs(phase5): add REST vs Socket vs Swing coverage audit` (`docs/PHASE5_COVERAGE.md`)
+- `3ae787b` `feat(phase5): add advisor assignment socket action and Swing UI` (`WF_ADVISORS`, `WF_DOSSIER_ASSIGN_ADVISOR` + `WorkflowWindow`)
+- `47769f6` `feat(phase5): add dossier intake socket action and Swing UI` (`WF_DOSSIER_INTAKE` + `WorkflowWindow`)
+- `f78d1d5` `feat(phase5): add host unit decision socket action and Swing UI` (`WF_UNIT_CONTACTS`, `WF_DOSSIER_UNIT_DECISION` + `WorkflowWindow`)
+- `92555d6` `feat(phase5): add rubric criteria socket actions and TrackingWindow` (`TRACKING_CRITERIA_LIST`, `TRACKING_CRITERIA_SAVE` + `TrackingWindow`, tổng trọng số = 100%)
+- `777906e` `feat(phase5): add schedule create/update socket actions and TrackingWindow tab` (`TRACKING_SCHEDULES_LIST`, `TRACKING_SCHEDULE_CREATE`, `TRACKING_SCHEDULE_UPDATE` + tab Lịch thực tập)
+- `0585292` `feat(phase5): add logs and attendance socket actions and TrackingWindow tab` (`TRACKING_LOGS_LIST`, `TRACKING_LOG_CREATE`, `TRACKING_LOG_UPDATE`, `TRACKING_LOG_CONFIRM` + tab Nhật ký & Chuyên cần kèm tải minh chứng `9443`)
+- `30871c5` `feat(phase5): add comment and score sheet socket actions and TrackingWindow tab` (`TRACKING_EVALUATIONS_GET`, `TRACKING_COMMENT_SAVE`, `TRACKING_SCORE_SAVE` + tab Đánh giá, phân biệt ô điểm trống ≠ `0`)
+- `fef1f99` `docs,test(phase5): add DEMO_SCRIPT_PHASE5.md and full E2E DemoStore socket smoke test` (`docs/DEMO_SCRIPT_PHASE5.md`, `Phase5EndToEndSocketSmokeTest`)
+
+### Kết quả kiểm chứng thật (tách bạch Demo vs MySQL/Docker)
+| Lệnh | Kết quả thật |
+|---|---|
+| `.\gradlew.bat :server:test --tests "*StoreContractTest*" --console=plain` | **DemoStoreContractTest: 13/13 PASSED** (gồm 7/7 contract test Giai đoạn 5: RBAC, phạm vi, thứ tự trạng thái, tổng trọng số = 100%, ô trống ≠ 0); **MysqlStoreContractTest: SKIPPED** (Docker Desktop chưa chạy) |
+| `.\gradlew.bat :server:test --tests "*Phase5EndToEndSocketSmokeTest*" --console=plain` | **1/1 PASSED** (trọn chuỗi 15 bước từ tạo đợt → phân công GVHD → duyệt → văn bản → tiếp nhận → đơn vị chấp nhận → đề cương → tiêu chí → lịch → nhật ký/minh chứng → chuyên cần → 2 phiếu → hoàn thành lịch → công nhận & ghi nhận `7.60` `DAT` qua TCP Socket `9443`) |
+| `.\gradlew.bat :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | **2/2 PASSED** (`BUILD SUCCESSFUL`) |
+| `.\gradlew.bat clean build --console=plain` | **BLOCKED bởi Docker Desktop chưa chạy**: `:client:build` (`FriendlyErrorUiSmokeTest` 1/1 PASS), `:common:build` PASS, `:server:test` **69/69 test không cần Docker PASSED**, 18 test MySQL Testcontainers SKIPPED, 2 test MySQL (`DbConnectionPoolTest`, `SessionManagementTest.mysqlJdbcSessionStoreListsAndRevokesByShortId`) FAILED do không tìm thấy Docker daemon; **CHƯA push**, đã ghi chi tiết tại [docs/BLOCKED.md](BLOCKED.md). |
