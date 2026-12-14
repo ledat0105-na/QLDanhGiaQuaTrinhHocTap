@@ -44,6 +44,11 @@ services:
       INTERNSHIP_PASS_THRESHOLD: ${INTERNSHIP_PASS_THRESHOLD:-5.0}
       FLYWAY_ENABLED: ${FLYWAY_ENABLED:-true}
       FLYWAY_DEMO_SEED: ${FLYWAY_DEMO_SEED:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:-}
       MONITORING_LOG: /app/logs/monitoring-events.log
     ports:
       - "${SOCKET_PUBLISH_PORT:-9443}:9443"

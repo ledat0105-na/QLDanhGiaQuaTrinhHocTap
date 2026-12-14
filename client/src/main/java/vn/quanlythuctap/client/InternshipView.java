@@ -8,6 +8,10 @@ import java.awt.*;
 import java.util.List;
 
 final class InternshipView extends JFrame {
+    private record CriterionPreset(String name, String threshold) {
+        @Override public String toString() { return name + " · " + threshold; }
+    }
+
     final JTextField username = new JTextField(20);
     final JPasswordField password = new JPasswordField(20);
     final JButton login = new JButton("Đăng nhập");
@@ -29,6 +33,14 @@ final class InternshipView extends JFrame {
     final JButton nextRoundPage = new JButton("Sau ›");
     final JLabel roundPageInfo = new JLabel("Trang 1/1 · 0 đợt");
     final JButton addCriterion = new JButton("Thêm tiêu chí");
+    final JComboBox<CriterionPreset> criterionPreset = new JComboBox<>(new CriterionPreset[]{
+            new CriterionPreset("Tín chỉ tích lũy", "Theo ngưỡng đã cấu hình theo ngành"),
+            new CriterionPreset("Điểm trung bình tích lũy", "Theo quy chế đào tạo áp dụng"),
+            new CriterionPreset("Học phần tiên quyết", "Đã hoàn thành theo chương trình đào tạo"),
+            new CriterionPreset("Tình trạng học tập", "Đang học, không thuộc diện đình chỉ"),
+            new CriterionPreset("Hồ sơ đăng ký", "Đầy đủ theo checklist của đợt")
+    });
+    final JButton addCriterionPreset = new JButton("Thêm mẫu đã chọn");
     final JButton removeCriterion = new JButton("Xóa tiêu chí");
     final JButton refreshEligibility = new JButton("Tải kết quả");
     final JButton saveEligibility = new JButton("Lưu kết quả xét");
@@ -83,7 +95,7 @@ final class InternshipView extends JFrame {
     private PlanRound[] planRoundCache = new PlanRound[0];
 
     InternshipView() {
-        super("Quản lý thực tập sinh viên");
+        super("DAU · Cổng quản lý thực tập sinh viên");
         UiTheme.installGlobalDefaults();
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setMinimumSize(new Dimension(920, 540));
@@ -94,10 +106,7 @@ final class InternshipView extends JFrame {
         var loginPanel = new JPanel(new GridLayout(1, 2));
         loginPanel.add(new vn.quanlythuctap.client.ui.BrandPanel(
                 "Quản lý thực tập",
-                "Hệ thống quản lý & đánh giá quá trình thực tập",
-                "Quy trình 6 giai đoạn · 34 bước chuẩn",
-                "Phân quyền chặt chẽ theo từng vai trò",
-                "Kết nối TCP/TLS Socket đồng bộ theo thời gian thực"));
+                "Hệ thống quản lý & đánh giá quá trình thực tập"));
 
         var loginCard = new vn.quanlythuctap.client.ui.RoundedPanel(new GridBagLayout(), UiTheme.SP_3 + 6);
         UiTheme.styleInput(username);
@@ -148,29 +157,58 @@ final class InternshipView extends JFrame {
 
         var screen = new JPanel(new BorderLayout(0, 8));
         screen.setBackground(UiTheme.BG_APP);
-        var headerBar = new JPanel(new BorderLayout(12, 6));
+        var headerBar = new JPanel();
+        headerBar.setLayout(new BoxLayout(headerBar, BoxLayout.Y_AXIS));
         headerBar.setBackground(UiTheme.BG_HEADER);
-        headerBar.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
+        headerBar.setBorder(BorderFactory.createEmptyBorder(10, 18, 10, 18));
+        var identityRow = new JPanel(new BorderLayout(12, 0));
+        identityRow.setOpaque(false);
         var brandLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         brandLeft.setOpaque(false);
-        brandLeft.add(new JLabel(vn.quanlythuctap.client.ui.Icons.logo(28)));
+        var logoTile = new vn.quanlythuctap.client.ui.RoundedPanel(new GridBagLayout(), 2, 10).fill(Color.WHITE);
+        logoTile.setPreferredSize(new Dimension(48, 48));
+        logoTile.add(new JLabel(vn.quanlythuctap.client.ui.Icons.logo(34)));
+        brandLeft.add(logoTile);
+        var schoolLabels = new JPanel();
+        schoolLabels.setOpaque(false);
+        schoolLabels.setLayout(new BoxLayout(schoolLabels, BoxLayout.Y_AXIS));
+        var schoolName = new JLabel("TRƯỜNG ĐẠI HỌC KIẾN TRÚC ĐÀ NẴNG");
+        schoolName.setFont(UiTheme.FONT_BOLD.deriveFont(13f));
+        schoolName.setForeground(UiTheme.ACCENT_GOLD);
+        var portalName = new JLabel("CỔNG QUẢN LÝ THỰC TẬP SINH VIÊN · DAU");
+        portalName.setFont(UiTheme.FONT_SMALL);
+        portalName.setForeground(new Color(220, 231, 239));
+        schoolLabels.add(schoolName);
+        schoolLabels.add(Box.createVerticalStrut(3));
+        schoolLabels.add(portalName);
+        brandLeft.add(schoolLabels);
+
         var identityCol = new JPanel();
         identityCol.setOpaque(false);
         identityCol.setLayout(new BoxLayout(identityCol, BoxLayout.Y_AXIS));
         account.setFont(UiTheme.FONT_SUBTITLE);
         account.setForeground(Color.WHITE);
+        account.setAlignmentX(Component.RIGHT_ALIGNMENT);
         loginInfoLabel.setFont(UiTheme.FONT_SMALL);
         loginInfoLabel.setForeground(new Color(203, 213, 225));
+        loginInfoLabel.setAlignmentX(Component.RIGHT_ALIGNMENT);
         identityCol.add(account);
+        identityCol.add(Box.createVerticalStrut(2));
         identityCol.add(loginInfoLabel);
-        brandLeft.add(identityCol);
-        headerBar.add(brandLeft, BorderLayout.WEST);
 
-        var actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        identityRow.add(brandLeft, BorderLayout.WEST);
+        identityRow.add(identityCol, BorderLayout.EAST);
+        headerBar.add(identityRow);
+
+        var actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
         actions.setOpaque(false);
+        actions.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(255, 255, 255, 35)),
+                BorderFactory.createEmptyBorder(9, 0, 0, 0)));
         for (var item : new JComponent[]{notificationsBtn, refresh, catalog, courseClasses, accountsBtn, workflow, submit, approve, reject, changePasswordBtn, logout})
             actions.add(item);
-        headerBar.add(actions, BorderLayout.EAST);
+        headerBar.add(Box.createVerticalStrut(9));
+        headerBar.add(actions);
         screen.add(headerBar, BorderLayout.NORTH);
 
         dossierPage.setBackground(UiTheme.BG_APP);
@@ -235,6 +273,10 @@ final class InternshipView extends JFrame {
         UiTheme.styleCombo(eligibilityRound);
         UiTheme.styleCombo(eligibilityStudent);
         UiTheme.styleSecondaryButton(addCriterion);
+        UiTheme.styleSecondaryButton(addCriterionPreset);
+        criterionPreset.setToolTipText("Mẫu chỉ điền nhanh; hãy sửa ngưỡng theo quy chế và ngành áp dụng.");
+        UiTheme.styleCombo(criterionPreset);
+        criterionPreset.setPreferredSize(new Dimension(360, 36));
         UiTheme.styleDangerButton(removeCriterion);
         UiTheme.stylePrimaryButton(saveEligibility);
         UiTheme.styleSecondaryButton(refreshEligibility);
@@ -250,6 +292,8 @@ final class InternshipView extends JFrame {
         criteriaTable.getColumnModel().getColumn(4).setPreferredWidth(60);
         var criteriaActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
         criteriaActions.setBackground(UiTheme.BG_APP);
+        criteriaActions.add(criterionPreset);
+        criteriaActions.add(addCriterionPreset);
         criteriaActions.add(addCriterion);
         criteriaActions.add(removeCriterion);
         criteriaActions.add(saveEligibility);
@@ -572,7 +616,26 @@ final class InternshipView extends JFrame {
     }
 
     void addCriterionRow() {
+        if (criteriaModel.getRowCount() >= 25) {
+            JOptionPane.showMessageDialog(this, "Mỗi lần xét tối đa 25 tiêu chí.", "Giới hạn tiêu chí", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
         criteriaModel.addRow(new Object[]{"", "", "", "", Boolean.FALSE});
+    }
+
+    void addSelectedCriterionPreset() {
+        if (criteriaModel.getRowCount() >= 25) {
+            JOptionPane.showMessageDialog(this, "Mỗi lần xét tối đa 25 tiêu chí.", "Giới hạn tiêu chí", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        CriterionPreset preset = (CriterionPreset) criterionPreset.getSelectedItem();
+        if (preset == null) return;
+        int row = criteriaModel.getRowCount();
+        criteriaModel.addRow(new Object[]{preset.name(), preset.threshold(), "", "", Boolean.FALSE});
+        criteriaTable.setRowSelectionInterval(row, row);
+        criteriaTable.scrollRectToVisible(criteriaTable.getCellRect(row, 0, true));
+        criteriaTable.editCellAt(row, 1);
+        if (criteriaTable.getEditorComponent() != null) criteriaTable.getEditorComponent().requestFocusInWindow();
     }
 
     void clearEligibilityDraft() {
@@ -598,8 +661,10 @@ final class InternshipView extends JFrame {
     }
 
     void busy(boolean busy) {
-        for (var button : new JButton[]{login, logout, changePasswordBtn, refresh, catalog, courseClasses, workflow, submit, approve, reject})
+        for (var button : new JButton[]{login, logout, changePasswordBtn, refresh, catalog, courseClasses, workflow, submit, approve, reject,
+                addCriterion, addCriterionPreset, removeCriterion, refreshEligibility, saveEligibility})
             button.setEnabled(!busy);
+        criterionPreset.setEnabled(!busy);
     }
 
     static boolean isPdt(String role) {

@@ -52,7 +52,8 @@ class SocketConnectionHardeningTest {
         try (MonitoringEngine monitoring = new MonitoringEngine(tempDir.resolve("conn-hardening.log"));
              UnifiedSocketServer server = new UnifiedSocketServer("127.0.0.1", 0, sessions,
                      new RequestDispatcher(core, docSvc, gradeSvc, sessions, monitoring), monitoring)
-                     .withPreAuthTimeoutMs(400)
+                     // Keep the first wave alive long enough to fill the per-IP cap on slower CI runners.
+                     .withPreAuthTimeoutMs(10_000)
                      .withMaxConnectionsPerIp(120)) {
             int port = server.port();
             List<Socket> silentSockets = new ArrayList<>(250);
@@ -60,8 +61,20 @@ class SocketConnectionHardeningTest {
 
             for (int i = 0; i < 250; i++) {
                 Socket s = new Socket("127.0.0.1", port);
-                s.setSoTimeout(250);
+                s.setSoTimeout(i >= 120 ? 2_000 : 250);
                 silentSockets.add(s);
+
+                // Make sure all 120 first-wave sockets are accepted before checking overflow.
+                // Otherwise a pre-auth timeout could free slots while this loop runs.
+                if (i == 119) {
+                    long acceptDeadline = System.currentTimeMillis() + 5_000;
+                    while (System.currentTimeMillis() < acceptDeadline
+                            && server.activeConnectionCount() < 120) {
+                        Thread.sleep(10);
+                    }
+                    assertThat(server.activeConnectionCount()).isEqualTo(120);
+                }
+
                 // Sockets beyond 120 should immediately receive a RATE_LIMITED rejection frame
                 if (i >= 120) {
                     try {
@@ -79,8 +92,8 @@ class SocketConnectionHardeningTest {
             assertThat(server.activeConnectionCount()).isLessThanOrEqualTo(120);
             assertThat(rateLimitedFrames).isGreaterThan(0);
 
-            // Wait for pre-auth timeout (400ms) to evict all silent sockets
-            long deadline = System.currentTimeMillis() + 3000;
+            // Wait for the 10s pre-auth timeout to evict all silent sockets.
+            long deadline = System.currentTimeMillis() + 12_000;
             while (System.currentTimeMillis() < deadline && server.activeConnectionCount() > 0) {
                 Thread.sleep(50);
             }

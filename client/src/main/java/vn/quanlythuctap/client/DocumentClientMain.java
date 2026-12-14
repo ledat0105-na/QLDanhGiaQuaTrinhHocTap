@@ -195,8 +195,14 @@ public final class DocumentClientMain extends JFrame {
         Version v = selected(); if (v == null) return;
         String detail = "";
         if (action.equals("RECEIVE")) {
-            detail = JOptionPane.showInputDialog(this, "Ngày nhận lại (yyyy-MM-dd)", LocalDate.now().toString());
-            if (detail == null) return;
+            var returnedDate = new vn.quanlythuctap.client.ui.DatePickerField(LocalDate.now());
+            if (JOptionPane.showConfirmDialog(this, returnedDate, "Chọn ngày nhận lại",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+            detail = returnedDate.getIsoDate();
+            if (detail.isBlank()) {
+                JOptionPane.showMessageDialog(this, "Hãy chọn ngày nhận lại từ lịch.", "Thiếu ngày", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
         } else if (JOptionPane.showConfirmDialog(this, "Xác nhận " + action + " cho " + v + "?", "Xác nhận thao tác", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
         String finalDetail = detail;
         work(() -> socket.act(session.token(), v.dossierId(), v.type(), v.revision(), action, finalDetail), ignored -> loadVersions());

@@ -7,6 +7,7 @@ import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import javax.swing.ImageIcon;
 import javax.swing.Icon;
 
 /** Icons drawn with Java2D only; no image files. */
@@ -74,8 +75,14 @@ public final class Icons {
         });
     }
 
-    /** App logo: rounded square, blue gradient, white tick. */
+    /** DAU logo loaded from the client resources, with a vector fallback. */
     public static Icon logo(int size) {
+        java.net.URL dauLogo = Icons.class.getResource("/images/logo-dau.png");
+        if (dauLogo != null) {
+            java.awt.Image scaled = new ImageIcon(dauLogo).getImage()
+                    .getScaledInstance(size, size, java.awt.Image.SCALE_SMOOTH);
+            return new ImageIcon(scaled);
+        }
         return new DrawnIcon(size, UiTheme.PRIMARY, (g, s, c) -> {
             g.setPaint(new GradientPaint(0, 0, new Color(96, 165, 250), s, s, UiTheme.PRIMARY));
             g.fillRoundRect(0, 0, s, s, s / 3, s / 3);

@@ -140,7 +140,8 @@ public final class AcademicWindowsUiSmoke {
                 });
                 waitFor(() -> accRef.get() != null && accRef.get().isVisible(), "AccountManagementWindow did not appear");
                 var accWin = accRef.get();
-                waitFor(() -> countTableRows(accWin) >= 15, "AccountManagementWindow failed to load accounts");
+                waitFor(() -> countTableRows(accWin) > 0 && loadedAccountCount(accWin) >= 15,
+                        "AccountManagementWindow failed to load accounts");
                 edt(() -> { accWin.dispose(); return null; });
 
                 // 5. Forgot Password 6-digit OTP + 60s expiry + reset + ForgotPasswordDialog
@@ -197,6 +198,16 @@ public final class AcademicWindowsUiSmoke {
             System.out.println("PASS ACADEMIC WINDOWS UI SMOKE: AcademicCatalogWindow, CourseClassWindow, and ClassRosterWindow loaded via UnifiedSocketClient with zero HTTP server.");
         } finally {
             monitoring.close();
+        }
+    }
+
+    private static int loadedAccountCount(AccountManagementWindow win) {
+        try {
+            var f = AccountManagementWindow.class.getDeclaredField("accounts");
+            f.setAccessible(true);
+            return ((java.util.List<?>) f.get(win)).size();
+        } catch (Exception e) {
+            return -1;
         }
     }
 

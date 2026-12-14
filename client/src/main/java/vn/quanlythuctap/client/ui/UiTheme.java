@@ -37,14 +37,16 @@ public final class UiTheme {
     private UiTheme() {}
 
     // ------------------------------------------------------------------ colours
-    public static final Color BG_APP = new Color(244, 246, 250);
+    public static final Color BG_APP = new Color(244, 247, 250);
     public static final Color BG_CARD = Color.WHITE;
-    public static final Color BG_HEADER = new Color(15, 23, 42);
-    public static final Color BG_SUBHEADER = new Color(248, 250, 252);
-    public static final Color PRIMARY = new Color(37, 99, 235);
-    public static final Color PRIMARY_HOVER = new Color(29, 78, 216);
-    public static final Color PRIMARY_PRESSED = new Color(30, 64, 175);
-    public static final Color PRIMARY_SOFT = new Color(239, 246, 255);
+    public static final Color BG_HEADER = new Color(20, 48, 73);
+    public static final Color BG_SUBHEADER = new Color(247, 249, 252);
+    public static final Color BRAND_RED = new Color(177, 39, 31);
+    public static final Color ACCENT_GOLD = new Color(235, 183, 112);
+    public static final Color PRIMARY = BRAND_RED;
+    public static final Color PRIMARY_HOVER = new Color(148, 31, 26);
+    public static final Color PRIMARY_PRESSED = new Color(119, 24, 21);
+    public static final Color PRIMARY_SOFT = new Color(252, 239, 237);
     public static final Color SUCCESS = new Color(22, 163, 74);
     public static final Color WARNING = new Color(217, 119, 6);
     public static final Color DANGER = new Color(220, 38, 38);
@@ -56,7 +58,7 @@ public final class UiTheme {
     public static final Color BORDER = new Color(226, 232, 240);
     public static final Color BORDER_INPUT = new Color(203, 213, 225);
     public static final Color ROW_ALT = new Color(250, 251, 253);
-    public static final Color ROW_SELECT = new Color(239, 246, 255);
+    public static final Color ROW_SELECT = new Color(250, 239, 237);
 
     // ------------------------------------------------------------------ geometry (8px grid)
     public static final int SP_1 = 8;

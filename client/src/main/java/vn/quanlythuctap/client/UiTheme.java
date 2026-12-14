@@ -21,6 +21,8 @@ final class UiTheme {
     static final Color BG_APP = vn.quanlythuctap.client.ui.UiTheme.BG_APP;
     static final Color BG_CARD = vn.quanlythuctap.client.ui.UiTheme.BG_CARD;
     static final Color BG_HEADER = vn.quanlythuctap.client.ui.UiTheme.BG_HEADER;
+    static final Color BRAND_RED = vn.quanlythuctap.client.ui.UiTheme.BRAND_RED;
+    static final Color ACCENT_GOLD = vn.quanlythuctap.client.ui.UiTheme.ACCENT_GOLD;
     static final Color PRIMARY = vn.quanlythuctap.client.ui.UiTheme.PRIMARY;
     static final Color SUCCESS = vn.quanlythuctap.client.ui.UiTheme.SUCCESS;
     static final Color DANGER = vn.quanlythuctap.client.ui.UiTheme.DANGER;
