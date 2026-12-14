@@ -43,6 +43,7 @@ public final class OtpPasswordResetService {
 
     private final WorkflowStore store;
     private final Clock clock;
+    private volatile AuthHardeningConfig authConfig = AuthHardeningConfig.demoDefaults();
     private final SecureRandom random = new SecureRandom();
     private final ConcurrentHashMap<String, OtpEntry> pendingOtps = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, RequestThrottle> requestThrottles = new ConcurrentHashMap<>();
@@ -55,6 +56,13 @@ public final class OtpPasswordResetService {
     public OtpPasswordResetService(WorkflowStore store, Clock clock) {
         this.store = store;
         this.clock = clock;
+    }
+
+    public OtpPasswordResetService withAuthHardeningConfig(AuthHardeningConfig config) {
+        if (config != null) {
+            this.authConfig = config;
+        }
+        return this;
     }
 
     public RequestResult requestOtp(String rawUsername, String rawEmail) throws SQLException, BusinessException {
@@ -143,7 +151,19 @@ public final class OtpPasswordResetService {
                 resetTokens.remove(tokenHash, entry);
                 throw new BusinessException("Phiên đặt lại mật khẩu đã hết hạn. Vui lòng thực hiện lại.");
             }
-            Passwords.validate(newPassword);
+            if (authConfig.passwordPolicyEnabled()) {
+                var managed = store.findManagedAccountByUsername(entry.username()).orElse(null);
+                var currentAccount = store.byId(entry.accountId());
+                PasswordPolicy.validate(newPassword, PasswordPolicy.Context.forChange(
+                        entry.username(),
+                        managed == null ? null : managed.fullName(),
+                        managed == null ? null : managed.email(),
+                        currentAccount == null ? null : currentAccount.hash(),
+                        java.util.List.of()
+                ));
+            } else {
+                Passwords.validate(newPassword);
+            }
             String hash = Passwords.encode(newPassword);
             store.resetPassword(entry.accountId(), hash);
             resetTokens.remove(tokenHash, entry);

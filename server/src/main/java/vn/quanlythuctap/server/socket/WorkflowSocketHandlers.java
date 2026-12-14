@@ -38,6 +38,14 @@ final class WorkflowSocketHandlers {
     private final WorkflowEvidence evidence;
     private final SocketEvidenceTransferService evidenceTransfer;
     private final TrackingStore tracking;
+    private volatile vn.quanlythuctap.server.model.AuthHardeningConfig authConfig =
+            vn.quanlythuctap.server.model.AuthHardeningConfig.demoDefaults();
+
+    void setAuthHardeningConfig(vn.quanlythuctap.server.model.AuthHardeningConfig config) {
+        if (config != null) {
+            this.authConfig = config;
+        }
+    }
 
     WorkflowSocketHandlers(
             ObjectMapper json,
@@ -475,7 +483,7 @@ final class WorkflowSocketHandlers {
     private Object createAccount(Session actor, JsonNode payload) throws Exception {
         requireRole(actor, "QUAN_TRI");
         AccountDraft raw = json.treeToValue(payload, AccountDraft.class);
-        AccountDraft clean = validateAndCleanAccount(raw, true, "HOAT_DONG");
+        AccountDraft clean = validateAndCleanAccount(raw, true, "HOAT_DONG", null);
         return store.createManagedAccount(clean);
     }
 
@@ -492,7 +500,8 @@ final class WorkflowSocketHandlers {
         if (actor.accountId() == id && "BI_KHOA".equals(status)) {
             throw new BusinessException("Không thể tự khóa tài khoản đang đăng nhập.");
         }
-        AccountDraft clean = validateAndCleanAccount(raw, false, status);
+        var existingAcc = store.byId(id);
+        AccountDraft clean = validateAndCleanAccount(raw, false, status, existingAcc == null ? null : existingAcc.hash());
         return store.updateManagedAccount(id, clean);
     }
 
@@ -508,7 +517,7 @@ final class WorkflowSocketHandlers {
     private Object createStudent(Session actor, JsonNode payload) throws Exception {
         requireRole(actor, "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "GIAO_VU", "QUAN_TRI");
         StudentDraft raw = json.treeToValue(payload, StudentDraft.class);
-        StudentDraft clean = validateAndCleanStudent(raw, true);
+        StudentDraft clean = validateAndCleanStudent(raw, true, null);
         store.requireFacultyScope(actor.accountId(), clean.facultyId());
         return store.createStudentProfile(clean);
     }
@@ -519,17 +528,18 @@ final class WorkflowSocketHandlers {
         com.fasterxml.jackson.databind.node.ObjectNode copy = payload.deepCopy();
         copy.remove("id");
         StudentDraft raw = json.treeToValue(copy, StudentDraft.class);
-        StudentDraft clean = validateAndCleanStudent(raw, false);
         StudentProfile old = store.listStudentProfiles("", null).stream()
                 .filter(s -> s.id() == id)
                 .findFirst()
                 .orElseThrow(() -> new BusinessException("Không tìm thấy sinh viên."));
+        var existingAcc = store.byId(old.accountId());
+        StudentDraft clean = validateAndCleanStudent(raw, false, existingAcc == null ? null : existingAcc.hash());
         store.requireFacultyScope(actor.accountId(), old.facultyId());
         store.requireFacultyScope(actor.accountId(), clean.facultyId());
         return store.updateStudentProfile(id, clean);
     }
 
-    private AccountDraft validateAndCleanAccount(AccountDraft d, boolean creating, String status) throws Exception {
+    private AccountDraft validateAndCleanAccount(AccountDraft d, boolean creating, String status, String currentHash) throws Exception {
         if (d == null || blank(d.username()) || blank(d.fullName()) || blank(d.email()) || blank(d.role())) {
             throw new IllegalArgumentException("Thiếu tên đăng nhập, họ tên, email hoặc vai trò.");
         }
@@ -556,7 +566,21 @@ final class WorkflowSocketHandlers {
             throw new IllegalArgumentException("Một vai trò chỉ được gắn một phạm vi.");
         }
         if (creating || !blank(d.password())) {
-            Passwords.validate(d.password() == null ? null : d.password().toCharArray());
+            char[] pwd = d.password() == null ? null : d.password().toCharArray();
+            try {
+                if (authConfig.passwordPolicyEnabled()) {
+                    vn.quanlythuctap.server.model.PasswordPolicy.validate(
+                            pwd,
+                            vn.quanlythuctap.server.model.PasswordPolicy.Context.forChange(
+                                    username, fullName, email, currentHash, List.of()
+                            )
+                    );
+                } else {
+                    Passwords.validate(pwd);
+                }
+            } finally {
+                if (pwd != null) java.util.Arrays.fill(pwd, '\0');
+            }
         }
         if (d.facultyId() != null && store.listDepartments().stream().noneMatch(f -> f.id() == d.facultyId())) {
             throw new IllegalArgumentException("Phạm vi khoa không tồn tại hoặc đã ngừng hoạt động.");
@@ -568,7 +592,7 @@ final class WorkflowSocketHandlers {
         return new AccountDraft(username, d.password(), fullName, email, role, d.facultyId(), d.internshipUnitId(), status);
     }
 
-    private StudentDraft validateAndCleanStudent(StudentDraft d, boolean creating) throws Exception {
+    private StudentDraft validateAndCleanStudent(StudentDraft d, boolean creating, String currentHash) throws Exception {
         if (d == null || blank(d.fullName()) || blank(d.email()) || blank(d.studentCode())
                 || blank(d.className()) || blank(d.major()) || d.facultyId() <= 0 || d.birthDate() == null) {
             throw new IllegalArgumentException("Thiếu họ tên, email, mã sinh viên, khoa, lớp, ngành hoặc ngày sinh.");
@@ -597,7 +621,21 @@ final class WorkflowSocketHandlers {
             throw new IllegalArgumentException("Tên đăng nhập sinh viên không hợp lệ.");
         }
         if (creating || !blank(d.password())) {
-            Passwords.validate(d.password() == null ? null : d.password().toCharArray());
+            char[] pwd = d.password() == null ? null : d.password().toCharArray();
+            try {
+                if (authConfig.passwordPolicyEnabled()) {
+                    vn.quanlythuctap.server.model.PasswordPolicy.validate(
+                            pwd,
+                            vn.quanlythuctap.server.model.PasswordPolicy.Context.forChange(
+                                    username, fullName, email, currentHash, List.of()
+                            )
+                    );
+                } else {
+                    Passwords.validate(pwd);
+                }
+            } finally {
+                if (pwd != null) java.util.Arrays.fill(pwd, '\0');
+            }
         }
         if (store.listDepartments().stream().noneMatch(f -> f.id() == d.facultyId())) {
             throw new IllegalArgumentException("Khoa không tồn tại hoặc đã ngừng hoạt động.");

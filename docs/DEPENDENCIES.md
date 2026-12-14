@@ -11,3 +11,9 @@ Tất cả thư viện bổ sung trên nhánh `upgrade/quality` đều là bản
 | `org.testcontainers:junit-jupiter` / `mysql` | `1.21.4` | MIT | `testImplementation` (`:server`) | Chạy kiểm thử tích hợp, contract test và backup/restore trên MySQL 8.0.40 thật |
 
 | `com.zaxxer:HikariCP` | `5.1.0` | Apache-2.0 | `implementation` (`:server`) | JDBC connection pool cho MySQL 8 (tái sử dụng kết nối SSL, `maximumPoolSize=32`, `connectionTimeout=5s`, `maxLifetime=30m`, `leakDetectionThreshold=15s`) |
+
+## Tài nguyên dữ liệu đóng gói nội bộ (nhánh `upgrade/auth-hardening`)
+
+| Tài nguyên | Nguồn gốc | Giấy phép | Phạm vi | Lý do sử dụng |
+|---|---|---|---|---|
+| `server/src/main/resources/security/common-passwords.txt` | Tổng hợp rút gọn (~235 mục) từ OWASP / SecLists `10-million-password-list-top-1000.txt` (Daniel Miessler), NCSC Top Passwords, kết hợp mật khẩu yếu tiếng Việt và `Demo@12345` | MIT (SecLists) / Open Government Licence v3.0 (NCSC) | `resources` (`:server`) | Danh sách chặn mật khẩu phổ biến trong `PasswordPolicy` |
