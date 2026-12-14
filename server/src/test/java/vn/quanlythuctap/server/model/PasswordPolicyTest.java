@@ -149,4 +149,43 @@ class PasswordPolicyTest {
         assertThat(prod.passwordHistorySize()).isEqualTo(5);
         assertThat(prod.passwordMaxAgeDays()).isZero();
     }
+
+    @Test
+    void loadsExternalCommonPasswordBlocklistMergedWithBuiltinDefaults() throws Exception {
+        int builtinCount = PasswordPolicy.builtinCommonPasswordCount();
+        java.nio.file.Path extFile = java.nio.file.Files.createTempFile("ext-blocklist-", ".txt");
+        try {
+            java.nio.file.Files.writeString(extFile, """
+                    # Danh sach mo rong ngoai repo
+                    CustomLeakedCampus2026
+                    truong-dai-hoc-ro-ri-99
+                    """);
+            int mergedCount = PasswordPolicy.reloadBlocklistFromPath(extFile);
+            assertThat(mergedCount).isGreaterThanOrEqualTo(builtinCount + 2);
+
+            // Chặn cả mục mới từ tệp ngoài (không phân biệt hoa thường) lẫn mục mặc định có sẵn
+            assertThatThrownBy(() -> PasswordPolicy.validate("customleakedcampus2026".toCharArray(), Context.empty()))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("phổ biến");
+            assertThatThrownBy(() -> PasswordPolicy.validate("truong-dai-hoc-ro-ri-99".toCharArray(), Context.empty()))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("phổ biến");
+            assertThatThrownBy(() -> PasswordPolicy.validate("password123".toCharArray(), Context.empty()))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("phổ biến");
+
+            // Cụm mật khẩu mạnh không có trong danh sách vẫn qua bình thường
+            assertThatCode(() -> PasswordPolicy.validate("con-song-chay-em-dem-buoi-chieu".toCharArray(), Context.empty()))
+                    .doesNotThrowAnyException();
+
+            // Đường dẫn không tồn tại bị từ chối rõ ràng
+            assertThatThrownBy(() -> PasswordPolicy.reloadBlocklistFromPath(extFile.resolveSibling("khong-ton-tai-xyz.txt")))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Không đọc được");
+        } finally {
+            PasswordPolicy.reloadBlocklistFromPath(null);
+            java.nio.file.Files.deleteIfExists(extFile);
+        }
+        assertThat(PasswordPolicy.commonPasswordCount()).isEqualTo(builtinCount);
+    }
 }

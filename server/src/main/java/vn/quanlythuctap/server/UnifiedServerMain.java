@@ -161,6 +161,7 @@ public final class UnifiedServerMain {
 
         vn.quanlythuctap.server.model.AuthHardeningConfig authConfig =
                 vn.quanlythuctap.server.model.AuthHardeningConfig.fromEnvironment();
+        vn.quanlythuctap.server.model.PasswordPolicy.reloadBlocklistFromEnvironment();
         LoginRateLimiter loginRateLimiter = LoginRateLimiter.fromConfig(authConfig);
         vn.quanlythuctap.server.model.SessionStore sessionStore = "mysql".equals(mode)
                 ? new vn.quanlythuctap.server.model.JdbcSessionStore(dbUrl, dbUser, dbPass)

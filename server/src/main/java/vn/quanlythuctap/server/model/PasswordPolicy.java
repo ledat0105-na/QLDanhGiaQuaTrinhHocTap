@@ -27,7 +27,10 @@ public final class PasswordPolicy {
     public static final int MAX_LENGTH = 64;
     public static final int MAX_UTF8_BYTES = 72;
     public static final String DEMO_DEFAULT_PASSWORD = "Demo@12345";
+    public static final String EXTERNAL_BLOCKLIST_ENV = "PASSWORD_BLOCKLIST_PATH";
+    public static final String EXTERNAL_BLOCKLIST_PROP = "password.blocklist.path";
     private static final String COMMON_PASSWORDS_RESOURCE = "/security/common-passwords.txt";
+    private static final int MAX_EXTERNAL_ENTRIES = 500_000;
 
     private static final List<String> SEQUENTIAL_ALPHABETS = List.of(
             "0123456789",
@@ -50,7 +53,8 @@ public final class PasswordPolicy {
     private static final String TEMP_SYMBOLS = "!@#$%&*-_";
     private static final String TEMP_ALL = TEMP_UPPER + TEMP_LOWER + TEMP_DIGITS + TEMP_SYMBOLS;
 
-    private static final Set<String> COMMON_PASSWORDS = loadCommonPasswords();
+    private static final Set<String> BUILTIN_COMMON_PASSWORDS = loadBuiltinCommonPasswords();
+    private static volatile Set<String> activeCommonPasswords = loadInitialCommonPasswords();
 
     /** Ngữ cảnh tài khoản dùng để kiểm tra mật khẩu không trùng thông tin cá nhân hoặc lịch sử mật khẩu. */
     public record Context(
@@ -86,9 +90,58 @@ public final class PasswordPolicy {
     private PasswordPolicy() {
     }
 
-    /** Số lượng mục trong danh sách mật khẩu phổ biến đã nạp từ resources. */
+    /** Số lượng mục trong danh sách mật khẩu phổ biến đang có hiệu lực (mặc định + tệp ngoài nếu cấu hình). */
     public static int commonPasswordCount() {
-        return COMMON_PASSWORDS.size();
+        return activeCommonPasswords.size();
+    }
+
+    /** Số lượng mục trong danh sách mật khẩu phổ biến nhỏ mặc định đóng gói sẵn trong resources. */
+    public static int builtinCommonPasswordCount() {
+        return BUILTIN_COMMON_PASSWORDS.size();
+    }
+
+    /**
+     * Nạp thêm tệp danh sách mật khẩu phổ biến lớn hơn từ ngoài repo (mỗi dòng 1 mật khẩu, UTF-8, bỏ qua dòng trống và `#`),
+     * gộp cùng danh sách mặc định đóng gói sẵn. Truyền {@code null} để quay về danh sách mặc định.
+     */
+    public static int reloadBlocklistFromPath(java.nio.file.Path externalPath) {
+        if (externalPath == null) {
+            activeCommonPasswords = BUILTIN_COMMON_PASSWORDS;
+            return activeCommonPasswords.size();
+        }
+        if (!java.nio.file.Files.isRegularFile(externalPath) || !java.nio.file.Files.isReadable(externalPath)) {
+            throw new IllegalArgumentException(
+                    "Không đọc được tệp danh sách mật khẩu phổ biến ngoài repo: " + externalPath);
+        }
+        Set<String> merged = new HashSet<>(BUILTIN_COMMON_PASSWORDS);
+        int added = 0;
+        try (BufferedReader reader = java.nio.file.Files.newBufferedReader(externalPath, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+                merged.add(trimmed.toLowerCase(Locale.ROOT));
+                added++;
+                if (added >= MAX_EXTERNAL_ENTRIES) break;
+            }
+        } catch (IOException e) {
+            throw new IllegalArgumentException(
+                    "Lỗi đọc tệp danh sách mật khẩu phổ biến ngoài repo: " + externalPath, e);
+        }
+        activeCommonPasswords = Collections.unmodifiableSet(merged);
+        return activeCommonPasswords.size();
+    }
+
+    /** Nạp lại danh sách chặn theo system property {@code password.blocklist.path} hoặc env {@code PASSWORD_BLOCKLIST_PATH}. */
+    public static int reloadBlocklistFromEnvironment() {
+        String raw = System.getProperty(EXTERNAL_BLOCKLIST_PROP);
+        if (raw == null || raw.isBlank()) {
+            raw = System.getenv(EXTERNAL_BLOCKLIST_ENV);
+        }
+        if (raw == null || raw.isBlank()) {
+            return reloadBlocklistFromPath(null);
+        }
+        return reloadBlocklistFromPath(java.nio.file.Path.of(raw.trim()));
     }
 
     /** Tính số byte UTF-8 của mảng ký tự mà không tạo String mới. */
@@ -255,11 +308,12 @@ public final class PasswordPolicy {
     }
 
     private static boolean isCommonPassword(String trimmedLower) {
-        if (COMMON_PASSWORDS.contains(trimmedLower)) {
+        Set<String> blocklist = activeCommonPasswords;
+        if (blocklist.contains(trimmedLower)) {
             return true;
         }
         String strippedTrailing = trimmedLower.replaceAll("[!@#$%^&*?.]+$", "");
-        if (!strippedTrailing.isEmpty() && COMMON_PASSWORDS.contains(strippedTrailing)) {
+        if (!strippedTrailing.isEmpty() && blocklist.contains(strippedTrailing)) {
             return true;
         }
         return false;
@@ -333,7 +387,37 @@ public final class PasswordPolicy {
         return sb.toString();
     }
 
-    private static Set<String> loadCommonPasswords() {
+    private static Set<String> loadInitialCommonPasswords() {
+        String raw = System.getProperty(EXTERNAL_BLOCKLIST_PROP);
+        if (raw == null || raw.isBlank()) {
+            raw = System.getenv(EXTERNAL_BLOCKLIST_ENV);
+        }
+        if (raw == null || raw.isBlank()) {
+            return BUILTIN_COMMON_PASSWORDS;
+        }
+        try {
+            java.nio.file.Path p = java.nio.file.Path.of(raw.trim());
+            if (java.nio.file.Files.isRegularFile(p) && java.nio.file.Files.isReadable(p)) {
+                Set<String> merged = new HashSet<>(BUILTIN_COMMON_PASSWORDS);
+                int added = 0;
+                try (BufferedReader reader = java.nio.file.Files.newBufferedReader(p, StandardCharsets.UTF_8)) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        String trimmed = line.trim();
+                        if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+                        merged.add(trimmed.toLowerCase(Locale.ROOT));
+                        if (++added >= MAX_EXTERNAL_ENTRIES) break;
+                    }
+                }
+                return Collections.unmodifiableSet(merged);
+            }
+        } catch (Exception ignored) {
+            // Giữ fallback danh sách mặc định khi khởi tạo tĩnh; UnifiedServerMain sẽ kiểm tra tường minh khi bật biến cấu hình
+        }
+        return BUILTIN_COMMON_PASSWORDS;
+    }
+
+    private static Set<String> loadBuiltinCommonPasswords() {
         Set<String> set = new HashSet<>();
         set.add(DEMO_DEFAULT_PASSWORD.toLowerCase(Locale.ROOT));
         try (InputStream in = PasswordPolicy.class.getResourceAsStream(COMMON_PASSWORDS_RESOURCE)) {
