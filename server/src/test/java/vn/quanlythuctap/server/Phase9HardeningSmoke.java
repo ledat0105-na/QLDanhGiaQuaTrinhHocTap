@@ -15,6 +15,7 @@ import vn.quanlythuctap.server.model.DocumentService;
 import vn.quanlythuctap.server.model.GradeRepository;
 import vn.quanlythuctap.server.model.GradeService;
 import vn.quanlythuctap.server.model.WorkflowStore;
+import vn.quanlythuctap.server.monitoring.AuditLogService;
 import vn.quanlythuctap.server.monitoring.DbMonitor;
 import vn.quanlythuctap.server.monitoring.MonitoringEngine;
 import vn.quanlythuctap.server.monitoring.MonitoringEvent;
@@ -363,7 +364,7 @@ public final class Phase9HardeningSmoke {
             monitoring.publish(MonitoringEvent.create(
                     EventType.REQUEST_COMPLETED, Severity.INFO,
                     "req-" + i, "cli-stress", "sv01", "Stress", 1, "OK",
-                    Map.of("password", "SuperSecretPass!" + i, "token", "Tok-" + i)
+                    Map.of("password", "SuperSecretPass!" + i, "token", "Tok-Secret-" + i)
             ));
         }
         Thread.sleep(600);
@@ -372,7 +373,83 @@ public final class Phase9HardeningSmoke {
 
         String logText = Files.readString(logFile, StandardCharsets.UTF_8);
         assertTrue(!logText.contains("SuperSecretPass!"), "Sensitive password leaked in monitoring log!");
-        assertTrue(logText.contains("***MASKED***"), "Expected ***MASKED*** in monitoring log");
+        assertTrue(!logText.contains("Tok-Secret-"), "Sensitive token leaked in monitoring log!");
+        assertTrue(logText.contains("\"password\":\"***\"") && logText.contains("\"token\":\"***\""),
+                "Expected structured JSON masking (\"***\") for password/token in monitoring log");
+
+        // Dedicated masking verification (no queue overflow) covering direct sensitive keys,
+        // MonitoringEngine-only keys (mat_khau/otp), Bearer tokens inside nested JSON values,
+        // nested secrets under sensitive keys, and AuditLogService nested JSON redaction.
+        Path maskLog = tempDir.resolve("monitoring-mask-check.log");
+        String rawPass = "LiveSecretPass!2026";
+        String rawMatKhau = "MatKhauBiMat!2026";
+        String rawTok = "LiveSecretTok-998877";
+        String rawOtp = "OTP-847291";
+        String rawAuthBearer = "eyJhbGciOi.LiveAuthSig-777";
+        String rawNestedKeyPass = "NestedKeyPass!555";
+        String rawNestedBearer = "NestedBearerTok-444";
+        try (MonitoringEngine maskEngine = new MonitoringEngine(maskLog)) {
+            maskEngine.publish(new MonitoringEvent(
+                    "evt-mask-1", java.time.Instant.now(), "req-mask-1", "cli-mask", "sv01",
+                    EventType.SECURITY_EVENT, Severity.WARNING, "Auth", 5, "MASK_CHECK",
+                    Map.of(
+                            "password", rawPass,
+                            "mat_khau", rawMatKhau,
+                            "token", rawTok,
+                            "otp", rawOtp,
+                            "authorization", "Bearer " + rawAuthBearer,
+                            "nested_secret", "{\"inner\":{\"password\":\"" + rawNestedKeyPass + "\"}}",
+                            "detail", "{\"request\":{\"header\":\"Bearer " + rawNestedBearer + "\",\"note\":\"ok\"}}"
+                    )
+            ));
+            long deadline = System.currentTimeMillis() + 3000;
+            while ((!Files.exists(maskLog) || Files.size(maskLog) == 0) && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50);
+            }
+        }
+        String maskText = Files.readString(maskLog, StandardCharsets.UTF_8);
+        assertTrue(!maskText.isBlank(), "Expected mask check log line to be written");
+        for (String secret : List.of(rawPass, rawMatKhau, rawTok, rawOtp, rawAuthBearer, rawNestedKeyPass, rawNestedBearer)) {
+            assertTrue(!maskText.contains(secret), "Secret leaked into structured monitoring log: " + secret);
+        }
+        var row = ProtocolEnvelope.mapper().readTree(maskText.lines().findFirst().orElseThrow());
+        var meta = row.path("meta");
+        assertTrue("***".equals(meta.path("password").asText()), "Expected meta.password == ***");
+        assertTrue("***".equals(meta.path("mat_khau").asText()), "Expected meta.mat_khau == ***");
+        assertTrue("***".equals(meta.path("token").asText()), "Expected meta.token == ***");
+        assertTrue("***".equals(meta.path("otp").asText()), "Expected meta.otp == ***");
+        assertTrue("***".equals(meta.path("authorization").asText()), "Expected meta.authorization == ***");
+        assertTrue("***".equals(meta.path("nested_secret").asText()), "Expected meta.nested_secret == ***");
+        assertTrue(meta.path("detail").asText().contains("Bearer ***"), "Expected nested Bearer redacted to Bearer ***");
+
+        // Verify AuditLogService nested JSON redaction across non-sensitive metadata fields
+        String nestedAuditPass = "NestedAuditPass!999";
+        String nestedAuditTok = "NestedAuditTok-999";
+        String nestedAuditBearer = "NestedAuditBearer-999";
+        try (MonitoringEngine auditMem = new MonitoringEngine(null)) {
+            auditMem.publish(MonitoringEvent.create(
+                    EventType.SECURITY_EVENT, Severity.INFO,
+                    "req-audit-nest", "cli-audit", "demo_admin", "AuditMask", 2, "OK",
+                    Map.of("payload", "{\"outer\":{\"nested\":{\"password\":\"" + nestedAuditPass
+                            + "\",\"refresh_token\":\"" + nestedAuditTok
+                            + "\",\"header\":\"Bearer " + nestedAuditBearer + "\"}}}")
+            ));
+            long deadline = System.currentTimeMillis() + 3000;
+            while (auditMem.recentEvents().isEmpty() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(30);
+            }
+            AuditLogService auditService = new AuditLogService(auditMem, null, null, null);
+            Session admin = new Session("tok-admin", 1, "Quản trị", "QUAN_TRI", false, true);
+            var page = auditService.query(admin, "demo_admin", "AuditMask", null, null, 0, 10);
+            assertTrue(!page.items().isEmpty(), "Expected nested-secret audit entry to be returned");
+            String detail = page.items().get(0).detail();
+            assertTrue(!detail.contains(nestedAuditPass) && !detail.contains(nestedAuditTok) && !detail.contains(nestedAuditBearer),
+                    "Nested secret leaked in AuditLogService output: " + detail);
+            assertTrue(detail.contains("\"password\":\"***\"")
+                    && detail.contains("\"refresh_token\":\"***\"")
+                    && detail.contains("Bearer ***"),
+                    "Expected AuditLogService to mask nested JSON secrets with ***: " + detail);
+        }
 
         // Test bad log path resilience (directory as log file)
         Path dirAsFile = tempDir.resolve("dir-not-file");
@@ -383,7 +460,7 @@ public final class Phase9HardeningSmoke {
             Thread.sleep(150);
             assertTrue(badPathEngine.recentEvents().size() == 1, "Bad log path must not break in-memory monitoring");
         }
-        System.out.println("  [OK] MonitoringEngine stress: ring buffer bounded (<=1000), masking verified, bad-path resilient.");
+        System.out.println("  [OK] MonitoringEngine stress: ring buffer bounded (<=1000), structured masking & nested audit redaction verified, bad-path resilient.");
     }
 
     private static void genCert(String keytool, Path ks, Path cert, Path ts, String dname, String san, String... extra)
