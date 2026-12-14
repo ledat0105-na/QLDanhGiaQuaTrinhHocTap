@@ -4,6 +4,8 @@ import vn.quanlythuctap.api.InternshipRemote.Session;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.ArrayList;
@@ -34,22 +36,82 @@ public final class MultiAccountDemoRunner {
             new AccountSpec(15, "Quản trị", "demo_admin")
     );
 
-    private static final int BAR_HEIGHT = 114;
-    private static final Color BTN_IDLE_BG = new Color(22, 48, 79);
-    private static final Color BTN_IDLE_FG = new Color(235, 242, 250);
+    private static final Color BTN_IDLE_BG = new Color(30, 62, 97);
+    private static final Color BTN_IDLE_HOVER = new Color(43, 83, 126);
+    private static final Color BTN_IDLE_FG = new Color(241, 245, 249);
     private static final Color BTN_ACTIVE_BG = UiTheme.ACCENT_GOLD;
-    private static final Color BTN_ACTIVE_FG = new Color(15, 31, 51);
-    private static final Color BTN_BORDER_IDLE = new Color(59, 91, 128);
+    private static final Color BTN_ACTIVE_HOVER = new Color(243, 198, 134);
+    private static final Color BTN_ACTIVE_FG = new Color(15, 23, 42);
+    private static final Color BTN_BORDER_IDLE = new Color(75, 114, 156);
+    private static final Color BTN_BORDER_ACTIVE = Color.WHITE;
+
+    /**
+     * Custom-painted button that bypasses Windows L&F's native white rectangle so dark/gold/red
+     * pills render crisply with readable text on Windows 10/11.
+     */
+    private static final class DockButton extends JButton {
+        private Color fillColor;
+        private Color hoverColor;
+        private Color strokeColor;
+        private int strokeWidth = 1;
+        private boolean hovered;
+
+        DockButton(Color fill, Color hover, Color stroke) {
+            this.fillColor = fill;
+            this.hoverColor = hover;
+            this.strokeColor = stroke;
+            setContentAreaFilled(false);
+            setOpaque(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setRolloverEnabled(true);
+            setHorizontalAlignment(SwingConstants.CENTER);
+            setVerticalAlignment(SwingConstants.CENTER);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setMargin(new Insets(4, 6, 4, 6));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hovered = false; repaint(); }
+            });
+        }
+
+        void setColors(Color fill, Color hover, Color stroke, int width) {
+            this.fillColor = fill;
+            this.hoverColor = hover;
+            this.strokeColor = stroke;
+            this.strokeWidth = width;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int w = getWidth();
+                int h = getHeight();
+                Color bg = hovered ? hoverColor : fillColor;
+                g2.setColor(bg);
+                g2.fillRoundRect(1, 1, w - 2, h - 2, 10, 10);
+                g2.setColor(strokeColor);
+                g2.setStroke(new BasicStroke(strokeWidth));
+                g2.drawRoundRect(1, 1, w - 3, h - 3, 10, 10);
+            } finally {
+                g2.dispose();
+            }
+            super.paintComponent(g);
+        }
+    }
 
     private static final class AccountSlot {
         final AccountSpec spec;
         final InternshipView view;
-        final JButton button;
+        final DockButton button;
         final List<JFrame> suspendedChildWindows = new ArrayList<>();
         boolean loggedIn;
         String displayName = "";
 
-        AccountSlot(AccountSpec spec, InternshipView view, JButton button) {
+        AccountSlot(AccountSpec spec, InternshipView view, DockButton button) {
             this.spec = spec;
             this.view = view;
             this.button = button;
@@ -64,39 +126,33 @@ public final class MultiAccountDemoRunner {
         SwingUtilities.invokeLater(() -> {
             UiTheme.installGlobalDefaults();
             Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-            int workY = usable.y + BAR_HEIGHT + 4;
-            int workHeight = Math.max(540, usable.height - BAR_HEIGHT - 4);
-            Rectangle workBounds = new Rectangle(usable.x, workY, usable.width, workHeight);
 
             JFrame dock = new JFrame("Thanh tác vụ chuyển nhanh 15 tài khoản Demo");
             dock.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
             dock.setAlwaysOnTop(true);
             dock.setResizable(false);
-            dock.setBounds(usable.x, usable.y, usable.width, BAR_HEIGHT);
 
-            JPanel root = new JPanel(new BorderLayout(0, 4));
+            JPanel root = new JPanel(new BorderLayout(0, 6));
             root.setBackground(UiTheme.BG_HEADER);
-            root.setBorder(BorderFactory.createEmptyBorder(4, 10, 6, 10));
+            root.setBorder(BorderFactory.createEmptyBorder(6, 10, 8, 10));
 
             JLabel headerInfo = new JLabel("Đang đăng nhập tự động 0/15 tài khoản…");
-            headerInfo.setFont(UiTheme.FONT_BOLD.deriveFont(12f));
+            headerInfo.setFont(UiTheme.FONT_BOLD.deriveFont(13f));
             headerInfo.setForeground(Color.WHITE);
 
             JCheckBox pinOnTop = new JCheckBox("Ghim trên cùng", true);
             pinOnTop.setOpaque(false);
-            pinOnTop.setForeground(new Color(220, 231, 239));
+            pinOnTop.setForeground(new Color(226, 232, 240));
             pinOnTop.setFont(UiTheme.FONT_SMALL);
             pinOnTop.setFocusPainted(false);
             pinOnTop.addActionListener(e -> dock.setAlwaysOnTop(pinOnTop.isSelected()));
 
-            JButton closeAllBtn = new JButton("Đóng tất cả");
+            DockButton closeAllBtn = new DockButton(
+                    new Color(185, 28, 28), new Color(220, 38, 38), new Color(252, 165, 165));
+            closeAllBtn.setText("Đóng tất cả");
             closeAllBtn.setFont(UiTheme.FONT_SMALL.deriveFont(Font.BOLD));
-            closeAllBtn.setFocusPainted(false);
-            closeAllBtn.setBackground(new Color(185, 28, 28));
             closeAllBtn.setForeground(Color.WHITE);
-            closeAllBtn.setOpaque(true);
-            closeAllBtn.setBorder(BorderFactory.createEmptyBorder(3, 10, 3, 10));
-            closeAllBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            closeAllBtn.setPreferredSize(new Dimension(108, 28));
             closeAllBtn.addActionListener(e -> System.exit(0));
 
             JPanel topStrip = new JPanel(new BorderLayout(8, 0));
@@ -109,12 +165,46 @@ public final class MultiAccountDemoRunner {
             topStrip.add(rightControls, BorderLayout.EAST);
             root.add(topStrip, BorderLayout.NORTH);
 
-            JPanel grid = new JPanel(new GridLayout(2, 8, 5, 4));
+            JPanel grid = new JPanel(new GridLayout(2, 8, 6, 6));
             grid.setOpaque(false);
 
             List<AccountSlot> slots = new ArrayList<>();
             int[] activeIndex = {-1};
             int[] loggedInCount = {0};
+
+            // Create buttons first so dock.pack() computes exact native title-bar + 2-row height
+            for (AccountSpec spec : ACCOUNTS_15) {
+                DockButton btn = new DockButton(BTN_IDLE_BG, BTN_IDLE_HOVER, BTN_BORDER_IDLE);
+                btn.setPreferredSize(new Dimension(150, 44));
+                btn.setToolTipText(spec.order() + ". " + spec.shortRole() + " (" + spec.username() + ") — Bấm để chuyển sang tài khoản này");
+                grid.add(btn);
+
+                InternshipView view = new InternshipView();
+                view.setDefaultCloseOperation(WindowConstants.HIDE_ON_CLOSE);
+                view.setTitle("QLTT · " + spec.order() + ". " + spec.shortRole() + " [" + spec.username() + "]");
+
+                AccountSlot slot = new AccountSlot(spec, view, btn);
+                slots.add(slot);
+                styleSlotButton(slot, false);
+            }
+
+            DockButton refreshCurrentBtn = new DockButton(
+                    new Color(14, 116, 144), new Color(8, 145, 178), new Color(125, 211, 252));
+            refreshCurrentBtn.setPreferredSize(new Dimension(150, 44));
+            refreshCurrentBtn.setForeground(Color.WHITE);
+            refreshCurrentBtn.setText("<html><center><b style='color:#ffffff;font-size:11px'>↻ Làm mới</b>"
+                    + "<br><span style='color:#e0f2fe;font-size:9px'>tài khoản đang xem</span></center></html>");
+            grid.add(refreshCurrentBtn);
+
+            root.add(grid, BorderLayout.CENTER);
+            dock.setContentPane(root);
+            dock.pack();
+            int actualBarHeight = dock.getHeight();
+            dock.setBounds(usable.x, usable.y, usable.width, actualBarHeight);
+
+            int workY = usable.y + actualBarHeight + 2;
+            int workHeight = Math.max(540, usable.height - actualBarHeight - 2);
+            Rectangle workBounds = new Rectangle(usable.x, workY, usable.width, workHeight);
 
             Runnable updateHeader = () -> {
                 String activeText = activeIndex[0] >= 0
@@ -146,60 +236,35 @@ public final class MultiAccountDemoRunner {
                 updateHeader.run();
             };
 
-            for (int i = 0; i < ACCOUNTS_15.size(); i++) {
-                final int idx = i;
-                AccountSpec spec = ACCOUNTS_15.get(i);
-                InternshipView view = new InternshipView();
-                view.setDefaultCloseOperation(WindowConstants.HIDE_ON_CLOSE);
-                view.setTitle("QLTT · " + spec.order() + ". " + spec.shortRole() + " [" + spec.username() + "]");
-                view.setBounds(workBounds);
-
-                JButton btn = new JButton();
-                btn.setFocusPainted(false);
-                btn.setOpaque(true);
-                btn.setMargin(new Insets(2, 4, 2, 4));
-                btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                btn.setToolTipText(spec.order() + ". " + spec.shortRole() + " (" + spec.username() + ") — Bấm để chuyển sang tài khoản này");
-
-                AccountSlot slot = new AccountSlot(spec, view, btn);
-                slots.add(slot);
-                styleSlotButton(slot, false);
-                btn.addActionListener(e -> activateSlot.accept(idx));
-                grid.add(btn);
-
-                new ClientController(view, config, true, (Session s) -> {
-                    slot.loggedIn = true;
-                    slot.displayName = s.name() == null ? "" : s.name();
-                    loggedInCount[0]++;
-                    btn.setToolTipText(spec.order() + ". " + spec.shortRole() + " — " + slot.displayName + " (" + spec.username() + ")");
-                    styleSlotButton(slot, activeIndex[0] == idx);
-                    updateHeader.run();
-                });
-
-                view.username.setText(spec.username());
-                view.password.setText("Demo@12345");
-                Timer timer = new Timer(160 * (idx + 1), e -> view.login.doClick());
-                timer.setRepeats(false);
-                timer.start();
-            }
-
-            // Fill 16th grid cell with a quick "Làm mới màn hiện tại" button
-            JButton refreshCurrentBtn = new JButton("<html><center><b>↻ Làm mới</b><br><span style='font-size:9px'>tài khoản đang xem</span></center></html>");
-            refreshCurrentBtn.setFocusPainted(false);
-            refreshCurrentBtn.setOpaque(true);
-            refreshCurrentBtn.setBackground(new Color(14, 116, 144));
-            refreshCurrentBtn.setForeground(Color.WHITE);
-            refreshCurrentBtn.setBorder(BorderFactory.createLineBorder(new Color(56, 189, 248), 1));
-            refreshCurrentBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             refreshCurrentBtn.addActionListener(e -> {
                 if (activeIndex[0] >= 0) {
                     slots.get(activeIndex[0]).view.refresh.doClick();
                 }
             });
-            grid.add(refreshCurrentBtn);
 
-            root.add(grid, BorderLayout.CENTER);
-            dock.setContentPane(root);
+            for (int i = 0; i < slots.size(); i++) {
+                final int idx = i;
+                AccountSlot slot = slots.get(i);
+                slot.view.setBounds(workBounds);
+                slot.button.addActionListener(e -> activateSlot.accept(idx));
+
+                new ClientController(slot.view, config, true, (Session s) -> {
+                    slot.loggedIn = true;
+                    slot.displayName = s.name() == null ? "" : s.name();
+                    loggedInCount[0]++;
+                    slot.button.setToolTipText(slot.spec.order() + ". " + slot.spec.shortRole()
+                            + " — " + slot.displayName + " (" + slot.spec.username() + ")");
+                    styleSlotButton(slot, activeIndex[0] == idx);
+                    updateHeader.run();
+                });
+
+                slot.view.username.setText(slot.spec.username());
+                slot.view.password.setText("Demo@12345");
+                Timer timer = new Timer(160 * (idx + 1), e -> slot.view.login.doClick());
+                timer.setRepeats(false);
+                timer.start();
+            }
+
             dock.addWindowListener(new WindowAdapter() {
                 @Override
                 public void windowClosing(WindowEvent e) {
@@ -217,12 +282,17 @@ public final class MultiAccountDemoRunner {
         String dot = slot.loggedIn
                 ? (active ? "<span style='color:#15803d'>●</span> " : "<span style='color:#4ade80'>●</span> ")
                 : "<span style='color:#94a3b8'>○</span> ";
+        String titleColor = active ? "#0f172a" : "#ffffff";
         String subColor = active ? "#1e293b" : "#cbd5e1";
-        slot.button.setText("<html><center>" + dot + "<b>" + slot.spec.order() + ". " + slot.spec.shortRole()
-                + "</b><br><span style='font-size:9px;color:" + subColor + "'>" + slot.spec.username() + "</span></center></html>");
-        slot.button.setBackground(active ? BTN_ACTIVE_BG : BTN_IDLE_BG);
+        slot.button.setText("<html><center>" + dot
+                + "<b style='color:" + titleColor + ";font-size:11px'>" + slot.spec.order() + ". " + slot.spec.shortRole() + "</b>"
+                + "<br><span style='color:" + subColor + ";font-size:9px'>" + slot.spec.username() + "</span></center></html>");
         slot.button.setForeground(active ? BTN_ACTIVE_FG : BTN_IDLE_FG);
-        slot.button.setBorder(BorderFactory.createLineBorder(active ? Color.WHITE : BTN_BORDER_IDLE, active ? 2 : 1));
+        if (active) {
+            slot.button.setColors(BTN_ACTIVE_BG, BTN_ACTIVE_HOVER, BTN_BORDER_ACTIVE, 2);
+        } else {
+            slot.button.setColors(BTN_IDLE_BG, BTN_IDLE_HOVER, BTN_BORDER_IDLE, 1);
+        }
     }
 
     private static void suspendChildWindows(AccountSlot slot) {
