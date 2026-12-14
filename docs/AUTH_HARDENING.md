@@ -85,6 +85,16 @@ Tất cả biến dưới đây đều đọc được từ biến môi trườn
 | `CHANGE_PASSWORD_MAX_ATTEMPTS` | `5` | `5` | Số lần nhập sai mật khẩu hiện tại tối đa khi đổi mật khẩu |
 | `CHANGE_PASSWORD_WINDOW_SECONDS` | `300` | `300` | Cửa sổ đếm số lần sai mật khẩu hiện tại (giây) |
 | `CHANGE_PASSWORD_LOCKOUT_SECONDS` | `300` | `300` | Thời gian tạm khóa thao tác `AUTH_CHANGE_PASSWORD` khi sai quá ngưỡng (giây) |
+| `REST_HTTP_GUARD_MODE` | *(chỉ áp dụng ở `PRODUCTION`)* | `FAIL` *(hoặc `WARN` nếu chấp nhận rủi ro)* | `ProductionSafetyGuard`: từ chối khởi động (`FAIL`) hoặc cảnh báo lớn (`WARN`) nếu bật cổng HTTP REST (`8080`) ở `PRODUCTION` |
+| `GLOBAL_USERNAME_SLOWDOWN_ENABLED` | `false` | `true` | Bật làm chậm lũy tiến + cảnh báo audit khi 1 username bị thử sai từ nhiều IP khác nhau (KHÔNG khóa cứng) |
+| `GLOBAL_USERNAME_WINDOW_SECONDS` | `300` | `300` | Cửa sổ trượt theo dõi tấn công phân tán nhiều IP (giây) |
+| `GLOBAL_USERNAME_DISTINCT_IPS` | `3` | `3` | Số IP nguồn khác nhau tối thiểu để kích hoạt làm chậm |
+| `GLOBAL_USERNAME_FAILURES_THRESHOLD` | `6` | `6` | Tổng số lần sai tối thiểu trong cửa sổ để kích hoạt làm chậm |
+| `GLOBAL_USERNAME_BASE_DELAY_MS` | `500` | `500` | Độ trễ khởi điểm (ms) khi vượt ngưỡng phân tán |
+| `GLOBAL_USERNAME_DELAY_MULTIPLIER` | `2` | `2` | Hệ số nhân lũy tiến của độ trễ |
+| `GLOBAL_USERNAME_MAX_DELAY_MS` | `5000` | `5000` | Trần độ trễ tối đa (ms) để người dùng thật vẫn đăng nhập được |
+| `PASSWORD_BLOCKLIST_PATH` | *(trống — dùng tệp nhỏ mặc định)* | Đường dẫn tệp danh sách lớn ngoài repo (tùy chọn) | Nạp thêm danh sách mật khẩu phổ biến bên ngoài (UTF-8, mỗi dòng 1 mục, tối đa 500.000 mục, gộp cùng danh sách mặc định) |
+| `ADMIN_RECOVERY_LOG` | `logs/admin-recovery.log` | `/app/logs/admin-recovery.log` | Đường dẫn tệp nhật ký kiểm toán JSON cho công cụ phục hồi quản trị cục bộ |
 
 ---
 
@@ -118,3 +128,69 @@ Theo giới hạn phạm vi của nhánh `upgrade/auth-hardening`, mọi `@RestC
 1. **Tắt hoàn toàn cổng HTTP REST (`8080`) ở môi trường PRODUCTION** — chỉ chạy `UnifiedServerMain` (cổng TLS `9443`) như cấu hình mặc định trong `docker-compose.yml` (`ports: 9443:9443`, không chạy Spring Boot Tomcat).
 2. **`ProductionSafetyGuard`** (Mục 2) mặc định **từ chối khởi động (fail-closed)** nếu phát hiện `APP_ENV=PRODUCTION` mà cổng HTTP/REST còn bật, trừ khi quản trị cấu hình tường minh chế độ cảnh báo (`REST_HTTP_GUARD_MODE=WARN`).
 3. Nếu về sau cần mở lại kênh web ở production, cần một PR riêng cho nhóm web nối lại trực tiếp `AuthHardeningService`, `PasswordPolicy`, bộ lọc phiên hạn chế và `LoginRateLimiter` dùng chung từ tầng `server/model`.
+
+---
+
+## 6. Bảo vệ tấn công phân tán nhiều IP & Kết quả đo độ chênh thời gian phản hồi
+
+### 6.1 Làm chậm lũy tiến theo `username` toàn cục (`DistributedUsernameGuard`)
+- Không khóa cứng tài khoản theo `username` đơn thuần (tránh kẻ tấn công khóa chết người dùng thật).
+- Khi cùng một `username` nhận nhiều lần đăng nhập sai từ ≥ `GLOBAL_USERNAME_DISTINCT_IPS` (mặc định `3`) IP khác nhau và ≥ `GLOBAL_USERNAME_FAILURES_THRESHOLD` (mặc định `6`) lần trong cửa sổ `GLOBAL_USERNAME_WINDOW_SECONDS` (`300s`):
+  - Áp dụng độ trễ lũy tiến `min(base * mult^level, max)` (`500ms → 1000ms → 2000ms → 4000ms → 5000ms`) **trước** khi giữ lượt BCrypt.
+  - Ghi sự kiện cảnh báo kiểm toán `DISTRIBUTED_LOGIN_ATTACK_WARN` (kèm `username`, `distinctIps`, `failures`, `delayMs`).
+  - **Không làm lộ tài khoản tồn tại:** bộ đếm, độ trễ và thông báo lỗi trung tính (`"Thông tin đăng nhập không hợp lệ."`) áp dụng y hệt cho cả tài khoản tồn tại lẫn không tồn tại.
+  - **Không khóa chết người dùng thật:** người dùng nhập đúng mật khẩu từ IP sạch vẫn đăng nhập thành công (chỉ chậm hơn trong khoảng trễ có trần).
+
+### 6.2 Kết quả đo thật độ chênh thời gian qua TCP Unified Socket (`LoginTimingParitySocketTest`)
+Đo trực tiếp qua `UnifiedSocketServer` + `UnifiedSocketClient` (`127.0.0.1`, BCrypt cost `12`, 3 cặp làm nóng + `n = 12` cặp đo xen kẽ):
+
+| Trường hợp | Min | Median | Mean | P95 | Thông báo lỗi |
+|---|---:|---:|---:|---:|---|
+| Đúng tên đăng nhập, sai mật khẩu (`demo01`) | `299.1 ms` | **`318.5 ms`** | `321.4 ms` | `363.9 ms` | `"Thông tin đăng nhập không hợp lệ."` |
+| Tên đăng nhập không tồn tại (`ghost_user_timing_*`) | `294.6 ms` | **`316.1 ms`** | `317.6 ms` | `350.7 ms` | `"Thông tin đăng nhập không hợp lệ."` |
+
+- **Độ chênh tuyệt đối median:** **`2.4 ms`** (ngưỡng cấu hình mặc định `timing.parity.max.diff.ms <= 80.0 ms`).
+- **Tỷ số median:** **`1.01x`** (ngưỡng cấu hình mặc định `timing.parity.max.ratio <= 1.50x`).
+- Cả hai nhánh đều chạy đầy đủ BCrypt cost `12` (`>= 30 ms`), không tồn tại điểm rò rỉ thời gian (timing oracle).
+
+---
+
+## 7. Hướng dẫn phục hồi quản trị khẩn cấp trên máy chủ (Local-Only Admin Recovery)
+
+Công cụ `vn.quanlythuctap.server.AdminRecoveryMain` (kèm wrapper [scripts/admin-recovery.ps1](../scripts/admin-recovery.ps1) cho Windows và [scripts/admin-recovery.sh](../scripts/admin-recovery.sh) cho Linux/Docker) **chỉ chạy trực tiếp trên máy chủ có quyền truy cập CSDL**, **tuyệt đối không mở qua mạng/socket/HTTP**.
+
+### Phạm vi & kiểm soát an toàn
+- **Chỉ cho phép** tác động lên tài khoản có vai trò `QUAN_TRI` (tự động từ chối mọi vai trò khác).
+- **Bắt buộc** truyền lý do vận hành `--reason` (≥ 5 ký tự) để ghi vào tệp nhật ký kiểm toán JSON `ADMIN_RECOVERY_LOG` (mặc định `logs/admin-recovery.log`, chứa thời gian, tài khoản OS thực thi, hostname, trạng thái cũ/mới và lý do — **không bao giờ ghi mật khẩu**).
+- Mở khóa `trang_thai = 'HOAT_DONG'`, tắt `must_change_password = 0`, cập nhật `password_changed_at = NOW()`, đặt lại `failed_since_last_login = 0` và thu hồi toàn bộ phiên cũ trong `phien_dang_nhap`.
+- Tùy chọn `--reset-password=true` sinh mật khẩu khẩn cấp ngẫu nhiên 16 ký tự (in **một lần** ra `stdout`, không ghi log).
+
+### Cách chạy trên Docker Compose (Production)
+```bash
+# 1. Mở khóa & gỡ kẹt ép đổi mật khẩu cho tài khoản QUAN_TRI (giữ mật khẩu hiện tại)
+docker compose exec app sh -c 'java -cp "/app/server.jar:/app/libs/*" \
+  vn.quanlythuctap.server.AdminRecoveryMain \
+  --username=admin_prod \
+  --reason="Mo khoa quan tri bi ket ep doi mat khau" \
+  --audit-log=/app/logs/admin-recovery.log'
+
+# 2. Nếu quên mật khẩu quản trị: thêm --reset-password=true (in 1 lần ra màn hình)
+docker compose exec app sh -c 'java -cp "/app/server.jar:/app/libs/*" \
+  vn.quanlythuctap.server.AdminRecoveryMain \
+  --username=admin_prod \
+  --reason="Cap mat khau khan cap cho quan tri" \
+  --reset-password=true \
+  --audit-log=/app/logs/admin-recovery.log'
+
+# 3. Nếu IP vận hành còn đang bị khóa tạm trong RAM của tiến trình socket, khởi động lại container app:
+docker compose restart app
+```
+
+### Cách chạy trên máy chủ Windows (PowerShell)
+```powershell
+$env:DB_URL = "jdbc:mysql://127.0.0.1:3306/ql_thuctap?sslMode=REQUIRED"
+$env:DB_USER = "qltt_app"
+$env:DB_PASSWORD = "<mat_khau_db>"
+.\scripts\admin-recovery.ps1 -Username "admin_prod" -Reason "Mo khoa quan tri ket ep doi mat khau"
+# Thêm -ResetPassword nếu cần cấp mật khẩu khẩn cấp một lần
+```
