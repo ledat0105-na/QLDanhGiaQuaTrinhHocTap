@@ -36,15 +36,23 @@ final class ClientController {
     private final InternshipView view;
     private final ClientConfig config;
     private final String apiUrl;
+    private final boolean quietLoginWelcome;
+    private final Consumer<Session> onLoginSuccess;
     private UnifiedSocketClient socketClient;
     private InternshipRemote remote;
     private Session session;
     private boolean updatingPdtOptions;
 
     ClientController(InternshipView view, ClientConfig config) {
+        this(view, config, false, null);
+    }
+
+    ClientController(InternshipView view, ClientConfig config, boolean quietLoginWelcome, Consumer<Session> onLoginSuccess) {
         this.view = view;
         this.config = config;
         this.apiUrl = config.apiUrl();
+        this.quietLoginWelcome = quietLoginWelcome;
+        this.onLoginSuccess = onLoginSuccess;
         updateConnectionBadge(ConnectionState.DISCONNECTED);
         view.login.addActionListener(e -> signIn());
         view.forgotPassword.addActionListener(e -> openForgotPassword());
@@ -156,7 +164,14 @@ final class ClientController {
         if (meta.loginDelayed() && meta.loginDelayMs() > 0L) {
             welcome += "\n\n" + vn.quanlythuctap.client.ui.SwingErrorMessages.formatLoginDelayedNotice(meta.loginDelayMs());
         }
-        showInfo(welcome);
+        if (!quietLoginWelcome) {
+            showInfo(welcome);
+        } else {
+            view.status.setText("Đã đăng nhập: " + activeSession.name() + " (" + activeSession.role() + ").");
+        }
+        if (onLoginSuccess != null) {
+            onLoginSuccess.accept(activeSession);
+        }
         if (InternshipView.canViewRoundsTab(activeSession.role()))
             refreshPdtCatalog();
         refresh();
