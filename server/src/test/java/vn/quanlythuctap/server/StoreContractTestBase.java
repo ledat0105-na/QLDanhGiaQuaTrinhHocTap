@@ -1014,6 +1014,7 @@ abstract class StoreContractTestBase {
 
     @Test
     void phase5Step6LogsAndAttendanceViaSocket() throws Exception {
+        Session admin = login("demo_admin", "Demo@12345");
         Session clerk = login("demo_giaovu", "Demo@12345");
         Session pdt = login("demo_pdt", "Demo@12345");
         Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
@@ -1024,6 +1025,7 @@ abstract class StoreContractTestBase {
         Session gv = login("demo_gv", "Demo@12345");
         Session office = login("demo_hanhchinh", "Demo@12345");
         Session student = login("demo01", "Demo@12345");
+        Session otherStudent = login("demo02", "Demo@12345");
 
         var setup = createPracticingDossierWithOutline("P5-S6", clerk, pdt, deputyPdt, ctsv, deputyCtsv, deputyHead, head, gv, office, student);
         long scheduleId = ok("TRACKING_SCHEDULE_CREATE", setup.manager().token(), Map.of(
@@ -1038,24 +1040,47 @@ abstract class StoreContractTestBase {
                 "dossierId", setup.dossierId(), "scheduleId", scheduleId,
                 "date", LocalDate.now().toString(), "content", "Sai vai trò", "result", "N/A", "evidence", "file.pdf"));
 
-        // Student creates log with evidence
+        // Same role (SINH_VIEN = demo02), DIFFERENT dossier owner, must be rejected
+        fail("TRACKING_LOGS_LIST", otherStudent.token(), Map.of("dossierId", setup.dossierId()));
+        fail("TRACKING_LOG_CREATE", otherStudent.token(), Map.of(
+                "dossierId", setup.dossierId(), "scheduleId", scheduleId,
+                "date", LocalDate.now().toString(), "content", "SV khác ghi đè", "result", "N/A", "evidence", "file.pdf"));
+
+        // Student creates log with evidence + idempotent replay & duplicate-day rejection (zero duplicate rows!)
         String evRef = "asset:" + evidence().upload(student.accountId(), "ho-so", setup.dossierId(), "nhat-ky.txt", "SAN_PHAM",
                 "Minh chứng nhật ký".getBytes(java.nio.charset.StandardCharsets.UTF_8)).id();
-        JsonNode created = ok("TRACKING_LOG_CREATE", student.token(), Map.of(
+        var logPayload = Map.of(
                 "dossierId", setup.dossierId(), "scheduleId", scheduleId,
                 "date", LocalDate.now().toString(), "content", "Hoàn thành API socket",
-                "result", "Chạy xanh toàn bộ unit test", "evidence", evRef));
-        long logId = created.path("id").asLong();
+                "result", "Chạy xanh toàn bộ unit test", "evidence", evRef);
+        String idemLog = "idem-s6-log-" + System.nanoTime();
+        JsonNode created1 = okWithReqId(idemLog, "TRACKING_LOG_CREATE", student.token(), logPayload);
+        JsonNode created2 = okWithReqId(idemLog, "TRACKING_LOG_CREATE", student.token(), logPayload);
+        long logId = created1.path("id").asLong();
         assertThat(logId).isPositive();
+        assertThat(created2.path("id").asLong()).isEqualTo(logId);
+        // Second distinct request on the same (scheduleId, date) rejected
+        fail("TRACKING_LOG_CREATE", student.token(), logPayload);
 
-        // Wrong role: student cannot confirm own log
+        // Other student cannot edit this log; owner can edit before confirmation
+        fail("TRACKING_LOG_UPDATE", otherStudent.token(), Map.of(
+                "logId", logId, "date", LocalDate.now().toString(), "content", "SV khác sửa", "result", "X", "evidence", evRef));
+
+        // Wrong role (student) & unassigned instructor (same role NGUOI_HUONG_DAN) cannot confirm log
         fail("TRACKING_LOG_CONFIRM", student.token(), Map.of(
                 "logId", logId, "attendanceStatus", "CO_MAT", "comment", "Tự xác nhận"));
+        Session unassignedInstructor = createUnassignedUnitRole(admin, 1L, "NGUOI_HUONG_DAN");
+        fail("TRACKING_LOG_CONFIRM", unassignedInstructor.token(), Map.of(
+                "logId", logId, "attendanceStatus", "CO_MAT", "comment", "Không được phân công"));
 
-        // Instructor confirms log with CO_MAT
+        // Assigned instructor confirms log with CO_MAT
         JsonNode confirmed = ok("TRACKING_LOG_CONFIRM", setup.instructor().token(), Map.of(
                 "logId", logId, "attendanceStatus", "CO_MAT", "comment", "Hoàn thành đúng tiến độ."));
         assertThat(confirmed.path("attendanceStatus").asText()).isEqualTo("CO_MAT");
+
+        // After confirmation, student cannot self-edit the confirmed log
+        fail("TRACKING_LOG_UPDATE", student.token(), Map.of(
+                "logId", logId, "date", LocalDate.now().toString(), "content", "Sửa sau xác nhận", "result", "X", "evidence", evRef));
 
         JsonNode view = ok("TRACKING_LOGS_LIST", student.token(), Map.of("dossierId", setup.dossierId()));
         assertThat(view.path("logs").size()).isEqualTo(1);

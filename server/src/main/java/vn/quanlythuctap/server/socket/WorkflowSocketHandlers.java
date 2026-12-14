@@ -318,25 +318,18 @@ final class WorkflowSocketHandlers {
     }
 
     private Object createLog(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "SINH_VIEN");
-        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
-        return tracking.createLog(actor.accountId(), dossierId, parseLogDraft(payload, true));
+        var input = Phase5SocketPolicy.validateLogCreate(actor, payload);
+        return tracking.createLog(actor.accountId(), input.dossierId(), input.draft());
     }
 
     private Object updateLog(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "SINH_VIEN");
-        long logId = reqPositiveLong(payload, "logId", "Mã nhật ký");
-        return tracking.updateLog(actor.accountId(), logId, parseLogDraft(payload, false));
+        var input = Phase5SocketPolicy.validateLogUpdate(actor, payload);
+        return tracking.updateLog(actor.accountId(), input.logId(), input.draft());
     }
 
     private Object confirmLog(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "GIANG_VIEN_HUONG_DAN");
-        long logId = reqPositiveLong(payload, "logId", "Mã nhật ký");
-        String attendanceStatus = reqText(payload, "attendanceStatus", "Trạng thái chuyên cần");
-        String comment = optText(payload, "comment");
-        String cleanComment = comment == null ? "" : comment.trim();
-        if (cleanComment.length() > 4000) throw new IllegalArgumentException("Nhận xét nhật ký tối đa 4.000 ký tự.");
-        return tracking.confirmLog(actor.accountId(), logId, attendanceStatus, cleanComment);
+        var input = Phase5SocketPolicy.validateLogConfirm(actor, payload);
+        return tracking.confirmLog(actor.accountId(), input.logId(), input.attendanceStatus(), input.comment());
     }
 
     private Object saveCommentSheet(Session actor, JsonNode payload) throws Exception {

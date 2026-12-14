@@ -325,4 +325,45 @@ class Phase5RestSocketParityTest {
                 "TRACKING_SCHEDULE_UPDATE", manager, Map.of("scheduleId", sockSchedId, "startDate", LocalDate.now().toString(),
                         "endDate", LocalDate.now().plusDays(7).toString(), "task", "Nhiệm vụ Socket", "expectedDeliverable", "SP", "status", "HOAN_THANH"));
     }
+
+    @Test
+    void step26LogsParity() throws Exception {
+        Session student = login("demo01");
+        Session otherStudent = login("demo03");
+        Session manager = login("demo_quanlytt");
+        Session instructor = login("demo_huongdan");
+        long dossierId = createPracticingWithOutline(1L);
+        long schedId = tracking.createSchedule(manager.accountId(), dossierId,
+                new TrackingStore.ScheduleDraft(LocalDate.now(), LocalDate.now().plusDays(10), "Nhiệm vụ 1", "SP", "DANG_THUC_HIEN")).id();
+
+        // Wrong role & other student denied identically
+        assertParity("createLog denied for NGUOI_HUONG_DAN", false,
+                () -> trackingRest.createLog(bearer(instructor), dossierId,
+                        new TrackingApiController.LogRequest(schedId, LocalDate.now(), "HD ghi", "OK", null, null, "ev")),
+                "TRACKING_LOG_CREATE", instructor, Map.of("dossierId", dossierId, "scheduleId", schedId,
+                        "date", LocalDate.now().toString(), "content", "HD ghi", "result", "OK", "evidence", "ev"));
+        assertParity("createLog denied for other SINH_VIEN", false,
+                () -> trackingRest.createLog(bearer(otherStudent), dossierId,
+                        new TrackingApiController.LogRequest(schedId, LocalDate.now(), "SV khác", "OK", null, null, "ev")),
+                "TRACKING_LOG_CREATE", otherStudent, Map.of("dossierId", dossierId, "scheduleId", schedId,
+                        "date", LocalDate.now().toString(), "content", "SV khác", "result", "OK", "evidence", "ev"));
+
+        // Valid create on two distinct dates (REST day 0, Socket day +1)
+        var restLog = trackingRest.createLog(bearer(student), dossierId,
+                new TrackingApiController.LogRequest(schedId, LocalDate.now(), "Ngày 1 REST", "OK", null, null, "ev1"));
+        var sockLogResp = dispatcher.dispatch("parity", "127.0.0.1", Request.of("TRACKING_LOG_CREATE", student.token(),
+                Map.of("dossierId", dossierId, "scheduleId", schedId, "date", LocalDate.now().plusDays(1).toString(),
+                        "content", "Ngày 2 Socket", "result", "OK", "evidence", "ev2")));
+        assertThat(restLog.id()).isPositive();
+        assertThat(sockLogResp.success()).isTrue();
+        long sockLogId = sockLogResp.payload().path("id").asLong();
+
+        // Confirm log: student denied, instructor allowed on both channels
+        assertParity("confirmLog denied for SINH_VIEN", false,
+                () -> trackingRest.confirmLog(bearer(student), restLog.id(), new TrackingApiController.LogConfirmRequest("CO_MAT", "Tự chấm")),
+                "TRACKING_LOG_CONFIRM", student, Map.of("logId", sockLogId, "attendanceStatus", "CO_MAT", "comment", "Tự chấm"));
+        assertParity("confirmLog allowed for NGUOI_HUONG_DAN", true,
+                () -> trackingRest.confirmLog(bearer(instructor), restLog.id(), new TrackingApiController.LogConfirmRequest("CO_MAT", "Tốt")),
+                "TRACKING_LOG_CONFIRM", instructor, Map.of("logId", sockLogId, "attendanceStatus", "CO_MAT", "comment", "Tốt"));
+    }
 }

@@ -161,6 +161,62 @@ final class Phase5SocketPolicy {
         return new vn.quanlythuctap.server.theodoi.TrackingStore.ScheduleDraft(start, end, cleanTask, cleanDeliverable, cleanStatus);
     }
 
+    // --- Step 2.6: Logs & attendance ---
+
+    record LogCreateInput(long dossierId, vn.quanlythuctap.server.theodoi.TrackingStore.LogDraft draft) {}
+    record LogUpdateInput(long logId, vn.quanlythuctap.server.theodoi.TrackingStore.LogDraft draft) {}
+    record LogConfirmInput(long logId, String attendanceStatus, String comment) {}
+
+    static LogCreateInput validateLogCreate(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "SINH_VIEN");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        return new LogCreateInput(dossierId, parseLogDraft(payload, true));
+    }
+
+    static LogUpdateInput validateLogUpdate(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "SINH_VIEN");
+        long logId = reqPositiveLong(payload, "logId", "Mã nhật ký");
+        return new LogUpdateInput(logId, parseLogDraft(payload, false));
+    }
+
+    static LogConfirmInput validateLogConfirm(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "GIANG_VIEN_HUONG_DAN");
+        long logId = reqPositiveLong(payload, "logId", "Mã nhật ký");
+        String attendanceStatus = reqText(payload, "attendanceStatus", "Trạng thái chuyên cần");
+        String comment = optText(payload, "comment");
+        String cleanComment = comment == null ? "" : comment.trim();
+        if (cleanComment.length() > 4000) throw new IllegalArgumentException("Nhận xét nhật ký tối đa 4.000 ký tự.");
+        return new LogConfirmInput(logId, attendanceStatus, cleanComment);
+    }
+
+    private static vn.quanlythuctap.server.theodoi.TrackingStore.LogDraft parseLogDraft(JsonNode payload, boolean requireSchedule) {
+        long scheduleId = payload != null && payload.has("scheduleId") && payload.get("scheduleId").canConvertToLong()
+                ? payload.get("scheduleId").asLong() : 0L;
+        if (requireSchedule && scheduleId <= 0) {
+            throw new IllegalArgumentException("Cần chọn mốc lịch thực tập cho nhật ký.");
+        }
+        LocalDate date = parseOptDate(payload, "date");
+        String content = optText(payload, "content");
+        if (date == null || blank(content)) {
+            throw new IllegalArgumentException("Cần nhập ngày và nội dung công việc thực tập.");
+        }
+        String cleanContent = content.trim();
+        if (cleanContent.length() > 10000) throw new IllegalArgumentException("Nội dung nhật ký tối đa 10.000 ký tự.");
+        String result = optText(payload, "result");
+        String cleanResult = result == null ? "" : result.trim();
+        if (cleanResult.length() > 10000) throw new IllegalArgumentException("Kết quả tối đa 10.000 ký tự.");
+        String evidenceText = optText(payload, "evidence");
+        String cleanEvidence = evidenceText == null ? "" : evidenceText.trim();
+        if (cleanEvidence.length() > 1000) throw new IllegalArgumentException("Minh chứng tối đa 1.000 ký tự.");
+        LocalDateTime checkIn = parseOptDateTime(payload, "checkIn");
+        LocalDateTime checkOut = parseOptDateTime(payload, "checkOut");
+        if (checkIn != null && checkOut != null && checkOut.isBefore(checkIn)) {
+            throw new IllegalArgumentException("Giờ ra không được trước giờ vào.");
+        }
+        return new vn.quanlythuctap.server.theodoi.TrackingStore.LogDraft(
+                scheduleId, date, cleanContent, cleanResult, checkIn, checkOut, cleanEvidence);
+    }
+
     // --- Shared primitives ---
 
     static void requireRole(Session actor, String... allowed) throws BusinessException {
