@@ -44,6 +44,8 @@ public final class OtpPasswordResetService {
     private final WorkflowStore store;
     private final Clock clock;
     private volatile AuthHardeningConfig authConfig = AuthHardeningConfig.demoDefaults();
+    private volatile AuthHardeningStore authHardeningStore;
+    private volatile SessionStore sessionStore;
     private final SecureRandom random = new SecureRandom();
     private final ConcurrentHashMap<String, OtpEntry> pendingOtps = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, RequestThrottle> requestThrottles = new ConcurrentHashMap<>();
@@ -62,6 +64,17 @@ public final class OtpPasswordResetService {
         if (config != null) {
             this.authConfig = config;
         }
+        return this;
+    }
+
+    public OtpPasswordResetService withAuthHardening(
+            AuthHardeningConfig config,
+            AuthHardeningStore authHardeningStore,
+            SessionStore sessionStore
+    ) {
+        if (config != null) this.authConfig = config;
+        this.authHardeningStore = authHardeningStore;
+        this.sessionStore = sessionStore;
         return this;
     }
 
@@ -151,21 +164,38 @@ public final class OtpPasswordResetService {
                 resetTokens.remove(tokenHash, entry);
                 throw new BusinessException("Phiên đặt lại mật khẩu đã hết hạn. Vui lòng thực hiện lại.");
             }
+            var currentAccount = store.byId(entry.accountId());
+            String previousHash = currentAccount == null ? null : currentAccount.hash();
             if (authConfig.passwordPolicyEnabled()) {
                 var managed = store.findManagedAccountByUsername(entry.username()).orElse(null);
-                var currentAccount = store.byId(entry.accountId());
+                java.util.List<String> recentHashes = authHardeningStore == null
+                        ? java.util.List.of()
+                        : authHardeningStore.recentPasswordHashes(entry.accountId(), authConfig.passwordHistorySize());
                 PasswordPolicy.validate(newPassword, PasswordPolicy.Context.forChange(
                         entry.username(),
                         managed == null ? null : managed.fullName(),
                         managed == null ? null : managed.email(),
-                        currentAccount == null ? null : currentAccount.hash(),
-                        java.util.List.of()
+                        previousHash,
+                        recentHashes
                 ));
             } else {
                 Passwords.validate(newPassword);
             }
             String hash = Passwords.encode(newPassword);
             store.resetPassword(entry.accountId(), hash);
+            if (authHardeningStore != null) {
+                authHardeningStore.recordPasswordChange(
+                        entry.accountId(),
+                        previousHash,
+                        hash,
+                        false,
+                        clock.instant(),
+                        authConfig.passwordHistorySize()
+                );
+            }
+            if (sessionStore != null) {
+                sessionStore.revokeAllForAccount(entry.accountId());
+            }
             resetTokens.remove(tokenHash, entry);
             return Map.of("reset", true, "username", entry.username());
         } catch (IllegalArgumentException e) {

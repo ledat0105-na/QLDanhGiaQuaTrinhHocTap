@@ -40,10 +40,18 @@ final class WorkflowSocketHandlers {
     private final TrackingStore tracking;
     private volatile vn.quanlythuctap.server.model.AuthHardeningConfig authConfig =
             vn.quanlythuctap.server.model.AuthHardeningConfig.demoDefaults();
+    private volatile vn.quanlythuctap.server.model.AuthHardeningService authHardeningService;
 
     void setAuthHardeningConfig(vn.quanlythuctap.server.model.AuthHardeningConfig config) {
         if (config != null) {
             this.authConfig = config;
+        }
+    }
+
+    void setAuthHardeningService(vn.quanlythuctap.server.model.AuthHardeningService service) {
+        this.authHardeningService = service;
+        if (service != null) {
+            this.authConfig = service.config();
         }
     }
 
@@ -484,7 +492,11 @@ final class WorkflowSocketHandlers {
         requireRole(actor, "QUAN_TRI");
         AccountDraft raw = json.treeToValue(payload, AccountDraft.class);
         AccountDraft clean = validateAndCleanAccount(raw, true, "HOAT_DONG", null);
-        return store.createManagedAccount(clean);
+        var created = store.createManagedAccount(clean);
+        if (authHardeningService != null) {
+            authHardeningService.onAdminCreatedAccount(created.id());
+        }
+        return created;
     }
 
     private Object updateAccount(Session actor, JsonNode payload) throws Exception {
@@ -519,7 +531,11 @@ final class WorkflowSocketHandlers {
         StudentDraft raw = json.treeToValue(payload, StudentDraft.class);
         StudentDraft clean = validateAndCleanStudent(raw, true, null);
         store.requireFacultyScope(actor.accountId(), clean.facultyId());
-        return store.createStudentProfile(clean);
+        var created = store.createStudentProfile(clean);
+        if (authHardeningService != null) {
+            authHardeningService.onAdminCreatedAccount(created.accountId());
+        }
+        return created;
     }
 
     private Object updateStudent(Session actor, JsonNode payload) throws Exception {

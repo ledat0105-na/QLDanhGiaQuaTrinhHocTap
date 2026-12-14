@@ -22,9 +22,9 @@ import java.util.regex.Pattern;
  */
 public final class AuditLogService {
     private static final Pattern JSON_SECRET_STRING = Pattern.compile(
-            "(?i)(\"(?:password|passwd|mat_?khau|token|session_?token|reset_?token|secret|otp|authorization|cookie|api_?key)\"\\s*:\\s*\")([^\"]*)(\")");
+            "(?i)(\"(?:[a-z_]*password|[a-z_]*passwd|[a-z_]*mat_?khau|[a-z_]*token|secret|otp|authorization|cookie|api_?key)\"\\s*:\\s*\")([^\"]*)(\")");
     private static final Pattern SECRET_PAIR = Pattern.compile(
-            "(?i)(password|passwd|mat_?khau|token|session_?token|reset_?token|secret|otp|authorization|cookie|api_?key)\\s*[:=]\\s*([^,\\s;\"'}]+)");
+            "(?i)([a-z_]*password|[a-z_]*passwd|[a-z_]*mat_?khau|[a-z_]*token|secret|otp|authorization|cookie|api_?key)\\s*[:=]\\s*([^,\\s;\"'}]+)");
     private static final Pattern BEARER = Pattern.compile("(?i)(Bearer\\s+)[A-Za-z0-9._\\-+/=]+");
 
     public record AuditEntry(

@@ -27,6 +27,10 @@ public interface SessionStore {
 
     void revokeAllForAccount(long accountId);
 
+    default void revokeOtherSessions(long accountId, String keepRawToken) {
+        revokeAllForAccount(accountId);
+    }
+
     default List<SessionInfo> listActiveSessions(long accountId, String currentToken) {
         return List.of();
     }

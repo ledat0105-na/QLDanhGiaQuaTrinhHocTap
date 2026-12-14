@@ -58,6 +58,14 @@ public final class InMemorySessionStore implements SessionStore {
     }
 
     @Override
+    public void revokeOtherSessions(long accountId, String keepRawToken) {
+        String keepHash = (keepRawToken == null || keepRawToken.isBlank())
+                ? ""
+                : SessionStore.hashToken(keepRawToken.trim());
+        entries.entrySet().removeIf(e -> e.getValue().accountId() == accountId && !e.getKey().equals(keepHash));
+    }
+
+    @Override
     public List<SessionInfo> listActiveSessions(long accountId, String currentToken) {
         Instant now = clock.instant();
         String currentHash = (currentToken == null || currentToken.isBlank())

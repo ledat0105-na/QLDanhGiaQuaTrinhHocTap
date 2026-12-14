@@ -48,6 +48,10 @@ public final class RequestDispatcher {
     private static final int MAX_IDEMPOTENCY_ENTRIES = 2000;
     private static final long IDEMPOTENCY_TTL_MS = 5 * 60 * 1000L;
 
+    private static final Set<String> RESTRICTED_ALLOWED_ACTIONS = Set.of(
+            "AUTH_CHANGE_PASSWORD", "LOGOUT"
+    );
+
     private static final Set<String> MUTATING_ACTIONS = Set.of(
             "SUBMIT_DOSSIER", "DECIDE_DOSSIER", "CREATE_PLAN_ROUND", "CHANGE_PLAN_ROUND_STATUS",
             "SAVE_ELIGIBILITY",
@@ -94,6 +98,17 @@ public final class RequestDispatcher {
     private volatile vn.quanlythuctap.server.monitoring.AuditLogService auditLogService;
     private volatile vn.quanlythuctap.server.model.SessionStore sessionStore;
     private volatile vn.quanlythuctap.server.notification.AsyncEmailNotificationService emailNotificationService;
+    private volatile WorkflowStore workflowStore;
+    private volatile vn.quanlythuctap.server.model.AuthHardeningService authHardeningService;
+    private volatile boolean customAuthHardening;
+    private volatile LoginRateLimiter changePasswordLimiter = new LoginRateLimiter(
+            vn.quanlythuctap.server.model.AuthHardeningConfig.DEFAULT_CHANGE_PASSWORD_MAX_ATTEMPTS,
+            vn.quanlythuctap.server.model.AuthHardeningConfig.DEFAULT_CHANGE_PASSWORD_WINDOW_SECONDS * 1000L,
+            vn.quanlythuctap.server.model.AuthHardeningConfig.DEFAULT_CHANGE_PASSWORD_LOCKOUT_SECONDS * 1000L
+    );
+    private final Set<String> restrictedTokenHashes = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.ConcurrentHashMap<String, vn.quanlythuctap.server.model.AuthHardeningStore.LoginInfoSnapshot> loginInfoByTokenHash =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private final Map<String, CachedResponse> idempotencyCache = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -146,6 +161,7 @@ public final class RequestDispatcher {
             WorkflowEvidence evidence,
             TrackingStore tracking
     ) {
+        this.workflowStore = store;
         this.workflowHandlers = new WorkflowSocketHandlers(json, store, process, extensions, evidence, tracking);
         if (store != null) {
             try {
@@ -163,6 +179,7 @@ public final class RequestDispatcher {
         if (store != null && this.otpResetService == null) {
             this.otpResetService = new OtpPasswordResetService(store);
         }
+        syncAuthHardeningWiring();
         return this;
     }
 
@@ -178,7 +195,45 @@ public final class RequestDispatcher {
 
     public RequestDispatcher withSessionStore(vn.quanlythuctap.server.model.SessionStore sessionStore) {
         this.sessionStore = sessionStore;
+        syncAuthHardeningWiring();
         return this;
+    }
+
+    public RequestDispatcher withAuthHardening(vn.quanlythuctap.server.model.AuthHardeningService service) {
+        this.authHardeningService = service;
+        this.customAuthHardening = (service != null);
+        if (service != null) {
+            var cfg = service.config();
+            this.changePasswordLimiter = new LoginRateLimiter(
+                    cfg.changePasswordMaxAttempts(),
+                    cfg.changePasswordWindowSeconds() * 1000L,
+                    cfg.changePasswordLockoutSeconds() * 1000L
+            );
+        }
+        syncAuthHardeningWiring();
+        return this;
+    }
+
+    private void syncAuthHardeningWiring() {
+        if (!customAuthHardening && workflowStore != null) {
+            var existingStore = authHardeningService != null
+                    ? authHardeningService.store()
+                    : new vn.quanlythuctap.server.model.DemoAuthHardeningStore();
+            this.authHardeningService = new vn.quanlythuctap.server.model.AuthHardeningService(
+                    workflowStore, existingStore, sessionStore,
+                    vn.quanlythuctap.server.model.AuthHardeningConfig.demoDefaults()
+            );
+        }
+        if (workflowHandlers != null && authHardeningService != null) {
+            workflowHandlers.setAuthHardeningService(authHardeningService);
+        }
+        if (otpResetService != null && authHardeningService != null) {
+            otpResetService.withAuthHardening(
+                    authHardeningService.config(),
+                    authHardeningService.store(),
+                    sessionStore
+            );
+        }
     }
 
     public RequestDispatcher withLoginConcurrencyLimit(int maxConcurrentLogins, long queueTimeoutMs) {
@@ -194,6 +249,7 @@ public final class RequestDispatcher {
 
     public RequestDispatcher withOtpResetService(OtpPasswordResetService otpResetService) {
         this.otpResetService = otpResetService;
+        syncAuthHardeningWiring();
         return this;
     }
 
@@ -366,11 +422,41 @@ public final class RequestDispatcher {
             Session session = authAndCore.login(username, password, effectiveIp, false);
             rateLimiter.recordSuccess(effectiveIp, username);
             sessionManager.bindAuthenticatedUser(clientId, username, session);
+            boolean mustChange = authHardeningService != null
+                    && authHardeningService.requiresPasswordChange(session.accountId());
+            var loginInfo = authHardeningService == null
+                    ? vn.quanlythuctap.server.model.AuthHardeningStore.LoginInfoSnapshot.empty()
+                    : authHardeningService.onLoginSuccess(session.accountId(), effectiveIp);
+            String tokenHash = vn.quanlythuctap.server.model.SessionStore.hashToken(session.token());
+            if (mustChange) {
+                restrictedTokenHashes.add(tokenHash);
+            } else {
+                restrictedTokenHashes.remove(tokenHash);
+            }
+            if (loginInfoByTokenHash.size() > 5000) {
+                loginInfoByTokenHash.clear();
+            }
+            loginInfoByTokenHash.put(tokenHash, loginInfo);
             events.onUserAuthenticated(clientId, effectiveIp, session.accountId(), username, session.role());
+            Map<String, Object> loginPayload = new LinkedHashMap<>();
+            loginPayload.put("token", session.token());
+            loginPayload.put("accountId", session.accountId());
+            loginPayload.put("name", session.name());
+            loginPayload.put("role", session.role());
+            loginPayload.put("student", session.student());
+            loginPayload.put("facultyHead", session.facultyHead());
+            loginPayload.put("mustChangePassword", mustChange);
+            loginPayload.put("restrictedSession", mustChange);
+            loginPayload.put("lastLoginAt", loginInfo.lastLoginAt());
+            loginPayload.put("lastLoginIp", loginInfo.lastLoginIp());
+            loginPayload.put("failedSinceLastLogin", loginInfo.failedSinceLastLogin());
             return finish(clientId, reqId, "LOGIN", session.accountId(), username, startNs,
-                    Response.ok(reqId, session));
+                    Response.ok(reqId, loginPayload));
         } catch (BusinessException e) {
             rateLimiter.recordFailure(effectiveIp, username);
+            if (authHardeningService != null) {
+                authHardeningService.onLoginFailure(username);
+            }
             events.onSecurityEvent(clientId, effectiveIp, username, "Đăng nhập thất bại: " + e.getMessage(),
                     ErrorCode.UNAUTHORIZED.name());
             return finish(clientId, reqId, "LOGIN", 0, username, startNs,
@@ -411,7 +497,11 @@ public final class RequestDispatcher {
                 case "FORGOT_PASSWORD_RESET" -> {
                     String newPass = text(payload, "newPassword");
                     char[] chars = newPass == null ? new char[0] : newPass.toCharArray();
-                    yield otpResetService.resetPassword(username, text(payload, "resetToken"), chars);
+                    Object res = otpResetService.resetPassword(username, text(payload, "resetToken"), chars);
+                    events.onSecurityEvent(clientId, remoteIp, username,
+                            "FORGOT_PASSWORD_RESET username=" + username + " ip=" + remoteIp,
+                            "AUDIT");
+                    yield res;
                 }
                 default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
             };
@@ -440,13 +530,93 @@ public final class RequestDispatcher {
             String action,
             JsonNode payload
     ) throws Exception {
+        String tokenHash = vn.quanlythuctap.server.model.SessionStore.hashToken(token);
+        if (restrictedTokenHashes.contains(tokenHash) && !RESTRICTED_ALLOWED_ACTIONS.contains(action)) {
+            throw new BusinessException(
+                    "Phiên đăng nhập đang ở chế độ hạn chế: bạn bắt buộc phải đổi mật khẩu trước khi thực hiện thao tác khác.");
+        }
         return switch (action) {
             case "ME" -> actor;
             case "LOGOUT" -> {
                 authAndCore.logout(token);
+                restrictedTokenHashes.remove(tokenHash);
+                loginInfoByTokenHash.remove(tokenHash);
                 sessionManager.clearAuthentication(clientId);
                 events.onUserLogout(clientId, remoteIp, actor.accountId(), actor.name());
                 yield Map.of("loggedOut", true);
+            }
+            case "AUTH_CHANGE_PASSWORD" -> {
+                if (authHardeningService == null) {
+                    throw new BusinessException("Dịch vụ đổi mật khẩu chưa được kích hoạt.");
+                }
+                String effectiveIp = LoginRateLimiter.resolveClientIp(remoteIp, text(payload, "xForwardedFor"), trustedProxies());
+                String rateKey = "acct:" + actor.accountId();
+                if (changePasswordLimiter.isBlocked(effectiveIp, rateKey)) {
+                    events.onSecurityEvent(clientId, effectiveIp, actor.name(),
+                            "Tạm khóa đổi mật khẩu do nhập sai nhiều lần.", ErrorCode.RATE_LIMITED.name());
+                    throw new BusinessException("Bạn đã thử đổi mật khẩu sai quá số lần quy định. Vui lòng thử lại sau ít phút.");
+                }
+                String curStr = text(payload, "currentPassword");
+                String newStr = text(payload, "newPassword");
+                char[] curChars = curStr == null ? new char[0] : curStr.toCharArray();
+                char[] newChars = newStr == null ? new char[0] : newStr.toCharArray();
+                try {
+                    authHardeningService.changeOwnPassword(actor, curChars, newChars, token);
+                } catch (BusinessException be) {
+                    if (be.getMessage() != null && be.getMessage().contains("Mật khẩu hiện tại không chính xác")) {
+                        changePasswordLimiter.recordFailure(effectiveIp, rateKey);
+                    }
+                    throw be;
+                }
+                changePasswordLimiter.recordSuccess(effectiveIp, rateKey);
+                restrictedTokenHashes.remove(tokenHash);
+                events.onSecurityEvent(clientId, effectiveIp, actor.name(),
+                        "AUTH_CHANGE_PASSWORD accountId=" + actor.accountId() + " ip=" + effectiveIp,
+                        "AUDIT");
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("changed", true);
+                out.put("mustChangePassword", false);
+                out.put("restrictedSession", false);
+                yield out;
+            }
+            case "AUTH_ADMIN_RESET_PASSWORD" -> {
+                if (authHardeningService == null) {
+                    throw new BusinessException("Dịch vụ đặt lại mật khẩu quản trị chưa được kích hoạt.");
+                }
+                long targetAccountId = reqLong(payload, "accountId");
+                String effectiveIp = LoginRateLimiter.resolveClientIp(remoteIp, text(payload, "xForwardedFor"), trustedProxies());
+                var res = authHardeningService.adminResetPassword(actor, targetAccountId);
+                events.onSecurityEvent(clientId, effectiveIp, actor.name(),
+                        "AUTH_ADMIN_RESET_PASSWORD targetAccountId=" + res.accountId()
+                                + " targetUsername=" + res.username() + " ip=" + effectiveIp,
+                        "AUDIT");
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("accountId", res.accountId());
+                out.put("username", res.username());
+                out.put("temporaryPassword", res.temporaryPassword());
+                out.put("mustChangePassword", res.mustChangePassword());
+                out.put("shownOnce", true);
+                yield out;
+            }
+            case "AUTH_LOGIN_INFO" -> {
+                var snap = loginInfoByTokenHash.get(tokenHash);
+                if (snap == null && authHardeningService != null) {
+                    var state = authHardeningService.store().getState(actor.accountId());
+                    snap = new vn.quanlythuctap.server.model.AuthHardeningStore.LoginInfoSnapshot(
+                            state.lastLoginAt() == null ? "" : state.lastLoginAt().toString(),
+                            state.lastLoginIp() == null ? "" : state.lastLoginIp(),
+                            state.failedSinceLastLogin()
+                    );
+                }
+                if (snap == null) {
+                    snap = vn.quanlythuctap.server.model.AuthHardeningStore.LoginInfoSnapshot.empty();
+                }
+                Map<String, Object> info = new LinkedHashMap<>();
+                info.put("accountId", actor.accountId());
+                info.put("lastLoginAt", snap.lastLoginAt());
+                info.put("lastLoginIp", snap.lastLoginIp());
+                info.put("failedSinceLastLogin", snap.failedSinceLastLogin());
+                yield info;
             }
             // Core Internship / RMI-equivalent actions
             case "ROUNDS" -> authAndCore.rounds(token);
@@ -733,11 +903,14 @@ public final class RequestDispatcher {
         if (message == null) return ErrorCode.VALIDATION_ERROR;
         if (message.startsWith("UNSUPPORTED_ACTION:")) return ErrorCode.UNSUPPORTED_ACTION;
         String lower = message.toLowerCase();
+        if (lower.contains("quá số lần")) {
+            return ErrorCode.RATE_LIMITED;
+        }
+        if (lower.contains("hạn chế") || lower.contains("chỉ dành cho") || lower.contains("không có quyền") || lower.contains("quyền")) {
+            return ErrorCode.FORBIDDEN;
+        }
         if (lower.contains("đăng nhập") || lower.contains("phiên") || lower.contains("hết hạn")) {
             return ErrorCode.UNAUTHORIZED;
-        }
-        if (lower.contains("chỉ dành cho") || lower.contains("không có quyền") || lower.contains("quyền")) {
-            return ErrorCode.FORBIDDEN;
         }
         return ErrorCode.VALIDATION_ERROR;
     }

@@ -26,6 +26,7 @@ public interface InternshipRemote extends Remote {
     EligibilityResult saveEligibility(String token, long roundId, EligibilityDraft draft)
             throws RemoteException, BusinessException;
 
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     record Session(String token, long accountId, String name, String role, boolean student, boolean facultyHead)
             implements Serializable {}
     record Round(long id, String name, String eligibility) implements Serializable {

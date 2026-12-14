@@ -104,6 +104,25 @@ public final class JdbcSessionStore implements SessionStore {
     }
 
     @Override
+    public void revokeOtherSessions(long accountId, String keepRawToken) {
+        if (keepRawToken == null || keepRawToken.isBlank()) {
+            revokeAllForAccount(accountId);
+            return;
+        }
+        String keepHash = SessionStore.hashToken(keepRawToken.trim());
+        try (Connection c = DbMonitor.connect(url, user, password, "SessionStore");
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE phien_dang_nhap SET da_thu_hoi = 1 " +
+                     "WHERE id_tai_khoan = ? AND da_thu_hoi = 0 AND token_hash <> ?")) {
+            ps.setLong(1, accountId);
+            ps.setString(2, keepHash);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("Không thu hồi được các phiên đăng nhập khác của tài khoản.", e);
+        }
+    }
+
+    @Override
     public List<SessionInfo> listActiveSessions(long accountId, String currentToken) {
         String currentHash = (currentToken == null || currentToken.isBlank())
                 ? ""
