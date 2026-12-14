@@ -674,4 +674,66 @@ abstract class StoreContractTestBase {
                 .filter(d -> d.id() == rd.dossierId()).findFirst().orElseThrow();
         assertThat(updated.status()).isEqualTo("DA_TIEP_NHAN");
     }
+
+    protected Session loginUnitRep(long orgId) throws Exception {
+        String username = store().listManagedAccounts().stream()
+                .filter(a -> "HOAT_DONG".equals(a.status()) && Long.valueOf(orgId).equals(a.internshipUnitId())
+                        && "DON_VI_THUC_TAP".equals(a.role()))
+                .map(WorkflowStore.ManagedAccount::username).findFirst().orElse("demo_donvi");
+        return login(username, "Demo@12345");
+    }
+
+    @Test
+    void phase5Step3UnitDecisionViaSocket() throws Exception {
+        Session clerk = login("demo_giaovu", "Demo@12345");
+        Session pdt = login("demo_pdt", "Demo@12345");
+        Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
+        Session ctsv = login("demo_ctsv", "Demo@12345");
+        Session deputyCtsv = login("demo_phophongctsv", "Demo@12345");
+        Session deputyHead = login("demo_phokhoa", "Demo@12345");
+        Session head = login("demo_truongkhoa", "Demo@12345");
+        Session gv = login("demo_gv", "Demo@12345");
+        Session office = login("demo_hanhchinh", "Demo@12345");
+        Session student = login("demo01", "Demo@12345");
+
+        var rd = createOpenRoundAndSubmittedDossier(clerk, deputyHead, head, pdt, student, "P5-S3");
+        advanceDossierToLetterIssued(rd.dossierId(), clerk, pdt, deputyPdt, ctsv, deputyCtsv, deputyHead, head, gv, office);
+        Session unitRep = loginUnitRep(rd.orgId());
+
+        // Cannot jump ahead before intake (status is still CHO_TIEP_NHAN)
+        fail("WF_DOSSIER_UNIT_DECISION", unitRep.token(), Map.of(
+                "dossierId", rd.dossierId(), "accepted", false, "reason", "Nhảy cóc trước tiếp nhận"));
+
+        ok("WF_DOSSIER_INTAKE", clerk.token(), Map.of("dossierId", rd.dossierId()));
+
+        // Wrong role (student / clerk) must be rejected
+        fail("WF_UNIT_CONTACTS", student.token(), Map.of("dossierId", rd.dossierId()));
+        fail("WF_DOSSIER_UNIT_DECISION", clerk.token(), Map.of(
+                "dossierId", rd.dossierId(), "accepted", false, "reason", "Sai vai trò"));
+
+        JsonNode contacts = ok("WF_UNIT_CONTACTS", unitRep.token(), Map.of("dossierId", rd.dossierId()));
+        assertThat(contacts.size()).isGreaterThanOrEqualTo(1);
+        long managerId = contacts.get(0).path("accountId").asLong();
+        long instructorId = contacts.get(0).path("accountId").asLong();
+        for (JsonNode c : contacts) {
+            if ("NGUOI_QUAN_LY_THUC_TAP".equals(c.path("role").asText())) managerId = c.path("accountId").asLong();
+            if ("NGUOI_HUONG_DAN".equals(c.path("role").asText())) instructorId = c.path("accountId").asLong();
+        }
+
+        // Validation: missing location / rules rejected
+        fail("WF_DOSSIER_UNIT_DECISION", unitRep.token(), Map.of(
+                "dossierId", rd.dossierId(), "accepted", true,
+                "managerAccountId", managerId, "instructorAccountId", instructorId,
+                "startDate", LocalDate.now().toString(), "endDate", LocalDate.now().plusDays(30).toString()));
+
+        // Valid accept succeeds -> status becomes DANG_THUC_TAP
+        ok("WF_DOSSIER_UNIT_DECISION", unitRep.token(), Map.of(
+                "dossierId", rd.dossierId(), "accepted", true, "reason", "Đồng ý tiếp nhận",
+                "managerAccountId", managerId, "instructorAccountId", instructorId,
+                "startDate", LocalDate.now().toString(), "endDate", LocalDate.now().plusDays(60).toString(),
+                "location", "Phòng R&D Tầng 4", "rules", "Tuân thủ giờ hành chính và bảo mật"));
+        var updated = store().listWorkflowDossiers(student.accountId()).stream()
+                .filter(d -> d.id() == rd.dossierId()).findFirst().orElseThrow();
+        assertThat(updated.status()).isEqualTo("DANG_THUC_TAP");
+    }
 }

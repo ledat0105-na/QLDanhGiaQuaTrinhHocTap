@@ -139,6 +139,8 @@ final class WorkflowSocketHandlers {
             }
             case "WF_DOSSIER_ASSIGN_ADVISOR" -> assignAdvisor(actor, payload);
             case "WF_DOSSIER_INTAKE" -> receiveDossier(actor, payload);
+            case "WF_UNIT_CONTACTS" -> listUnitContacts(actor, payload);
+            case "WF_DOSSIER_UNIT_DECISION" -> decideByHostUnit(actor, payload);
             case "WF_CREDIT_CLASS_VIEW" -> creditClassView(actor, payload);
             case "WF_CREDIT_THRESHOLD_SAVE" -> saveCreditThreshold(actor, payload);
             case "WF_CREDIT_SAVE" -> saveStudentCredit(actor, payload);
@@ -226,6 +228,63 @@ final class WorkflowSocketHandlers {
         long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
         store.receiveDossier(actor.accountId(), dossierId);
         return Map.of("message", "Đã xác nhận tiếp nhận hồ sơ.");
+    }
+
+    private Object listUnitContacts(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        return store.listUnitContacts(actor.accountId(), dossierId);
+    }
+
+    private Object decideByHostUnit(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "DON_VI_THUC_TAP", "NGUOI_TIEP_NHAN", "NGUOI_QUAN_LY_THUC_TAP");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        if (payload == null || !payload.has("accepted") || payload.get("accepted").isNull()) {
+            throw new IllegalArgumentException("Thiếu thông tin phản hồi của đơn vị.");
+        }
+        boolean accepted = payload.get("accepted").asBoolean();
+        String reason = optText(payload, "reason");
+        if (!accepted && blank(reason)) {
+            throw new IllegalArgumentException("Nhập lý do đơn vị chưa thể tiếp nhận.");
+        }
+        if (reason != null && reason.length() > 4000) {
+            throw new IllegalArgumentException("Lý do tối đa 4.000 ký tự.");
+        }
+        Long managerId = payload.has("managerAccountId") && payload.get("managerAccountId").canConvertToLong()
+                ? payload.get("managerAccountId").asLong() : null;
+        Long instructorId = payload.has("instructorAccountId") && payload.get("instructorAccountId").canConvertToLong()
+                ? payload.get("instructorAccountId").asLong() : null;
+        LocalDate startDate = parseOptDate(payload, "startDate");
+        LocalDate endDate = parseOptDate(payload, "endDate");
+        String location = optText(payload, "location");
+        String rules = optText(payload, "rules");
+        if (accepted) {
+            if (managerId == null || managerId <= 0 || instructorId == null || instructorId <= 0
+                    || startDate == null || endDate == null
+                    || endDate.isBefore(startDate) || blank(location) || blank(rules)) {
+                throw new IllegalArgumentException("Khi nhận thực tập cần chọn quản lý, người hướng dẫn, thời gian, địa điểm và quy định.");
+            }
+            if (location.length() > 500 || rules.length() > 4000) {
+                throw new IllegalArgumentException("Địa điểm tối đa 500 và quy định tối đa 4.000 ký tự.");
+            }
+        }
+        store.decideByHostUnit(actor.accountId(), dossierId, new WorkflowStore.UnitDecisionDraft(
+                accepted, reason == null ? "" : reason.trim(), managerId, instructorId,
+                startDate, endDate, location == null ? "" : location.trim(), rules == null ? "" : rules.trim()));
+        return Map.of("message", accepted
+                ? "Đơn vị đã xác nhận tiếp nhận và phân công người phụ trách."
+                : "Đơn vị từ chối; hồ sơ đã được trả về Khoa để xử lý.");
+    }
+
+    private static LocalDate parseOptDate(JsonNode payload, String key) {
+        if (payload == null || !payload.has(key) || payload.get(key).isNull()) return null;
+        String raw = payload.get(key).asText("").trim();
+        if (raw.isEmpty()) return null;
+        try {
+            return LocalDate.parse(raw);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Ngày không hợp lệ (" + key + "): cần định dạng yyyy-MM-dd.");
+        }
     }
 
     private Object unitConfirm(Session actor, JsonNode payload) throws Exception {

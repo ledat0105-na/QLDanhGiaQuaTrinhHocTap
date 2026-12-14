@@ -231,6 +231,9 @@ final class WorkflowWindow extends JFrame {
             if(role.equals("TRUONG_KHOA")){if(stage.equals("CHO_TRUONG_KHOA")){out.add(new Action("APPROVE","Duyệt cho đi"));out.add(new Action("REJECT","Từ chối cho đi"));}if(stage.equals("CHO_KHOA_PHE_DUYET_KET_QUA")){out.add(new Action("FINAL_APPROVE","Duyệt kết quả"));out.add(new Action("FINAL_RETURN","Trả kết quả"));}if(stage.equals("CHO_TRUONG_KHOA_DIEU_CHINH"))out.add(new Action("PHE_DUYET_DIEU_CHINH","Quyết định điều chỉnh"));if(row.path("dossier").path("status").asText().equals("CHO_GOI_DON_VI")){out.add(new Action("GIOI_THIEU_DON_VI","Giới thiệu đơn vị"));out.add(new Action("GIA_HAN_TIM_DON_VI","Gia hạn tìm đơn vị"));out.add(new Action("DUNG_HO_SO","Dừng hồ sơ"));}}
             if(role.equals("SINH_VIEN")&&Set.of("DANG_THUC_TAP","GIAO_VU_KIEM_TRA_CUOI_KY","CHO_BO_SUNG_CUOI_KY").contains(stage))out.add(new Action("REPORT","Nộp báo cáo"));
             if(role.equals("NGUOI_QUAN_LY_THUC_TAP")&&stage.equals("DANG_THUC_TAP"))out.add(new Action("TONG_HOP_DON_VI","Tổng hợp đánh giá"));
+            if(Set.of("DON_VI_THUC_TAP","NGUOI_TIEP_NHAN","NGUOI_QUAN_LY_THUC_TAP").contains(role)&&dossierStatus.equals("DA_TIEP_NHAN")){
+                out.add(new Action("UNIT_DECISION","Đơn vị phản hồi tiếp nhận"));
+            }
             if(role.equals("DON_VI_THUC_TAP")&&stage.equals("CHO_DON_VI_XAC_NHAN")){out.add(new Action("UNIT_CONFIRM","Xác nhận hoàn thành"));out.add(new Action("TRA_LAI_TONG_HOP","Trả tổng hợp"));}
             if(Set.of("SINH_VIEN","GIAO_VU","NGUOI_QUAN_LY_THUC_TAP","NGUOI_HUONG_DAN","GIANG_VIEN_HUONG_DAN").contains(role)&&stage.equals("DANG_THUC_TAP"))out.add(new Action("DE_NGHI_DIEU_CHINH","Đề nghị điều chỉnh / sự cố"));
             if(role.contains("DAO_TAO")&&stage.equals("CHO_DAO_TAO_GHI_NHAN"))out.add(new Action("RECORD","Ghi nhận chính thức"));
@@ -277,6 +280,7 @@ final class WorkflowWindow extends JFrame {
     void perform(){var action=(Action)actions.getSelectedItem();if(action==null)return;long targetId=id();String collection=collection();
         if("ASSIGN_ADVISOR".equals(action.code())){performAssignAdvisor(targetId);return;}
         if("INTAKE".equals(action.code())){performIntake(targetId);return;}
+        if("UNIT_DECISION".equals(action.code())){performUnitDecision(targetId);return;}
         work(()->{
             var data=new ArrayList<JsonNode>();
             if(mode.getSelectedIndex()!=2){
@@ -391,6 +395,65 @@ final class WorkflowWindow extends JFrame {
         if(!UiDialog.confirm(this,"Tiếp nhận hồ sơ","Xác nhận tiếp nhận hồ sơ #"+dossierId+" và chuyển sang đơn vị thực tập?","Xác nhận tiếp nhận",false))return;
         work(()->socket.send("WF_DOSSIER_INTAKE",actor.token(),Map.of("dossierId",dossierId)).payload(),
                 r->{message.setText("Đã xác nhận tiếp nhận hồ sơ.");load();});
+    }
+
+    private void performUnitDecision(long dossierId){
+        if(socket==null)return;
+        work(()->socket.send("WF_UNIT_CONTACTS",actor.token(),Map.of("dossierId",dossierId)).payload(),arr->{
+            var decisionBox=new JComboBox<>(new String[]{"Chấp nhận tiếp nhận","Từ chối tiếp nhận"});
+            var managerBox=new JComboBox<Entry>();
+            var instructorBox=new JComboBox<Entry>();
+            for(var c:arr){
+                var entry=new Entry(c.path("accountId").asLong(),c.path("fullName").asText()+" ("+c.path("role").asText()+")");
+                String r=c.path("role").asText();
+                if("NGUOI_QUAN_LY_THUC_TAP".equals(r))managerBox.addItem(entry);
+                if("NGUOI_HUONG_DAN".equals(r))instructorBox.addItem(entry);
+            }
+            if(managerBox.getItemCount()==0||instructorBox.getItemCount()==0){
+                for(var c:arr){
+                    var entry=new Entry(c.path("accountId").asLong(),c.path("fullName").asText()+" ("+c.path("role").asText()+")");
+                    if(managerBox.getItemCount()==0)managerBox.addItem(entry);
+                    if(instructorBox.getItemCount()==0)instructorBox.addItem(entry);
+                }
+            }
+            var startDate=new JTextField(java.time.LocalDate.now().toString());
+            var endDate=new JTextField(java.time.LocalDate.now().plusMonths(2).toString());
+            var location=new JTextField("Bộ phận kỹ thuật");
+            var rules=new JTextArea("Tuân thủ nội quy, giờ làm việc và an toàn lao động.",3,36);
+            var reason=new JTextArea("Đơn vị đồng ý tiếp nhận sinh viên.",3,36);
+            rules.setLineWrap(true);rules.setWrapStyleWord(true);
+            reason.setLineWrap(true);reason.setWrapStyleWord(true);
+            UiTheme.styleCombo(decisionBox);UiTheme.styleCombo(managerBox);UiTheme.styleCombo(instructorBox);
+            UiTheme.styleInput(startDate);UiTheme.styleInput(endDate);UiTheme.styleInput(location);
+            var form=new JPanel();form.setOpaque(false);form.setLayout(new BoxLayout(form,BoxLayout.Y_AXIS));
+            form.add(new LabeledField("Quyết định của đơn vị",decisionBox));
+            form.add(Box.createVerticalStrut(6));form.add(new LabeledField("Quản lý thực tập",managerBox));
+            form.add(Box.createVerticalStrut(6));form.add(new LabeledField("Người hướng dẫn trực tiếp",instructorBox));
+            form.add(Box.createVerticalStrut(6));form.add(new LabeledField("Ngày bắt đầu (yyyy-MM-dd)",startDate));
+            form.add(Box.createVerticalStrut(6));form.add(new LabeledField("Ngày kết thúc (yyyy-MM-dd)",endDate));
+            form.add(Box.createVerticalStrut(6));form.add(new LabeledField("Địa điểm thực tập",location));
+            form.add(Box.createVerticalStrut(6));form.add(new LabeledField("Nội quy / quy định",new JScrollPane(rules)));
+            form.add(Box.createVerticalStrut(6));form.add(new LabeledField("Ghi chú / Lý do",new JScrollPane(reason)));
+            var scroll=new JScrollPane(form);scroll.setBorder(null);scroll.setPreferredSize(new Dimension(480,460));
+            if(!UiDialog.form(this,"Đơn vị phản hồi tiếp nhận",scroll,"Gửi phản hồi"))return;
+            boolean accepted=decisionBox.getSelectedIndex()==0;
+            var payload=new LinkedHashMap<String,Object>();
+            payload.put("dossierId",dossierId);
+            payload.put("accepted",accepted);
+            payload.put("reason",reason.getText().trim());
+            if(accepted){
+                var m=(Entry)managerBox.getSelectedItem();
+                var ins=(Entry)instructorBox.getSelectedItem();
+                if(m!=null)payload.put("managerAccountId",m.id());
+                if(ins!=null)payload.put("instructorAccountId",ins.id());
+                payload.put("startDate",startDate.getText().trim());
+                payload.put("endDate",endDate.getText().trim());
+                payload.put("location",location.getText().trim());
+                payload.put("rules",rules.getText().trim());
+            }
+            work(()->socket.send("WF_DOSSIER_UNIT_DECISION",actor.token(),payload).payload(),
+                    r->{message.setText(r.path("message").asText("Đã gửi phản hồi đơn vị."));load();});
+        });
     }
 
     void exportReport(){
