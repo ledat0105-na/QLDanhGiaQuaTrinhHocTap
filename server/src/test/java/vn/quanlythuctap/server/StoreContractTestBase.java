@@ -717,6 +717,7 @@ abstract class StoreContractTestBase {
 
     @Test
     void phase5Step2IntakeViaSocket() throws Exception {
+        Session admin = login("demo_admin", "Demo@12345");
         Session clerk = login("demo_giaovu", "Demo@12345");
         Session pdt = login("demo_pdt", "Demo@12345");
         Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
@@ -738,8 +739,16 @@ abstract class StoreContractTestBase {
         // Wrong role (PDT) must be rejected
         fail("WF_DOSSIER_INTAKE", pdt.token(), Map.of("dossierId", rd.dossierId()));
 
-        // Valid role (GIAO_VU) succeeds and moves dossier to DA_TIEP_NHAN
-        ok("WF_DOSSIER_INTAKE", clerk.token(), Map.of("dossierId", rd.dossierId()));
+        // Same role (GIAO_VU) from a DIFFERENT faculty must be rejected
+        Session otherClerk = createOtherFacultyClerk(admin);
+        fail("WF_DOSSIER_INTAKE", otherClerk.token(), Map.of("dossierId", rd.dossierId()));
+
+        // Valid role (GIAO_VU) succeeds -> DA_TIEP_NHAN; idempotent replay succeeds; second distinct call rejected
+        String idemId = "idem-s2-" + System.nanoTime();
+        okWithReqId(idemId, "WF_DOSSIER_INTAKE", clerk.token(), Map.of("dossierId", rd.dossierId()));
+        okWithReqId(idemId, "WF_DOSSIER_INTAKE", clerk.token(), Map.of("dossierId", rd.dossierId()));
+        fail("WF_DOSSIER_INTAKE", clerk.token(), Map.of("dossierId", rd.dossierId()));
+
         var updated = store().listWorkflowDossiers(student.accountId()).stream()
                 .filter(d -> d.id() == rd.dossierId()).findFirst().orElseThrow();
         assertThat(updated.status()).isEqualTo("DA_TIEP_NHAN");

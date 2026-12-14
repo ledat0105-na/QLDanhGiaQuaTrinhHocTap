@@ -234,8 +234,7 @@ final class WorkflowSocketHandlers {
     }
 
     private Object receiveDossier(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "GIAO_VU");
-        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        long dossierId = Phase5SocketPolicy.validateIntake(actor, payload);
         store.receiveDossier(actor.accountId(), dossierId);
         return Map.of("message", "Đã xác nhận tiếp nhận hồ sơ.");
     }

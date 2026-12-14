@@ -144,4 +144,37 @@ class Phase5RestSocketParityTest {
                 () -> workflowRest.assignAdvisor(bearer(clerk), dossierId, new WorkflowApiController.AdvisorRequest(gv.accountId())),
                 "WF_DOSSIER_ASSIGN_ADVISOR", clerk, Map.of("dossierId", dossierId, "advisorAccountId", gv.accountId()));
     }
+
+    private long createLetterIssuedDossier(long studentId) throws Exception {
+        long id = vn.quanlythuctap.server.model.DemoWorkflowScenario.approve(store, studentId, 11L);
+        vn.quanlythuctap.server.model.DemoWorkflowScenario.issue(store, id);
+        return id;
+    }
+
+    @Test
+    void step22IntakeParity() throws Exception {
+        Session clerk = login("demo_giaovu");
+        Session pdt = login("demo_pdt");
+        Session head = login("demo_truongkhoa");
+        Session student = login("demo01");
+
+        // Dossier 1 for REST, Dossier 2 for Socket (both in CHO_TIEP_NHAN + DA_PHAT_HANH)
+        long restDossier = createLetterIssuedDossier(1L);
+        long sockDossier = createLetterIssuedDossier(3L);
+
+        // Wrong roles rejected on both
+        assertParity("intake denied for NHAN_VIEN_DAO_TAO", false,
+                () -> workflowRest.receiveDossier(bearer(pdt), restDossier),
+                "WF_DOSSIER_INTAKE", pdt, Map.of("dossierId", sockDossier));
+        assertParity("intake denied for TRUONG_KHOA", false,
+                () -> workflowRest.receiveDossier(bearer(head), restDossier),
+                "WF_DOSSIER_INTAKE", head, Map.of("dossierId", sockDossier));
+        assertParity("intake denied for SINH_VIEN", false,
+                () -> workflowRest.receiveDossier(bearer(student), restDossier),
+                "WF_DOSSIER_INTAKE", student, Map.of("dossierId", sockDossier));
+
+        // Valid GIAO_VU allowed identically on both REST and Socket
+        assertThat(restAllowed(() -> workflowRest.receiveDossier(bearer(clerk), restDossier))).isTrue();
+        assertThat(socketAllowed("WF_DOSSIER_INTAKE", clerk, Map.of("dossierId", sockDossier))).isTrue();
+    }
 }

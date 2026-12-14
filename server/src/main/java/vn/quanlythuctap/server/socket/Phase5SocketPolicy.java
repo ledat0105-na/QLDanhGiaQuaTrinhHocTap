@@ -33,6 +33,13 @@ final class Phase5SocketPolicy {
         return new AssignAdvisorInput(dossierId, advisorAccountId);
     }
 
+    // --- Step 2.2: Dossier intake ---
+
+    static long validateIntake(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "GIAO_VU");
+        return reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+    }
+
     // --- Shared primitives ---
 
     static void requireRole(Session actor, String... allowed) throws BusinessException {
