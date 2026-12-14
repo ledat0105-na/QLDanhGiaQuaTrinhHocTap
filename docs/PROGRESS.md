@@ -299,3 +299,30 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 | JaCoCo LINE coverage (`server/build/reports/jacoco/test/jacocoTestReport.xml`) | 0 | **67.9%** (`7,477 / 11,009` dòng — tăng từ 65.0%) |
 | `docker compose build` + `up -d` + `SocketHealthCheck 127.0.0.1 9443` (TLS ngoài container) + `docker compose down -v` | 0 | `mysql:8.0.40` (`healthy`) + `app` (`healthy`, chỉ mở `0.0.0.0:9443->9443/tcp`), **`EXTERNAL_TLS_HEALTHCHECK_EXIT=0`**, dọn sạch container/volume tạm & không chạm container sẵn có. |
 | `git diff --stat 1cd041b..HEAD -- server/src/main/resources/static server/src/main/java/vn/quanlythuctap/server/controller` | 0 | **EMPTY (0 files changed)** |
+
+
+---
+
+## Tăng cường bảo mật xác thực & mật khẩu — nhánh `upgrade/auth-hardening` (2026-12-14)
+
+### Phạm vi tuân thủ
+- Nhánh mới `upgrade/auth-hardening` tách từ `upgrade/quality` (`d84eb5f`); không chạm `upgrade/quality`, `demo-ready`, `main`, `hailn`.
+- `git diff --stat d84eb5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller server/src/main/resources/static` → **EMPTY (0 files changed)**.
+- Chỉ thêm migration Flyway mới `V10__auth_hardening.sql`; `V1`–`V9` **0 file thay đổi**.
+- Chế độ DEMO (`INTERNSHIP_MODE=demo`, `APP_ENV!=PRODUCTION`) tắt mặc định các ràng buộc tự động mới để kịch bản demo (`demo01`, `demo_pdt`, `Demo@12345`) chạy nguyên vẹn; bật mặc định ở `APP_ENV=PRODUCTION`.
+
+### Commits (nhỏ theo từng mục)
+- `f0671bc`: Mục 1 — `PasswordPolicy` dùng chung (10–64 ký tự, ≤ 72 byte UTF-8, không ép ký tự cứng nhắc, danh sách chặn ~235 mật khẩu phổ biến `common-passwords.txt` ghi nguồn trong [DEPENDENCIES.md](DEPENDENCIES.md), chặn mẫu lặp/tuần tự, thông tin cá nhân và `Demo@12345`), `AuthHardeningConfig`, nối vào `WorkflowSocketHandlers` & `OtpPasswordResetService`, kèm `PasswordPolicyTest` (6/6 PASS).
+- `78fa5d2`: Mục 2 & 3 — Migration `V10__auth_hardening.sql` (`must_change_password`, `password_changed_at`, `last_login_at`, `last_login_ip`, `failed_since_last_login`, bảng `lich_su_mat_khau`), `SessionStore.revokeOtherSessions` (InMemory + JDBC), `AuthHardeningStore` (Demo + MySQL qua `DbMonitor.connect`), `AuthHardeningService`, phiên HẠN CHẾ chỉ cho `AUTH_CHANGE_PASSWORD` & `LOGOUT`, `AUTH_CHANGE_PASSWORD` có rate limit riêng + lịch sử 5 mật khẩu + thu hồi phiên khác + `PASSWORD_MAX_AGE_DAYS`, `AUTH_ADMIN_RESET_PASSWORD` (mật khẩu tạm `SecureRandom` hiển thị 1 lần, không ghi log/audit), mở rộng redaction trong `AuditLogService`.
+- `69d5349`: Mục 4 & 5 — Khóa lũy tiến theo cặp `(IP, username)` có trần trong `LoginRateLimiter` (IP A không khóa IP B), `AUTH_LOCKED_LIST` & `AUTH_UNLOCK_ACCOUNT` (chỉ `QUAN_TRI`, có audit log), `AUTH_LOGIN_INFO` (chỉ trả dữ liệu của chính tài khoản đăng nhập), nối hoàn chỉnh vào `UnifiedServerMain`.
+- `4ec737d`: Mục 6 — Swing `ChangePasswordDialog` (`JPasswordField`/`char[]`, xóa trắng sau gửi, không in log/lưu đĩa, lỗi thân thiện qua `SwingErrorMessages`), luồng ép đổi mật khẩu trong `ClientController` (chặn vào màn chính tới khi đổi xong), hiển thị thông tin đăng nhập gần nhất trên `InternshipView`, nút **Đặt lại mật khẩu** (hiển thị mật khẩu tạm 1 lần) & tab **Tài khoản bị khóa** (xem/mở khóa, chỉ `QUAN_TRI`) trong `AccountManagementWindow`.
+- `37de163`, `ea9c250`: Mục 7 — Bộ kiểm thử `AuthHardeningTestBase` chạy trên cả `DemoAuthHardeningTest` (9/9 PASS) và `MysqlAuthHardeningTest` trên MySQL 8.0.40 thật via Testcontainers + Flyway V1–V10 (10/10 PASS), cùng `AuthHardeningUiSmokeTest` (1/1 PASS) và cập nhật số lượng migration V10 trong `MysqlIntegrationTest`.
+- Commit chốt Mục 8: [AUTH_HARDENING.md](AUTH_HARDENING.md) (chính sách, bảng biến môi trường demo vs production, hướng dẫn nâng cấp V10, mục nợ kỹ thuật "Chưa áp dụng cho REST") + cập nhật `PROGRESS.md`, `MORNING_REPORT.md`.
+
+### Kết quả kiểm chứng thật (HOÀN TẤT 100%)
+| Lệnh | Exit | Kết quả thật |
+|---|---:|---|
+| `.\gradlew.bat clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | 0 | **`BUILD SUCCESSFUL in 11m 14s`** — **121/121 `:server:test` PASSED** (0 failed, 0 skipped; gồm `PasswordPolicyTest` 6/6, `DemoAuthHardeningTest` 9/9, `MysqlAuthHardeningTest` 10/10 trên MySQL 8.0.40 thật, `MysqlIntegrationTest` 2/2 với 10 migration Flyway, `MysqlStoreContractTest` 13/13, `DemoStoreContractTest` 13/13, `Phase5EndToEndSocketSmokeTest` 1/1, `Phase5RestSocketParityTest` 7/7) + **3/3 `:client:test` PASSED** (`AuthHardeningUiSmokeTest`, `FriendlyErrorUiSmokeTest`, `Phase5TrackingUiSmokeTest`) + **2/2 Swing UI smokes PASSED** (`academicWindowsUiSmoke`, `roleUiRbacSmoke`). |
+| JaCoCo LINE coverage (`server/build/reports/jacoco/test/jacocoTestReport.xml`) | 0 | **69.1%** (`8,145 / 11,784` dòng — tăng từ 67.9%) |
+| `docker compose build` + `up -d` + `SocketHealthCheck 127.0.0.1 9443` (TLS ngoài container) + `docker compose down -v` | 0 | Flyway áp dụng đủ 10 migration lên `v10` (`7.05s`), `mysql:8.0.40` (`healthy`) + `app` (`healthy`, `env=PRODUCTION · tls=true · mode=mysql`, chỉ mở `9443`), **`EXTERNAL_TLS_HEALTHCHECK_EXIT=0`**, dọn sạch container/volume tạm & không chạm container sẵn có. |
+| `git diff --stat d84eb5f..HEAD -- server/src/main/java/vn/quanlythuctap/server/controller server/src/main/resources/static` | 0 | **EMPTY (0 files changed)** |
