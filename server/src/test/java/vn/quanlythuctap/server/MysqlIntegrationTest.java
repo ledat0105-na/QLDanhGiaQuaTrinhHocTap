@@ -54,7 +54,7 @@ class MysqlIntegrationTest {
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();
-        assertThat(result.migrationsExecuted).isEqualTo(9);
+        assertThat(result.migrationsExecuted).isEqualTo(10);
 
         try (var conn = DriverManager.getConnection(prodUrl, MYSQL.getUsername(), MYSQL.getPassword());
              var st = conn.createStatement();
@@ -71,7 +71,7 @@ class MysqlIntegrationTest {
                 .locations("classpath:db/migration", "classpath:db/demo")
                 .load()
                 .migrate();
-        assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(9);
+        assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(10);
 
         String url = MYSQL.getJdbcUrl();
         String user = MYSQL.getUsername();
