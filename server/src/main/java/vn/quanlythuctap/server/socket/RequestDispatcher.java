@@ -69,7 +69,8 @@ public final class RequestDispatcher {
             "TRACKING_CRITERIA_SAVE", "TRACKING_SCHEDULE_CREATE", "TRACKING_SCHEDULE_UPDATE",
             "TRACKING_LOG_CREATE", "TRACKING_LOG_UPDATE", "TRACKING_LOG_CONFIRM",
             "TRACKING_COMMENT_SAVE", "TRACKING_SCORE_SAVE",
-            "ACCOUNT_CREATE", "ACCOUNT_UPDATE", "STUDENT_CREATE", "STUDENT_UPDATE"
+            "ACCOUNT_CREATE", "ACCOUNT_UPDATE", "STUDENT_CREATE", "STUDENT_UPDATE",
+            "AUTH_UNLOCK_ACCOUNT"
     );
 
     private record CachedResponse(Response response, long createdAtMs) {}
@@ -617,6 +618,31 @@ public final class RequestDispatcher {
                 info.put("lastLoginIp", snap.lastLoginIp());
                 info.put("failedSinceLastLogin", snap.failedSinceLastLogin());
                 yield info;
+            }
+            case "AUTH_LOCKED_LIST" -> {
+                if (!"QUAN_TRI".equals(actor.role())) {
+                    throw new BusinessException("Chỉ Quản trị viên mới có quyền xem danh sách tài khoản đang bị khóa.");
+                }
+                var locked = rateLimiter.listLocked();
+                yield Map.of("count", locked.size(), "items", locked);
+            }
+            case "AUTH_UNLOCK_ACCOUNT" -> {
+                if (!"QUAN_TRI".equals(actor.role())) {
+                    throw new BusinessException("Chỉ Quản trị viên mới có quyền mở khóa đăng nhập tài khoản.");
+                }
+                String targetUser = text(payload, "username").trim();
+                if (targetUser.isEmpty()) {
+                    throw new IllegalArgumentException("Thiếu tên đăng nhập cần mở khóa.");
+                }
+                String targetIp = text(payload, "remoteIp").trim();
+                boolean unlocked = rateLimiter.unlock(targetUser, targetIp);
+                String effectiveIp = LoginRateLimiter.resolveClientIp(remoteIp, text(payload, "xForwardedFor"), trustedProxies());
+                events.onSecurityEvent(clientId, effectiveIp, actor.name(),
+                        "AUTH_UNLOCK_ACCOUNT targetUsername=" + targetUser
+                                + (targetIp.isEmpty() ? " scope=ALL_IPS" : " targetIp=" + targetIp)
+                                + " unlocked=" + unlocked + " ip=" + effectiveIp,
+                        "AUDIT");
+                yield Map.of("username", targetUser, "remoteIp", targetIp, "unlocked", unlocked);
             }
             // Core Internship / RMI-equivalent actions
             case "ROUNDS" -> authAndCore.rounds(token);

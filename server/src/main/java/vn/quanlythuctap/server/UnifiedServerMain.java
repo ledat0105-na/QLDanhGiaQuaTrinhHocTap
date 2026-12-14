@@ -158,10 +158,18 @@ public final class UnifiedServerMain {
         vn.quanlythuctap.server.model.ProductionSafetyGuard.validate(
                 appEnv.name(), mode, tlsEnabled, dbUrl, store);
 
+        vn.quanlythuctap.server.model.AuthHardeningConfig authConfig =
+                vn.quanlythuctap.server.model.AuthHardeningConfig.fromEnvironment();
+        LoginRateLimiter loginRateLimiter = LoginRateLimiter.fromConfig(authConfig);
         vn.quanlythuctap.server.model.SessionStore sessionStore = "mysql".equals(mode)
                 ? new vn.quanlythuctap.server.model.JdbcSessionStore(dbUrl, dbUser, dbPass)
                 : new vn.quanlythuctap.server.model.InMemorySessionStore();
-        InternshipController coreController = new InternshipController(store, sessionStore, new LoginRateLimiter());
+        vn.quanlythuctap.server.model.AuthHardeningStore authHardeningStore = "mysql".equals(mode)
+                ? new vn.quanlythuctap.server.model.MysqlAuthHardeningStore(dbUrl, dbUser, dbPass)
+                : new vn.quanlythuctap.server.model.DemoAuthHardeningStore();
+        vn.quanlythuctap.server.model.AuthHardeningService authHardeningService =
+                new vn.quanlythuctap.server.model.AuthHardeningService(store, authHardeningStore, sessionStore, authConfig);
+        InternshipController coreController = new InternshipController(store, sessionStore, loginRateLimiter);
         DocumentService documentService = new DocumentService(store, store.documents());
         GradeService gradeService = new GradeService(store, new GradeRepository(new ObjectMapper(), dbUrl, dbUser, dbPass));
         TrackingStore trackingStore = TrackingConfig.create(mode, store, dbUrl, dbUser, dbPass);
@@ -171,11 +179,12 @@ public final class UnifiedServerMain {
 
         ClientSessionManager sessionManager = new ClientSessionManager();
         RequestDispatcher dispatcher = new RequestDispatcher(
-                coreController, documentService, gradeService, sessionManager, monitoring, new LoginRateLimiter()
+                coreController, documentService, gradeService, sessionManager, monitoring, loginRateLimiter
         ).withAcademicStores(catalogStore, courseClassStore, classRosterStore)
          .withWorkflowServices(store, workflowProcess, workflowExtensions, workflowEvidence, trackingStore)
          .withAuditLogService(new vn.quanlythuctap.server.monitoring.AuditLogService(monitoring, dbUrl, dbUser, dbPass))
          .withSessionStore(sessionStore)
+         .withAuthHardening(authHardeningService)
          .withEmailNotificationService(vn.quanlythuctap.server.notification.AsyncEmailNotificationService.fromEnv());
 
         UnifiedSocketServer server = new UnifiedSocketServer(
