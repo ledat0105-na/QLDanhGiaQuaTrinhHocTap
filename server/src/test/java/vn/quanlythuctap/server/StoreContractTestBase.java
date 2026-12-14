@@ -846,6 +846,7 @@ abstract class StoreContractTestBase {
 
     @Test
     void phase5Step4RubricCriteriaViaSocket() throws Exception {
+        Session admin = login("demo_admin", "Demo@12345");
         Session clerk = login("demo_giaovu", "Demo@12345");
         Session deputyHead = login("demo_phokhoa", "Demo@12345");
         Session head = login("demo_truongkhoa", "Demo@12345");
@@ -858,18 +859,32 @@ abstract class StoreContractTestBase {
         fail("TRACKING_CRITERIA_SAVE", student.token(), Map.of("roundId", rd.roundId(), "criteria", List.of(
                 Map.of("name", "TC1", "maxScore", 10, "weight", 100, "order", 1))));
 
-        // Total weight != 100% (90%) must be rejected
+        // Same role (GIAO_VU) from a DIFFERENT faculty must be rejected
+        Session otherClerk = createOtherFacultyClerk(admin);
+        fail("TRACKING_CRITERIA_SAVE", otherClerk.token(), Map.of("roundId", rd.roundId(), "criteria", List.of(
+                Map.of("name", "TC1", "maxScore", 10, "weight", 100, "order", 1))));
+
+        // Total weight != 100% (90% and 110%) must be rejected
         fail("TRACKING_CRITERIA_SAVE", clerk.token(), Map.of("roundId", rd.roundId(), "criteria", List.of(
                 Map.of("name", "TC1", "maxScore", 10, "weight", 40, "order", 1),
                 Map.of("name", "TC2", "maxScore", 10, "weight", 50, "order", 2))));
+        fail("TRACKING_CRITERIA_SAVE", clerk.token(), Map.of("roundId", rd.roundId(), "criteria", List.of(
+                Map.of("name", "TC1", "maxScore", 10, "weight", 60, "order", 1),
+                Map.of("name", "TC2", "maxScore", 10, "weight", 50, "order", 2))));
 
-        // Total weight == 100% succeeds
-        JsonNode saved = ok("TRACKING_CRITERIA_SAVE", clerk.token(), Map.of("roundId", rd.roundId(), "criteria", List.of(
+        // Total weight == 100% succeeds; idempotent replay & repeated save do NOT create duplicate criteria
+        var criteriaPayload = Map.of("roundId", rd.roundId(), "criteria", List.of(
                 Map.of("name", "Thái độ", "maxScore", 10, "weight", 10, "order", 1),
                 Map.of("name", "Kỹ năng", "maxScore", 10, "weight", 20, "order", 2),
                 Map.of("name", "Chuyên môn", "maxScore", 10, "weight", 30, "order", 3),
-                Map.of("name", "Sản phẩm", "maxScore", 10, "weight", 40, "order", 4))));
-        assertThat(saved.size()).isEqualTo(4);
+                Map.of("name", "Sản phẩm", "maxScore", 10, "weight", 40, "order", 4)));
+        String idemId = "idem-s4-" + System.nanoTime();
+        JsonNode saved1 = okWithReqId(idemId, "TRACKING_CRITERIA_SAVE", clerk.token(), criteriaPayload);
+        JsonNode saved2 = okWithReqId(idemId, "TRACKING_CRITERIA_SAVE", clerk.token(), criteriaPayload);
+        JsonNode saved3 = ok("TRACKING_CRITERIA_SAVE", clerk.token(), criteriaPayload);
+        assertThat(saved1.size()).isEqualTo(4);
+        assertThat(saved2.size()).isEqualTo(4);
+        assertThat(saved3.size()).isEqualTo(4);
 
         JsonNode listed = ok("TRACKING_CRITERIA_LIST", clerk.token(), Map.of("roundId", rd.roundId()));
         assertThat(listed.size()).isEqualTo(4);

@@ -87,6 +87,41 @@ final class Phase5SocketPolicy {
         return new UnitDecisionInput(dossierId, draft);
     }
 
+    // --- Step 2.4: Rubric criteria ---
+
+    record CriteriaSaveInput(long roundId, java.util.List<vn.quanlythuctap.server.theodoi.TrackingStore.RubricCriterionDraft> criteria) {}
+
+    static CriteriaSaveInput validateCriteriaSave(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
+        long roundId = reqPositiveLong(payload, "roundId", "Mã đợt");
+        JsonNode arr = payload == null ? null : payload.get("criteria");
+        if (arr == null || !arr.isArray() || arr.isEmpty() || arr.size() > 20) {
+            throw new IllegalArgumentException("Cần nhập từ 1 đến 20 tiêu chí chấm điểm.");
+        }
+        var clean = new java.util.ArrayList<vn.quanlythuctap.server.theodoi.TrackingStore.RubricCriterionDraft>();
+        int idx = 1;
+        for (JsonNode c : arr) {
+            if (c == null || blank(optText(c, "name")) || !c.has("maxScore") || c.get("maxScore").isNull()
+                    || !c.has("weight") || c.get("weight").isNull()) {
+                throw new IllegalArgumentException("Mỗi tiêu chí cần tên, điểm tối đa và trọng số.");
+            }
+            String name = optText(c, "name").trim();
+            if (name.length() > 200) throw new IllegalArgumentException("Tên tiêu chí tối đa 200 ký tự.");
+            BigDecimal maxScore = parseDecimal(c.get("maxScore"), "Điểm tối đa");
+            BigDecimal weight = parseDecimal(c.get("weight"), "Trọng số");
+            if (maxScore.compareTo(BigDecimal.ZERO) <= 0 || maxScore.compareTo(new BigDecimal("100")) > 0) {
+                throw new IllegalArgumentException("Điểm tối đa phải lớn hơn 0 và không quá 100.");
+            }
+            if (weight.compareTo(BigDecimal.ZERO) < 0 || weight.compareTo(new BigDecimal("100")) > 0) {
+                throw new IllegalArgumentException("Trọng số mỗi tiêu chí phải từ 0 đến 100.");
+            }
+            int order = c.has("order") && c.get("order").canConvertToInt() ? c.get("order").asInt() : idx;
+            clean.add(new vn.quanlythuctap.server.theodoi.TrackingStore.RubricCriterionDraft(name, maxScore, weight, order));
+            idx++;
+        }
+        return new CriteriaSaveInput(roundId, clean);
+    }
+
     // --- Shared primitives ---
 
     static void requireRole(Session actor, String... allowed) throws BusinessException {

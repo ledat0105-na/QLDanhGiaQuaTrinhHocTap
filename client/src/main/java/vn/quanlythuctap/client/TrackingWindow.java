@@ -769,8 +769,9 @@ final class TrackingWindow extends JFrame {
                     success.accept(get());
                 } catch (Exception e) {
                     Throwable cause = e.getCause() == null ? e : e.getCause();
-                    UiDialog.error(TrackingWindow.this, "Không thực hiện được", cause.getMessage());
-                    statusLabel.setText("Lỗi: " + cause.getMessage());
+                    String friendly = vn.quanlythuctap.client.ui.SwingErrorMessages.toFriendlyMessage(cause);
+                    UiDialog.error(TrackingWindow.this, "Không thực hiện được", friendly);
+                    statusLabel.setText("Lỗi: " + friendly);
                 }
             }
         }.execute();

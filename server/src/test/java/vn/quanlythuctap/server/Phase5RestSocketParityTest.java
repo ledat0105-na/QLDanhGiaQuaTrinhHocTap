@@ -227,4 +227,51 @@ class Phase5RestSocketParityTest {
                 "startDate", LocalDate.now().toString(), "endDate", LocalDate.now().plusDays(60).toString(),
                 "location", "Tầng 5", "rules", "Tuân thủ nội quy"))).isTrue();
     }
+
+    @Test
+    void step24CriteriaParity() throws Exception {
+        Session clerk = login("demo_giaovu");
+        Session student = login("demo01");
+        Session instructor = login("demo_huongdan");
+
+        // List criteria allowed for authenticated users on both channels
+        assertParity("criteria list allowed for SINH_VIEN", true,
+                () -> trackingRest.criteria(bearer(student), 1L),
+                "TRACKING_CRITERIA_LIST", student, Map.of("roundId", 1L));
+
+        var validDrafts = List.of(
+                new TrackingStore.RubricCriterionDraft("Thái độ", new java.math.BigDecimal("10"), new java.math.BigDecimal("10"), 1),
+                new TrackingStore.RubricCriterionDraft("Kỹ năng", new java.math.BigDecimal("10"), new java.math.BigDecimal("20"), 2),
+                new TrackingStore.RubricCriterionDraft("Chuyên môn", new java.math.BigDecimal("10"), new java.math.BigDecimal("30"), 3),
+                new TrackingStore.RubricCriterionDraft("Sản phẩm", new java.math.BigDecimal("10"), new java.math.BigDecimal("40"), 4));
+        var validPayload = Map.of("roundId", 1L, "criteria", List.of(
+                Map.of("name", "Thái độ", "maxScore", 10, "weight", 10, "order", 1),
+                Map.of("name", "Kỹ năng", "maxScore", 10, "weight", 20, "order", 2),
+                Map.of("name", "Chuyên môn", "maxScore", 10, "weight", 30, "order", 3),
+                Map.of("name", "Sản phẩm", "maxScore", 10, "weight", 40, "order", 4)));
+
+        // Wrong roles denied identically
+        assertParity("saveCriteria denied for SINH_VIEN", false,
+                () -> trackingRest.saveCriteria(bearer(student), 1L, new TrackingApiController.CriteriaSaveRequest(validDrafts)),
+                "TRACKING_CRITERIA_SAVE", student, validPayload);
+        assertParity("saveCriteria denied for NGUOI_HUONG_DAN", false,
+                () -> trackingRest.saveCriteria(bearer(instructor), 1L, new TrackingApiController.CriteriaSaveRequest(validDrafts)),
+                "TRACKING_CRITERIA_SAVE", instructor, validPayload);
+
+        // Weight != 100 denied identically
+        var badDrafts = List.of(
+                new TrackingStore.RubricCriterionDraft("TC1", new java.math.BigDecimal("10"), new java.math.BigDecimal("50"), 1),
+                new TrackingStore.RubricCriterionDraft("TC2", new java.math.BigDecimal("10"), new java.math.BigDecimal("40"), 2));
+        var badPayload = Map.of("roundId", 1L, "criteria", List.of(
+                Map.of("name", "TC1", "maxScore", 10, "weight", 50, "order", 1),
+                Map.of("name", "TC2", "maxScore", 10, "weight", 40, "order", 2)));
+        assertParity("saveCriteria denied when weight != 100%", false,
+                () -> trackingRest.saveCriteria(bearer(clerk), 1L, new TrackingApiController.CriteriaSaveRequest(badDrafts)),
+                "TRACKING_CRITERIA_SAVE", clerk, badPayload);
+
+        // Valid 100% weight allowed identically
+        assertParity("saveCriteria allowed for GIAO_VU with 100%", true,
+                () -> trackingRest.saveCriteria(bearer(clerk), 1L, new TrackingApiController.CriteriaSaveRequest(validDrafts)),
+                "TRACKING_CRITERIA_SAVE", clerk, validPayload);
+    }
 }

@@ -398,6 +398,10 @@ final class DemoTrackingDao implements TrackingStore {
                                                                  List<RubricCriterionDraft> criteria)
             throws SQLException, BusinessException {
         requireRole(actorAccountId, "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
+        var round = baseStore.listPlanRounds(actorAccountId).stream()
+                .filter(r -> r.id() == roundId).findFirst()
+                .orElseThrow(() -> new BusinessException("Không có quyền cấu hình tiêu chí cho đợt thực tập này."));
+        baseStore.requireFacultyScope(actorAccountId, round.departmentId());
         boolean usedInScores = evaluations.stream()
                 .filter(e -> "CHAM_DIEM".equals(e.sheetType()) && dossiers.get(e.dossierId()).roundId() == roundId)
                 .anyMatch(e -> !e.rawScores().isEmpty());
