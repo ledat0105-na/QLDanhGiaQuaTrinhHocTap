@@ -26,6 +26,8 @@ final class TrackingWindow extends JFrame {
 
     private static final Set<String> CRITERIA_EDIT_ROLES = Set.of(
             "TRUONG_KHOA", "PHO_KHOA", "GIAO_VU", "NHAN_VIEN_DAO_TAO", "PHO_PHONG_DAO_TAO", "QUAN_TRI");
+    private static final Set<String> SCHEDULE_EDIT_ROLES = Set.of(
+            "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP", "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
 
     private final Session actor;
     private final UnifiedSocketClient socket;
@@ -48,6 +50,16 @@ final class TrackingWindow extends JFrame {
     private final JButton addCriterionBtn = new JButton("Thêm tiêu chí");
     private final JButton removeCriterionBtn = new JButton("Xóa dòng");
     private final JButton saveCriteriaBtn = new JButton("Lưu tiêu chí (tổng 100%)");
+
+    // Tab 2: Schedules
+    private final DefaultTableModel scheduleModel = new DefaultTableModel(
+            new String[]{"ID", "Từ ngày", "Đến ngày", "Nhiệm vụ", "Sản phẩm dự kiến", "Trạng thái", "Quá hạn"}, 0) {
+        @Override public boolean isCellEditable(int row, int col) { return false; }
+    };
+    private final JTable scheduleTable = new JTable(scheduleModel);
+    private final JButton addScheduleBtn = new JButton("Thêm lịch thực tập");
+    private final JButton updateScheduleBtn = new JButton("Cập nhật lịch");
+    private final JButton completeScheduleBtn = new JButton("Đánh dấu HOÀN THÀNH");
 
     private boolean loadingSelectors;
 
@@ -97,6 +109,7 @@ final class TrackingWindow extends JFrame {
         add(north, BorderLayout.NORTH);
 
         tabs.addTab("Tiêu chí chấm điểm", buildCriteriaTab());
+        tabs.addTab("Lịch thực tập", buildSchedulesTab());
         add(tabs, BorderLayout.CENTER);
 
         statusLabel.setOpaque(true);
@@ -242,6 +255,123 @@ final class TrackingWindow extends JFrame {
             loadingSelectors = false;
             loadCriteria();
         }
+        loadSchedules();
+    }
+
+    private JPanel buildSchedulesTab() {
+        var panel = new RoundedPanel(new BorderLayout(8, 8), UiTheme.SP_2);
+        UiTheme.styleTable(scheduleTable, 7, 8);
+        boolean canEdit = SCHEDULE_EDIT_ROLES.contains(actor.role());
+        UiTheme.stylePrimaryButton(addScheduleBtn);
+        UiTheme.styleSecondaryButton(updateScheduleBtn);
+        UiTheme.styleSuccessButton(completeScheduleBtn);
+        addScheduleBtn.setVisible(canEdit);
+        updateScheduleBtn.setVisible(canEdit);
+        completeScheduleBtn.setVisible(canEdit);
+
+        var top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        top.setOpaque(false);
+        top.add(addScheduleBtn);
+        top.add(updateScheduleBtn);
+        top.add(completeScheduleBtn);
+        panel.add(top, BorderLayout.NORTH);
+        var scroll = new JScrollPane(scheduleTable);
+        UiTheme.styleScroll(scroll);
+        panel.add(scroll, BorderLayout.CENTER);
+
+        addScheduleBtn.addActionListener(e -> openScheduleDialog(null));
+        updateScheduleBtn.addActionListener(e -> {
+            int row = scheduleTable.getSelectedRow();
+            if (row < 0) { UiDialog.warn(this, "Chưa chọn lịch", "Hãy chọn một dòng lịch thực tập."); return; }
+            openScheduleDialog(row);
+        });
+        completeScheduleBtn.addActionListener(e -> markScheduleCompleted());
+        return panel;
+    }
+
+    private void loadSchedules() {
+        long did = selectedDossierId();
+        if (did <= 0) { scheduleModel.setRowCount(0); return; }
+        work(() -> socket.send("TRACKING_SCHEDULES_LIST", actor.token(), Map.of("dossierId", did)).payload(), arr -> {
+            scheduleModel.setRowCount(0);
+            if (arr != null && arr.isArray()) {
+                for (JsonNode s : arr) {
+                    scheduleModel.addRow(new Object[]{
+                            s.path("id").asLong(),
+                            s.path("startDate").asText(),
+                            s.path("endDate").asText(),
+                            s.path("task").asText(),
+                            s.path("expectedDeliverable").asText(),
+                            s.path("status").asText(),
+                            s.path("overdue").asBoolean() ? "Quá hạn" : "Bình thường"
+                    });
+                }
+            }
+            statusLabel.setText("Đã tải " + scheduleModel.getRowCount() + " mốc lịch thực tập cho HS #" + did + ".");
+        });
+    }
+
+    private void openScheduleDialog(Integer editRow) {
+        long did = selectedDossierId();
+        if (did <= 0) { UiDialog.warn(this, "Thiếu hồ sơ", "Hãy chọn hồ sơ thực tập."); return; }
+        boolean editing = editRow != null;
+        var startField = new JTextField(editing ? Objects.toString(scheduleModel.getValueAt(editRow, 1), "") : java.time.LocalDate.now().toString());
+        var endField = new JTextField(editing ? Objects.toString(scheduleModel.getValueAt(editRow, 2), "") : java.time.LocalDate.now().plusDays(14).toString());
+        var taskField = new JTextField(editing ? Objects.toString(scheduleModel.getValueAt(editRow, 3), "") : "");
+        var deliverableField = new JTextField(editing ? Objects.toString(scheduleModel.getValueAt(editRow, 4), "") : "");
+        var statusBox = new JComboBox<>(new String[]{"DU_KIEN", "DANG_THUC_HIEN", "HOAN_THANH", "HUY"});
+        if (editing) statusBox.setSelectedItem(Objects.toString(scheduleModel.getValueAt(editRow, 5), "DANG_THUC_HIEN"));
+        else statusBox.setSelectedItem("DANG_THUC_HIEN");
+        UiTheme.styleInput(startField); UiTheme.styleInput(endField);
+        UiTheme.styleInput(taskField); UiTheme.styleInput(deliverableField);
+        UiTheme.styleCombo(statusBox);
+
+        var form = new JPanel();
+        form.setOpaque(false);
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.add(new vn.quanlythuctap.client.ui.LabeledField("Ngày bắt đầu (yyyy-MM-dd)", startField));
+        form.add(Box.createVerticalStrut(6));
+        form.add(new vn.quanlythuctap.client.ui.LabeledField("Ngày kết thúc (yyyy-MM-dd)", endField));
+        form.add(Box.createVerticalStrut(6));
+        form.add(new vn.quanlythuctap.client.ui.LabeledField("Nhiệm vụ thực tập", taskField));
+        form.add(Box.createVerticalStrut(6));
+        form.add(new vn.quanlythuctap.client.ui.LabeledField("Sản phẩm dự kiến", deliverableField));
+        form.add(Box.createVerticalStrut(6));
+        form.add(new vn.quanlythuctap.client.ui.LabeledField("Trạng thái", statusBox));
+        if (!UiDialog.form(this, editing ? "Cập nhật lịch thực tập" : "Thêm lịch thực tập", form, "Lưu lịch")) return;
+
+        var payload = new LinkedHashMap<String, Object>();
+        if (editing) payload.put("scheduleId", ((Number) scheduleModel.getValueAt(editRow, 0)).longValue());
+        else payload.put("dossierId", did);
+        payload.put("startDate", startField.getText().trim());
+        payload.put("endDate", endField.getText().trim());
+        payload.put("task", taskField.getText().trim());
+        payload.put("expectedDeliverable", deliverableField.getText().trim());
+        payload.put("status", statusBox.getSelectedItem());
+        String action = editing ? "TRACKING_SCHEDULE_UPDATE" : "TRACKING_SCHEDULE_CREATE";
+        work(() -> socket.send(action, actor.token(), payload).payload(), saved -> {
+            statusLabel.setText(editing ? "Đã cập nhật lịch thực tập." : "Đã thêm lịch thực tập mới.");
+            loadSchedules();
+            onChanged.run();
+        });
+    }
+
+    private void markScheduleCompleted() {
+        int row = scheduleTable.getSelectedRow();
+        if (row < 0) { UiDialog.warn(this, "Chưa chọn lịch", "Hãy chọn mốc lịch cần đánh dấu HOÀN THÀNH."); return; }
+        var payload = Map.of(
+                "scheduleId", ((Number) scheduleModel.getValueAt(row, 0)).longValue(),
+                "startDate", Objects.toString(scheduleModel.getValueAt(row, 1), ""),
+                "endDate", Objects.toString(scheduleModel.getValueAt(row, 2), ""),
+                "task", Objects.toString(scheduleModel.getValueAt(row, 3), ""),
+                "expectedDeliverable", Objects.toString(scheduleModel.getValueAt(row, 4), ""),
+                "status", "HOAN_THANH"
+        );
+        work(() -> socket.send("TRACKING_SCHEDULE_UPDATE", actor.token(), payload).payload(), saved -> {
+            statusLabel.setText("Đã cập nhật lịch thực tập sang HOAN_THANH.");
+            loadSchedules();
+            onChanged.run();
+        });
     }
 
     private void loadCriteria() {

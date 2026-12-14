@@ -767,4 +767,98 @@ abstract class StoreContractTestBase {
         JsonNode listed = ok("TRACKING_CRITERIA_LIST", clerk.token(), Map.of("roundId", rd.roundId()));
         assertThat(listed.size()).isEqualTo(4);
     }
+
+    protected record PracticingSetup(long roundId, long dossierId, Session unitRep, Session manager, Session instructor) {}
+
+    protected PracticingSetup createPracticingDossierWithOutline(String tag, Session clerk, Session pdt, Session deputyPdt,
+                                                                 Session ctsv, Session deputyCtsv, Session deputyHead,
+                                                                 Session head, Session gv, Session office, Session student) throws Exception {
+        var rd = createOpenRoundAndSubmittedDossier(clerk, deputyHead, head, pdt, student, tag);
+        advanceDossierToLetterIssued(rd.dossierId(), clerk, pdt, deputyPdt, ctsv, deputyCtsv, deputyHead, head, gv, office);
+        ok("WF_DOSSIER_INTAKE", clerk.token(), Map.of("dossierId", rd.dossierId()));
+        Session unitRep = loginUnitRep(rd.orgId());
+        JsonNode contacts = ok("WF_UNIT_CONTACTS", unitRep.token(), Map.of("dossierId", rd.dossierId()));
+        long managerId = contacts.get(0).path("accountId").asLong();
+        long instructorId = contacts.get(0).path("accountId").asLong();
+        String managerUser = "demo_quanlytt";
+        String instructorUser = "demo_huongdan";
+        for (JsonNode c : contacts) {
+            if ("NGUOI_QUAN_LY_THUC_TAP".equals(c.path("role").asText())) {
+                managerId = c.path("accountId").asLong();
+                long mId = managerId;
+                managerUser = store().listManagedAccounts().stream().filter(a -> a.id() == mId)
+                        .map(WorkflowStore.ManagedAccount::username).findFirst().orElse("demo_quanlytt");
+            }
+            if ("NGUOI_HUONG_DAN".equals(c.path("role").asText())) {
+                instructorId = c.path("accountId").asLong();
+                long iId = instructorId;
+                instructorUser = store().listManagedAccounts().stream().filter(a -> a.id() == iId)
+                        .map(WorkflowStore.ManagedAccount::username).findFirst().orElse("demo_huongdan");
+            }
+        }
+        Session manager = login(managerUser, "Demo@12345");
+        Session instructor = login(instructorUser, "Demo@12345");
+        ok("WF_DOSSIER_UNIT_DECISION", unitRep.token(), Map.of(
+                "dossierId", rd.dossierId(), "accepted", true, "reason", "Tiếp nhận thực tập",
+                "managerAccountId", managerId, "instructorAccountId", instructorId,
+                "startDate", LocalDate.now().toString(), "endDate", LocalDate.now().plusDays(60).toString(),
+                "location", "Phòng kỹ thuật", "rules", "Tuân thủ nội quy"));
+        JsonNode outline = ok("DOC_CREATE", student.token(), Map.of("dossierId", rd.dossierId(), "draft", Map.of(
+                "type", "DE_CUONG", "title", "Đề cương " + tag, "objectives", "Mục tiêu",
+                "content", "Nội dung", "expectedResults", "Sản phẩm", "recipient", "")));
+        int rev = outline.path("revision").asInt();
+        ok("DOC_SUBMIT", student.token(), Map.of("dossierId", rd.dossierId(), "type", "DE_CUONG", "revision", rev, "detail", ""));
+        for (Session signer : List.of(student, ctsv, instructor)) {
+            ok("DOC_SIGN", signer.token(), Map.of("dossierId", rd.dossierId(), "type", "DE_CUONG", "revision", rev, "detail", ""));
+        }
+        return new PracticingSetup(rd.roundId(), rd.dossierId(), unitRep, manager, instructor);
+    }
+
+    @Test
+    void phase5Step5SchedulesViaSocket() throws Exception {
+        Session clerk = login("demo_giaovu", "Demo@12345");
+        Session pdt = login("demo_pdt", "Demo@12345");
+        Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
+        Session ctsv = login("demo_ctsv", "Demo@12345");
+        Session deputyCtsv = login("demo_phophongctsv", "Demo@12345");
+        Session deputyHead = login("demo_phokhoa", "Demo@12345");
+        Session head = login("demo_truongkhoa", "Demo@12345");
+        Session gv = login("demo_gv", "Demo@12345");
+        Session office = login("demo_hanhchinh", "Demo@12345");
+        Session student = login("demo01", "Demo@12345");
+
+        // Out-of-order: cannot create schedule on a CHO_DUYET dossier
+        var early = createOpenRoundAndSubmittedDossier(clerk, deputyHead, head, pdt, student, "P5-S5-EARLY");
+        fail("TRACKING_SCHEDULE_CREATE", gv.token(), Map.of(
+                "dossierId", early.dossierId(), "startDate", LocalDate.now().toString(),
+                "endDate", LocalDate.now().plusDays(7).toString(), "task", "Nhảy cóc", "status", "DANG_THUC_HIEN"));
+
+        var setup = createPracticingDossierWithOutline("P5-S5", clerk, pdt, deputyPdt, ctsv, deputyCtsv, deputyHead, head, gv, office, student);
+
+        // Wrong role (student) rejected
+        fail("TRACKING_SCHEDULE_CREATE", student.token(), Map.of(
+                "dossierId", setup.dossierId(), "startDate", LocalDate.now().toString(),
+                "endDate", LocalDate.now().plusDays(7).toString(), "task", "SV tự tạo", "status", "DANG_THUC_HIEN"));
+
+        // Manager creates schedule -> lists -> updates to HOAN_THANH
+        JsonNode created = ok("TRACKING_SCHEDULE_CREATE", setup.manager().token(), Map.of(
+                "dossierId", setup.dossierId(),
+                "startDate", LocalDate.now().toString(),
+                "endDate", LocalDate.now().plusDays(14).toString(),
+                "task", "Xây dựng module socket Phase 5",
+                "expectedDeliverable", "Mã nguồn và bộ test",
+                "status", "DANG_THUC_HIEN"));
+        long scheduleId = created.path("id").asLong();
+        assertThat(scheduleId).isPositive();
+        assertThat(ok("TRACKING_SCHEDULES_LIST", setup.manager().token(), Map.of("dossierId", setup.dossierId())).size()).isEqualTo(1);
+
+        JsonNode completed = ok("TRACKING_SCHEDULE_UPDATE", setup.manager().token(), Map.of(
+                "scheduleId", scheduleId,
+                "startDate", LocalDate.now().toString(),
+                "endDate", LocalDate.now().plusDays(14).toString(),
+                "task", "Xây dựng module socket Phase 5",
+                "expectedDeliverable", "Mã nguồn và bộ test",
+                "status", "HOAN_THANH"));
+        assertThat(completed.path("status").asText()).isEqualTo("HOAN_THANH");
+    }
 }

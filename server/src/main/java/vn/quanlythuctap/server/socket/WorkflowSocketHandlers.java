@@ -156,6 +156,9 @@ final class WorkflowSocketHandlers {
             case "TRACKING_ACADEMIC_RECORD" -> trackingAcademicRecord(actor, payload);
             case "TRACKING_CRITERIA_LIST" -> tracking.listRubricCriteria(actor.accountId(), reqPositiveLong(payload, "roundId", "Mã đợt"));
             case "TRACKING_CRITERIA_SAVE" -> saveRubricCriteria(actor, payload);
+            case "TRACKING_SCHEDULES_LIST" -> tracking.listSchedules(actor.accountId(), reqPositiveLong(payload, "dossierId", "Mã hồ sơ"));
+            case "TRACKING_SCHEDULE_CREATE" -> createSchedule(actor, payload);
+            case "TRACKING_SCHEDULE_UPDATE" -> updateSchedule(actor, payload);
             case "ACCOUNT_LIST" -> { requireRole(actor, "QUAN_TRI"); yield store.listManagedAccounts(); }
             case "ACCOUNT_CREATE" -> createAccount(actor, payload);
             case "ACCOUNT_UPDATE" -> updateAccount(actor, payload);
@@ -357,6 +360,40 @@ final class WorkflowSocketHandlers {
             idx++;
         }
         return tracking.saveRubricCriteria(actor.accountId(), roundId, clean);
+    }
+
+    private Object createSchedule(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP",
+                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        return tracking.createSchedule(actor.accountId(), dossierId, parseScheduleDraft(payload));
+    }
+
+    private Object updateSchedule(Session actor, JsonNode payload) throws Exception {
+        requireRole(actor, "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP",
+                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
+        long scheduleId = reqPositiveLong(payload, "scheduleId", "Mã lịch thực tập");
+        return tracking.updateSchedule(actor.accountId(), scheduleId, parseScheduleDraft(payload));
+    }
+
+    private static TrackingStore.ScheduleDraft parseScheduleDraft(JsonNode payload) {
+        LocalDate start = parseOptDate(payload, "startDate");
+        LocalDate end = parseOptDate(payload, "endDate");
+        String task = optText(payload, "task");
+        if (start == null || end == null || blank(task)) {
+            throw new IllegalArgumentException("Cần nhập ngày bắt đầu, ngày kết thúc và nhiệm vụ thực tập.");
+        }
+        if (end.isBefore(start)) {
+            throw new IllegalArgumentException("Ngày kết thúc mốc lịch không được trước ngày bắt đầu.");
+        }
+        String cleanTask = task.trim();
+        if (cleanTask.length() > 500) throw new IllegalArgumentException("Nhiệm vụ tối đa 500 ký tự.");
+        String deliverable = optText(payload, "expectedDeliverable");
+        String cleanDeliverable = deliverable == null ? "" : deliverable.trim();
+        if (cleanDeliverable.length() > 500) throw new IllegalArgumentException("Sản phẩm dự kiến tối đa 500 ký tự.");
+        String status = optText(payload, "status");
+        String cleanStatus = blank(status) ? "DU_KIEN" : status.trim();
+        return new TrackingStore.ScheduleDraft(start, end, cleanTask, cleanDeliverable, cleanStatus);
     }
 
     private static java.math.BigDecimal parseDecimal(JsonNode node, String label) {
