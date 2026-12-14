@@ -274,4 +274,55 @@ class Phase5RestSocketParityTest {
                 () -> trackingRest.saveCriteria(bearer(clerk), 1L, new TrackingApiController.CriteriaSaveRequest(validDrafts)),
                 "TRACKING_CRITERIA_SAVE", clerk, validPayload);
     }
+
+    private long createPracticingWithOutline(long studentId) throws Exception {
+        long id = vn.quanlythuctap.server.model.DemoWorkflowScenario.practicing(store, studentId, 11L);
+        vn.quanlythuctap.server.model.DemoWorkflowScenario.outline(store, id, studentId);
+        return id;
+    }
+
+    @Test
+    void step25SchedulesParity() throws Exception {
+        Session student = login("demo01");
+        Session otherStudent = login("demo03");
+        Session manager = login("demo_quanlytt");
+        long dossierId = createPracticingWithOutline(1L);
+
+        // Wrong role & other student denied identically
+        assertParity("schedules list denied for other SINH_VIEN", false,
+                () -> trackingRest.schedules(bearer(otherStudent), dossierId),
+                "TRACKING_SCHEDULES_LIST", otherStudent, Map.of("dossierId", dossierId));
+        assertParity("createSchedule denied for SINH_VIEN", false,
+                () -> trackingRest.createSchedule(bearer(student), dossierId,
+                        new TrackingApiController.ScheduleRequest(LocalDate.now(), LocalDate.now().plusDays(5), "SV tạo", "SP", "DANG_THUC_HIEN")),
+                "TRACKING_SCHEDULE_CREATE", student, Map.of("dossierId", dossierId, "startDate", LocalDate.now().toString(),
+                        "endDate", LocalDate.now().plusDays(5).toString(), "task", "SV tạo", "expectedDeliverable", "SP", "status", "DANG_THUC_HIEN"));
+        // Inverted dates denied identically
+        assertParity("createSchedule denied for endDate < startDate", false,
+                () -> trackingRest.createSchedule(bearer(manager), dossierId,
+                        new TrackingApiController.ScheduleRequest(LocalDate.now().plusDays(5), LocalDate.now(), "Ngày ngược", "SP", "DANG_THUC_HIEN")),
+                "TRACKING_SCHEDULE_CREATE", manager, Map.of("dossierId", dossierId, "startDate", LocalDate.now().plusDays(5).toString(),
+                        "endDate", LocalDate.now().toString(), "task", "Ngày ngược", "expectedDeliverable", "SP", "status", "DANG_THUC_HIEN"));
+
+        // Valid create & update allowed on both channels
+        var restSched = trackingRest.createSchedule(bearer(manager), dossierId,
+                new TrackingApiController.ScheduleRequest(LocalDate.now(), LocalDate.now().plusDays(7), "Nhiệm vụ REST", "SP", "DANG_THUC_HIEN"));
+        var sockResp = dispatcher.dispatch("parity", "127.0.0.1", Request.of("TRACKING_SCHEDULE_CREATE", manager.token(),
+                Map.of("dossierId", dossierId, "startDate", LocalDate.now().toString(), "endDate", LocalDate.now().plusDays(7).toString(),
+                        "task", "Nhiệm vụ Socket", "expectedDeliverable", "SP", "status", "DANG_THUC_HIEN")));
+        assertThat(restSched.id()).isPositive();
+        assertThat(sockResp.success()).isTrue();
+        long sockSchedId = sockResp.payload().path("id").asLong();
+
+        assertParity("updateSchedule denied for SINH_VIEN", false,
+                () -> trackingRest.updateSchedule(bearer(student), restSched.id(),
+                        new TrackingApiController.ScheduleRequest(LocalDate.now(), LocalDate.now().plusDays(7), "SV sửa", "SP", "HOAN_THANH")),
+                "TRACKING_SCHEDULE_UPDATE", student, Map.of("scheduleId", sockSchedId, "startDate", LocalDate.now().toString(),
+                        "endDate", LocalDate.now().plusDays(7).toString(), "task", "SV sửa", "expectedDeliverable", "SP", "status", "HOAN_THANH"));
+        assertParity("updateSchedule HOAN_THANH allowed for manager", true,
+                () -> trackingRest.updateSchedule(bearer(manager), restSched.id(),
+                        new TrackingApiController.ScheduleRequest(LocalDate.now(), LocalDate.now().plusDays(7), "Nhiệm vụ REST", "SP", "HOAN_THANH")),
+                "TRACKING_SCHEDULE_UPDATE", manager, Map.of("scheduleId", sockSchedId, "startDate", LocalDate.now().toString(),
+                        "endDate", LocalDate.now().plusDays(7).toString(), "task", "Nhiệm vụ Socket", "expectedDeliverable", "SP", "status", "HOAN_THANH"));
+    }
 }

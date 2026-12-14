@@ -936,8 +936,18 @@ abstract class StoreContractTestBase {
         return new PracticingSetup(rd.roundId(), rd.dossierId(), unitRep, manager, instructor);
     }
 
+    protected Session createUnassignedUnitRole(Session admin, long unitId, String role) throws Exception {
+        long suffix = System.nanoTime() % 100_000;
+        String user = "unassigned_" + role.toLowerCase() + "_" + suffix;
+        ok("ACCOUNT_CREATE", admin.token(), Map.of(
+                "username", user, "password", "ContractPass1", "fullName", "Chưa phân công " + role,
+                "email", user + "@example.invalid", "role", role, "internshipUnitId", unitId));
+        return login(user, "ContractPass1");
+    }
+
     @Test
     void phase5Step5SchedulesViaSocket() throws Exception {
+        Session admin = login("demo_admin", "Demo@12345");
         Session clerk = login("demo_giaovu", "Demo@12345");
         Session pdt = login("demo_pdt", "Demo@12345");
         Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
@@ -962,18 +972,36 @@ abstract class StoreContractTestBase {
                 "dossierId", setup.dossierId(), "startDate", LocalDate.now().toString(),
                 "endDate", LocalDate.now().plusDays(7).toString(), "task", "SV tự tạo", "status", "DANG_THUC_HIEN"));
 
-        // Manager creates schedule -> lists -> updates to HOAN_THANH
-        JsonNode created = ok("TRACKING_SCHEDULE_CREATE", setup.manager().token(), Map.of(
+        // Same role (NGUOI_QUAN_LY_THUC_TAP) NOT assigned to this dossier must be rejected
+        Session unassignedManager = createUnassignedUnitRole(admin, 1L, "NGUOI_QUAN_LY_THUC_TAP");
+        fail("TRACKING_SCHEDULE_CREATE", unassignedManager.token(), Map.of(
+                "dossierId", setup.dossierId(), "startDate", LocalDate.now().toString(),
+                "endDate", LocalDate.now().plusDays(7).toString(), "task", "Không được phân công", "status", "DANG_THUC_HIEN"));
+
+        // Manager creates schedule with idempotency check -> replay does NOT create a duplicate row
+        var createPayload = Map.of(
                 "dossierId", setup.dossierId(),
                 "startDate", LocalDate.now().toString(),
                 "endDate", LocalDate.now().plusDays(14).toString(),
                 "task", "Xây dựng module socket Phase 5",
                 "expectedDeliverable", "Mã nguồn và bộ test",
-                "status", "DANG_THUC_HIEN"));
-        long scheduleId = created.path("id").asLong();
+                "status", "DANG_THUC_HIEN");
+        String idemCreate = "idem-s5-create-" + System.nanoTime();
+        JsonNode created1 = okWithReqId(idemCreate, "TRACKING_SCHEDULE_CREATE", setup.manager().token(), createPayload);
+        JsonNode created2 = okWithReqId(idemCreate, "TRACKING_SCHEDULE_CREATE", setup.manager().token(), createPayload);
+        long scheduleId = created1.path("id").asLong();
         assertThat(scheduleId).isPositive();
+        assertThat(created2.path("id").asLong()).isEqualTo(scheduleId);
         assertThat(ok("TRACKING_SCHEDULES_LIST", setup.manager().token(), Map.of("dossierId", setup.dossierId())).size()).isEqualTo(1);
 
+        // Unassigned manager cannot update schedule
+        fail("TRACKING_SCHEDULE_UPDATE", unassignedManager.token(), Map.of(
+                "scheduleId", scheduleId, "startDate", LocalDate.now().toString(),
+                "endDate", LocalDate.now().plusDays(14).toString(),
+                "task", "Xây dựng module socket Phase 5", "expectedDeliverable", "Mã nguồn và bộ test",
+                "status", "HOAN_THANH"));
+
+        // Assigned manager updates to HOAN_THANH
         JsonNode completed = ok("TRACKING_SCHEDULE_UPDATE", setup.manager().token(), Map.of(
                 "scheduleId", scheduleId,
                 "startDate", LocalDate.now().toString(),

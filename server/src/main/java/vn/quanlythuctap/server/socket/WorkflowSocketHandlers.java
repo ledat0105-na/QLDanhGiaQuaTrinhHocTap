@@ -308,37 +308,13 @@ final class WorkflowSocketHandlers {
     }
 
     private Object createSchedule(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP",
-                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
-        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
-        return tracking.createSchedule(actor.accountId(), dossierId, parseScheduleDraft(payload));
+        var input = Phase5SocketPolicy.validateScheduleCreate(actor, payload);
+        return tracking.createSchedule(actor.accountId(), input.dossierId(), input.draft());
     }
 
     private Object updateSchedule(Session actor, JsonNode payload) throws Exception {
-        requireRole(actor, "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP",
-                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
-        long scheduleId = reqPositiveLong(payload, "scheduleId", "Mã lịch thực tập");
-        return tracking.updateSchedule(actor.accountId(), scheduleId, parseScheduleDraft(payload));
-    }
-
-    private static TrackingStore.ScheduleDraft parseScheduleDraft(JsonNode payload) {
-        LocalDate start = parseOptDate(payload, "startDate");
-        LocalDate end = parseOptDate(payload, "endDate");
-        String task = optText(payload, "task");
-        if (start == null || end == null || blank(task)) {
-            throw new IllegalArgumentException("Cần nhập ngày bắt đầu, ngày kết thúc và nhiệm vụ thực tập.");
-        }
-        if (end.isBefore(start)) {
-            throw new IllegalArgumentException("Ngày kết thúc mốc lịch không được trước ngày bắt đầu.");
-        }
-        String cleanTask = task.trim();
-        if (cleanTask.length() > 500) throw new IllegalArgumentException("Nhiệm vụ tối đa 500 ký tự.");
-        String deliverable = optText(payload, "expectedDeliverable");
-        String cleanDeliverable = deliverable == null ? "" : deliverable.trim();
-        if (cleanDeliverable.length() > 500) throw new IllegalArgumentException("Sản phẩm dự kiến tối đa 500 ký tự.");
-        String status = optText(payload, "status");
-        String cleanStatus = blank(status) ? "DU_KIEN" : status.trim();
-        return new TrackingStore.ScheduleDraft(start, end, cleanTask, cleanDeliverable, cleanStatus);
+        var input = Phase5SocketPolicy.validateScheduleUpdate(actor, payload);
+        return tracking.updateSchedule(actor.accountId(), input.scheduleId(), input.draft());
     }
 
     private Object createLog(Session actor, JsonNode payload) throws Exception {

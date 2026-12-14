@@ -122,6 +122,45 @@ final class Phase5SocketPolicy {
         return new CriteriaSaveInput(roundId, clean);
     }
 
+    // --- Step 2.5: Internship schedules ---
+
+    record ScheduleCreateInput(long dossierId, vn.quanlythuctap.server.theodoi.TrackingStore.ScheduleDraft draft) {}
+    record ScheduleUpdateInput(long scheduleId, vn.quanlythuctap.server.theodoi.TrackingStore.ScheduleDraft draft) {}
+
+    static ScheduleCreateInput validateScheduleCreate(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP",
+                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
+        long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
+        return new ScheduleCreateInput(dossierId, parseScheduleDraft(payload));
+    }
+
+    static ScheduleUpdateInput validateScheduleUpdate(Session actor, JsonNode payload) throws BusinessException {
+        requireRole(actor, "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP",
+                "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
+        long scheduleId = reqPositiveLong(payload, "scheduleId", "Mã lịch thực tập");
+        return new ScheduleUpdateInput(scheduleId, parseScheduleDraft(payload));
+    }
+
+    private static vn.quanlythuctap.server.theodoi.TrackingStore.ScheduleDraft parseScheduleDraft(JsonNode payload) {
+        LocalDate start = parseOptDate(payload, "startDate");
+        LocalDate end = parseOptDate(payload, "endDate");
+        String task = optText(payload, "task");
+        if (start == null || end == null || blank(task)) {
+            throw new IllegalArgumentException("Cần nhập ngày bắt đầu, ngày kết thúc và nhiệm vụ thực tập.");
+        }
+        if (end.isBefore(start)) {
+            throw new IllegalArgumentException("Ngày kết thúc mốc lịch không được trước ngày bắt đầu.");
+        }
+        String cleanTask = task.trim();
+        if (cleanTask.length() > 500) throw new IllegalArgumentException("Nhiệm vụ tối đa 500 ký tự.");
+        String deliverable = optText(payload, "expectedDeliverable");
+        String cleanDeliverable = deliverable == null ? "" : deliverable.trim();
+        if (cleanDeliverable.length() > 500) throw new IllegalArgumentException("Sản phẩm dự kiến tối đa 500 ký tự.");
+        String status = optText(payload, "status");
+        String cleanStatus = blank(status) ? "DU_KIEN" : status.trim();
+        return new vn.quanlythuctap.server.theodoi.TrackingStore.ScheduleDraft(start, end, cleanTask, cleanDeliverable, cleanStatus);
+    }
+
     // --- Shared primitives ---
 
     static void requireRole(Session actor, String... allowed) throws BusinessException {
