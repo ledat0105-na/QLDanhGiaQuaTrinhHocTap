@@ -281,20 +281,21 @@ Tài liệu này ghi lại kết quả **thật** của từng giai đoạn (ch�
 - Mọi action socket mới đều gọi lại trực tiếp `WorkflowStore` / `TrackingStore` hiện có, không nhân đôi nghiệp vụ.
 
 ### Commits (mỗi bước một commit)
-- `bab79e1` `docs(phase5): add REST vs Socket vs Swing coverage audit` (`docs/PHASE5_COVERAGE.md`)
-- `3ae787b` `feat(phase5): add advisor assignment socket action and Swing UI` (`WF_ADVISORS`, `WF_DOSSIER_ASSIGN_ADVISOR` + `WorkflowWindow`)
-- `47769f6` `feat(phase5): add dossier intake socket action and Swing UI` (`WF_DOSSIER_INTAKE` + `WorkflowWindow`)
-- `f78d1d5` `feat(phase5): add host unit decision socket action and Swing UI` (`WF_UNIT_CONTACTS`, `WF_DOSSIER_UNIT_DECISION` + `WorkflowWindow`)
-- `92555d6` `feat(phase5): add rubric criteria socket actions and TrackingWindow` (`TRACKING_CRITERIA_LIST`, `TRACKING_CRITERIA_SAVE` + `TrackingWindow`, tổng trọng số = 100%)
-- `777906e` `feat(phase5): add schedule create/update socket actions and TrackingWindow tab` (`TRACKING_SCHEDULES_LIST`, `TRACKING_SCHEDULE_CREATE`, `TRACKING_SCHEDULE_UPDATE` + tab Lịch thực tập)
-- `0585292` `feat(phase5): add logs and attendance socket actions and TrackingWindow tab` (`TRACKING_LOGS_LIST`, `TRACKING_LOG_CREATE`, `TRACKING_LOG_UPDATE`, `TRACKING_LOG_CONFIRM` + tab Nhật ký & Chuyên cần kèm tải minh chứng `9443`)
-- `30871c5` `feat(phase5): add comment and score sheet socket actions and TrackingWindow tab` (`TRACKING_EVALUATIONS_GET`, `TRACKING_COMMENT_SAVE`, `TRACKING_SCORE_SAVE` + tab Đánh giá, phân biệt ô điểm trống ≠ `0`)
-- `fef1f99` `docs,test(phase5): add DEMO_SCRIPT_PHASE5.md and full E2E DemoStore socket smoke test` (`docs/DEMO_SCRIPT_PHASE5.md`, `Phase5EndToEndSocketSmokeTest`)
+- `bab79e1` / `50592c2`: đối chiếu 10 bước Giai đoạn 5 & mục "Kiểm tra quyền lặp lại ở socket" (`docs/PHASE5_COVERAGE.md`)
+- `3ae787b` / `8268b75`: Bước 2.1 — Phân công GVHD (`WF_ADVISORS`, `WF_DOSSIER_ASSIGN_ADVISOR` + `Phase5SocketPolicy` + `WorkflowWindow` `SwingErrorMessages` + test Demo/MySQL/khác Khoa/idempotency/REST parity)
+- `47769f6` / `1a2fce2`: Bước 2.2 — Tiếp nhận hồ sơ (`WF_DOSSIER_INTAKE` + `Phase5SocketPolicy` + `WorkflowWindow` + test Demo/MySQL/khác Khoa/thứ tự trạng thái/idempotency/REST parity)
+- `f78d1d5` / `b01fb4d`: Bước 2.3 — Đơn vị phản hồi tiếp nhận & phân công Quản lý/Hướng dẫn (`WF_UNIT_CONTACTS`, `WF_DOSSIER_UNIT_DECISION` + `Phase5SocketPolicy` + `WorkflowWindow` + test Demo/MySQL/khác đơn vị/idempotency/REST parity)
+- `92555d6` / `3e10dc4`: Bước 2.4 — Cấu hình tiêu chí chấm điểm (`TRACKING_CRITERIA_LIST`, `TRACKING_CRITERIA_SAVE` + `Phase5SocketPolicy` + `TrackingWindow` `SwingErrorMessages` + sửa lỗi thiếu kiểm tra phạm vi Khoa trong `DemoTrackingDao.saveRubricCriteria` + test Demo/MySQL/khác Khoa/trọng số 100%/chống trùng/REST parity)
+- `777906e` / `82d4f47`: Bước 2.5 — Lập lịch thực tập & cập nhật `HOAN_THANH` (`TRACKING_SCHEDULES_LIST`, `TRACKING_SCHEDULE_CREATE`, `TRACKING_SCHEDULE_UPDATE` + `Phase5SocketPolicy` + tab Lịch thực tập + test Demo/MySQL/chưa phân công/thứ tự/idempotency/REST parity)
+- `0585292` / `ab07d01`: Bước 2.6 — Ghi nhật ký kèm minh chứng `9443` & xác nhận chuyên cần (`TRACKING_LOGS_LIST`, `TRACKING_LOG_CREATE`, `TRACKING_LOG_UPDATE`, `TRACKING_LOG_CONFIRM` + `Phase5SocketPolicy` + tab Nhật ký & Chuyên cần + test Demo/MySQL/SV khác/HD chưa phân công/chống trùng/REST parity)
+- `30871c5` / `48f2881`: Bước 2.7 — Phiếu nhận xét & Phiếu điểm phân biệt ô trống ≠ `0` (`TRACKING_EVALUATIONS_GET`, `TRACKING_COMMENT_SAVE`, `TRACKING_SCORE_SAVE` + `Phase5SocketPolicy` + tab Đánh giá + test Demo/MySQL/chưa phân công/chống trùng/REST parity + Swing UI smoke `Phase5TrackingUiSmokeTest`)
+- `fef1f99` / `075a575`: Kịch bản demo [DEMO_SCRIPT_PHASE5.md](DEMO_SCRIPT_PHASE5.md) (đối chiếu tài khoản thật trong `DemoStore` & `V100__demo_seed.sql`), smoke E2E `Phase5EndToEndSocketSmokeTest` (kèm kiểm chứng `AUDIT_LOG_LIST` không lộ mật khẩu/token), và cập nhật [CLIENT_CHANNEL_INVENTORY.md](CLIENT_CHANNEL_INVENTORY.md) & [CHANNEL_CONSOLIDATION.md](CHANNEL_CONSOLIDATION.md) kèm bảng độ phủ Swing cho toàn bộ Giai đoạn 1–7.
+- `e8453c7`: Ổn định thứ tự đơn vị #1 trong `StoreContractTestBase.createOtherUnitRep` khi chạy toàn bộ 26 contract test cùng container MySQL 8.
 
-### Kết quả kiểm chứng thật (tách bạch Demo vs MySQL/Docker)
-| Lệnh | Kết quả thật |
-|---|---|
-| `.\gradlew.bat :server:test --tests "*StoreContractTest*" --console=plain` | **DemoStoreContractTest: 13/13 PASSED** (gồm 7/7 contract test Giai đoạn 5: RBAC, phạm vi, thứ tự trạng thái, tổng trọng số = 100%, ô trống ≠ 0); **MysqlStoreContractTest: SKIPPED** (Docker Desktop chưa chạy) |
-| `.\gradlew.bat :server:test --tests "*Phase5EndToEndSocketSmokeTest*" --console=plain` | **1/1 PASSED** (trọn chuỗi 15 bước từ tạo đợt → phân công GVHD → duyệt → văn bản → tiếp nhận → đơn vị chấp nhận → đề cương → tiêu chí → lịch → nhật ký/minh chứng → chuyên cần → 2 phiếu → hoàn thành lịch → công nhận & ghi nhận `7.60` `DAT` qua TCP Socket `9443`) |
-| `.\gradlew.bat :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | **2/2 PASSED** (`BUILD SUCCESSFUL`) |
-| `.\gradlew.bat clean build --console=plain` | **BLOCKED bởi Docker Desktop chưa chạy**: `:client:build` (`FriendlyErrorUiSmokeTest` 1/1 PASS), `:common:build` PASS, `:server:test` **69/69 test không cần Docker PASSED**, 18 test MySQL Testcontainers SKIPPED, 2 test MySQL (`DbConnectionPoolTest`, `SessionManagementTest.mysqlJdbcSessionStoreListsAndRevokesByShortId`) FAILED do không tìm thấy Docker daemon; **CHƯA push**, đã ghi chi tiết tại [docs/BLOCKED.md](BLOCKED.md). |
+### Kết quả kiểm chứng thật (HOÀN TẤT 100%)
+| Lệnh | Exit | Kết quả thật |
+|---|---:|---|
+| `.\gradlew.bat clean build :client:academicWindowsUiSmoke :client:roleUiRbacSmoke --console=plain` | 0 | **`BUILD SUCCESSFUL in 9m 31s`** — **96/96 `:server:test` PASSED** (0 failed, 0 skipped; gồm **13/13 `MysqlStoreContractTest`** trên MySQL 8.0.40 thật, **13/13 `DemoStoreContractTest`**, **7/7 `Phase5RestSocketParityTest`**, **1/1 `Phase5EndToEndSocketSmokeTest`**, `DbConnectionPoolTest`, `MysqlIntegrationTest` 2/2, `MysqlBackupRestoreTest`, `AuditLogServiceTest` 2/2, `SessionManagementTest` 2/2) + **2/2 `:client:test` PASSED** (`FriendlyErrorUiSmokeTest`, `Phase5TrackingUiSmokeTest`) + **2/2 Swing UI smokes PASSED** (`academicWindowsUiSmoke`, `roleUiRbacSmoke`). |
+| JaCoCo LINE coverage (`server/build/reports/jacoco/test/jacocoTestReport.xml`) | 0 | **67.9%** (`7,477 / 11,009` dòng — tăng từ 65.0%) |
+| `docker compose build` + `up -d` + `SocketHealthCheck 127.0.0.1 9443` (TLS ngoài container) + `docker compose down -v` | 0 | `mysql:8.0.40` (`healthy`) + `app` (`healthy`, chỉ mở `0.0.0.0:9443->9443/tcp`), **`EXTERNAL_TLS_HEALTHCHECK_EXIT=0`**, dọn sạch container/volume tạm & không chạm container sẵn có. |
+| `git diff --stat 1cd041b..HEAD -- server/src/main/resources/static server/src/main/java/vn/quanlythuctap/server/controller` | 0 | **EMPTY (0 files changed)** |
