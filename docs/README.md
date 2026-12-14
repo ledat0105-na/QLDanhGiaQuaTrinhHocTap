@@ -8,9 +8,12 @@ Tất cả tài liệu báo cáo lịch sử được **giữ nguyên, không x�
 
 | Tài liệu | Nội dung chính | Trạng thái |
 |---|---|---|
-| [PROGRESS.md](PROGRESS.md) | Tiến độ & kết quả kiểm thử thật theo từng giai đoạn nâng cấp (GĐ0 → GĐ5) trên nhánh `upgrade/quality` | **Đang hiệu lực** |
+| [PROGRESS.md](PROGRESS.md) | Tiến độ & kết quả kiểm thử thật theo từng đợt nâng cấp (`upgrade/quality`, `upgrade/auth-hardening`, `fix/legacy-smokes`) | **Đang hiệu lực** |
+| [AUTH_HARDENING.md](AUTH_HARDENING.md) | Chính sách mật khẩu, `V10__auth_hardening.sql`, làm chậm phân tán, phục hồi quản trị cục bộ & khoảng hở REST | **Đang hiệu lực** |
+| [PHASE5_COVERAGE.md](PHASE5_COVERAGE.md) | Bảng đối chiếu độ phủ Giai đoạn 5 (REST vs Unified Socket `9443` vs Swing) & `Phase5SocketPolicy` | **Đang hiệu lực** |
+| [DEMO_SCRIPT_PHASE5.md](DEMO_SCRIPT_PHASE5.md) | Kịch bản demo đầy đủ Giai đoạn 5 bằng Swing + Unified Socket `9443` | **Đang hiệu lực** |
 | [BASELINE.md](BASELINE.md) | Báo cáo baseline GĐ0 (lệnh, kết quả thật, thống kê dòng code, điểm nghẽn ban đầu) | **Đang hiệu lực** |
-| [FLYWAY_UPGRADE.md](FLYWAY_UPGRADE.md) | Hướng dẫn nâng cấp từ 8 file `database/*.sql` cũ sang Flyway (`V1..V9`, `baselineOnMigrate`) | **Đang hiệu lực** |
+| [FLYWAY_UPGRADE.md](FLYWAY_UPGRADE.md) | Hướng dẫn nâng cấp từ 8 file `database/*.sql` cũ sang Flyway (`V1..V10`, `baselineOnMigrate`) | **Đang hiệu lực** |
 | [BACKUP_ROLLBACK.md](BACKUP_ROLLBACK.md) | Quy trình sao lưu `mysqldump`, kiểm thử khôi phục tự động (`MysqlBackupRestoreTest`) và rollback | **Đang hiệu lực** |
 | [CLIENT_CHANNEL_INVENTORY.md](CLIENT_CHANNEL_INVENTORY.md) | Kiểm kê các điểm trong `client/` còn dùng HTTP/RMI/raw socket 9090–9091 | **Đang hiệu lực** |
 | [CHANNEL_CONSOLIDATION.md](CHANNEL_CONSOLIDATION.md) | Lộ trình hợp nhất toàn bộ Swing/Socket về Unified TLS Socket Gateway `9443` | **Đang hiệu lực** |
