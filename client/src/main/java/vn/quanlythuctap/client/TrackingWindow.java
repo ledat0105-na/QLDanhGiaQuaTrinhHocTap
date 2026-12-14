@@ -30,6 +30,8 @@ final class TrackingWindow extends JFrame {
             "NGUOI_QUAN_LY_THUC_TAP", "NGUOI_HUONG_DAN", "DON_VI_THUC_TAP", "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
     private static final Set<String> LOG_CONFIRM_ROLES = Set.of(
             "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "GIANG_VIEN_HUONG_DAN");
+    private static final Set<String> EVAL_EDIT_ROLES = Set.of(
+            "NGUOI_HUONG_DAN", "NGUOI_QUAN_LY_THUC_TAP", "DON_VI_THUC_TAP", "GIANG_VIEN_HUONG_DAN", "QUAN_TRI");
 
     private final Session actor;
     private final UnifiedSocketClient socket;
@@ -72,6 +74,23 @@ final class TrackingWindow extends JFrame {
     private final JLabel attendanceSummaryLabel = new JLabel("Chuyên cần: chưa có dữ liệu");
     private final JButton addLogBtn = new JButton("Ghi nhật ký mới");
     private final JButton confirmLogBtn = new JButton("Xác nhận & chấm chuyên cần");
+
+    // Tab 4: Comment & Score sheets
+    private final JTextArea commentSheetArea = new JTextArea(4, 60);
+    private final JLabel commentStatusLabel = new JLabel("Phiếu nhận xét: chưa có");
+    private final JButton saveCommentDraftBtn = new JButton("Lưu nháp nhận xét");
+    private final JButton submitCommentBtn = new JButton("Nộp phiếu nhận xét");
+    private final DefaultTableModel scoreModel = new DefaultTableModel(
+            new String[]{"ID", "Tiêu chí", "Điểm tối đa", "Trọng số (%)", "Điểm (trống ≠ 0)", "Nhận xét"}, 0) {
+        @Override public boolean isCellEditable(int row, int col) {
+            return EVAL_EDIT_ROLES.contains(actor.role()) && (col == 4 || col == 5);
+        }
+    };
+    private final JTable scoreTable = new JTable(scoreModel);
+    private final JTextField scoreCommentField = new JTextField(32);
+    private final JLabel scoreStatusLabel = new JLabel("Phiếu điểm: chưa có");
+    private final JButton saveScoreDraftBtn = new JButton("Lưu nháp phiếu điểm");
+    private final JButton submitScoreBtn = new JButton("Nộp phiếu điểm");
 
     private boolean loadingSelectors;
 
@@ -123,6 +142,7 @@ final class TrackingWindow extends JFrame {
         tabs.addTab("Tiêu chí chấm điểm", buildCriteriaTab());
         tabs.addTab("Lịch thực tập", buildSchedulesTab());
         tabs.addTab("Nhật ký & Chuyên cần", buildLogsTab());
+        tabs.addTab("Đánh giá (Nhận xét & Điểm)", buildEvaluationsTab());
         add(tabs, BorderLayout.CENTER);
 
         statusLabel.setOpaque(true);
@@ -270,6 +290,152 @@ final class TrackingWindow extends JFrame {
         }
         loadSchedules();
         loadLogs();
+        loadEvaluations();
+    }
+
+    private JPanel buildEvaluationsTab() {
+        boolean canEdit = EVAL_EDIT_ROLES.contains(actor.role());
+        var commentPanel = new RoundedPanel(new BorderLayout(6, 6), UiTheme.SP_2);
+        commentSheetArea.setLineWrap(true);
+        commentSheetArea.setWrapStyleWord(true);
+        commentSheetArea.setEditable(canEdit);
+        UiTheme.styleSecondaryButton(saveCommentDraftBtn);
+        UiTheme.stylePrimaryButton(submitCommentBtn);
+        saveCommentDraftBtn.setVisible(canEdit);
+        submitCommentBtn.setVisible(canEdit);
+        var commentTop = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        commentTop.setOpaque(false);
+        commentTop.add(commentStatusLabel);
+        commentTop.add(saveCommentDraftBtn);
+        commentTop.add(submitCommentBtn);
+        commentPanel.add(commentTop, BorderLayout.NORTH);
+        commentPanel.add(new JScrollPane(commentSheetArea), BorderLayout.CENTER);
+
+        var scorePanel = new RoundedPanel(new BorderLayout(6, 6), UiTheme.SP_2);
+        UiTheme.styleTable(scoreTable, 7, 8);
+        UiTheme.styleInput(scoreCommentField);
+        scoreCommentField.setEditable(canEdit);
+        UiTheme.styleSecondaryButton(saveScoreDraftBtn);
+        UiTheme.styleSuccessButton(submitScoreBtn);
+        saveScoreDraftBtn.setVisible(canEdit);
+        submitScoreBtn.setVisible(canEdit);
+        var scoreTop = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        scoreTop.setOpaque(false);
+        scoreTop.add(scoreStatusLabel);
+        scoreTop.add(new JLabel("Nhận xét chung:"));
+        scoreTop.add(scoreCommentField);
+        scoreTop.add(saveScoreDraftBtn);
+        scoreTop.add(submitScoreBtn);
+        scorePanel.add(scoreTop, BorderLayout.NORTH);
+        var scoreScroll = new JScrollPane(scoreTable);
+        UiTheme.styleScroll(scoreScroll);
+        scorePanel.add(scoreScroll, BorderLayout.CENTER);
+
+        saveCommentDraftBtn.addActionListener(e -> saveCommentSheet(false));
+        submitCommentBtn.addActionListener(e -> saveCommentSheet(true));
+        saveScoreDraftBtn.addActionListener(e -> saveScoreSheet(false));
+        submitScoreBtn.addActionListener(e -> saveScoreSheet(true));
+
+        var split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, commentPanel, scorePanel);
+        split.setResizeWeight(0.35);
+        split.setBorder(null);
+        var wrap = new JPanel(new BorderLayout());
+        wrap.setOpaque(false);
+        wrap.add(split, BorderLayout.CENTER);
+        return wrap;
+    }
+
+    private void loadEvaluations() {
+        long did = selectedDossierId();
+        if (did <= 0) {
+            commentSheetArea.setText("");
+            commentStatusLabel.setText("Phiếu nhận xét: chưa chọn hồ sơ");
+            scoreModel.setRowCount(0);
+            scoreStatusLabel.setText("Phiếu điểm: chưa chọn hồ sơ");
+            return;
+        }
+        work(() -> socket.send("TRACKING_EVALUATIONS_GET", actor.token(), Map.of("dossierId", did)).payload(), data -> {
+            JsonNode commentSheets = data.path("commentSheets");
+            if (commentSheets.isArray() && !commentSheets.isEmpty()) {
+                JsonNode latest = commentSheets.get(commentSheets.size() - 1);
+                commentSheetArea.setText(latest.path("generalComment").asText(""));
+                commentStatusLabel.setText("Phiếu nhận xét: " + latest.path("status").asText()
+                        + " · " + latest.path("evaluatorName").asText(""));
+            } else {
+                commentSheetArea.setText("");
+                commentStatusLabel.setText("Phiếu nhận xét: chưa có");
+            }
+
+            var existingScores = new HashMap<Long, JsonNode>();
+            JsonNode scoreSheets = data.path("scoreSheets");
+            if (scoreSheets.isArray() && !scoreSheets.isEmpty()) {
+                JsonNode latest = scoreSheets.get(scoreSheets.size() - 1);
+                scoreCommentField.setText(latest.path("generalComment").asText(""));
+                scoreStatusLabel.setText("Phiếu điểm: " + latest.path("status").asText()
+                        + " · Tổng: " + latest.path("computedScore").asText("-"));
+                for (JsonNode line : latest.path("scores")) {
+                    existingScores.put(line.path("criterionId").asLong(), line);
+                }
+            } else {
+                scoreCommentField.setText("");
+                scoreStatusLabel.setText("Phiếu điểm: chưa có (Tổng trọng số: " + data.path("totalWeight").asText("0") + "%)");
+            }
+
+            scoreModel.setRowCount(0);
+            for (JsonNode c : data.path("criteria")) {
+                long cid = c.path("id").asLong();
+                JsonNode prev = existingScores.get(cid);
+                scoreModel.addRow(new Object[]{
+                        cid,
+                        c.path("name").asText(),
+                        c.path("maxScore").asText(),
+                        c.path("weight").asText(),
+                        prev == null || prev.path("score").isNull() ? "" : prev.path("score").asText(),
+                        prev == null ? "" : prev.path("comment").asText("")
+                });
+            }
+        });
+    }
+
+    private void saveCommentSheet(boolean submit) {
+        long did = selectedDossierId();
+        if (did <= 0) { UiDialog.warn(this, "Thiếu hồ sơ", "Hãy chọn hồ sơ thực tập."); return; }
+        String text = commentSheetArea.getText().trim();
+        if (text.isEmpty()) { UiDialog.warn(this, "Thiếu nhận xét", "Cần nhập nội dung nhận xét."); return; }
+        work(() -> socket.send("TRACKING_COMMENT_SAVE", actor.token(), Map.of(
+                "dossierId", did, "generalComment", text, "submit", submit)).payload(), saved -> {
+            statusLabel.setText(submit ? "Đã nộp phiếu nhận xét." : "Đã lưu nháp phiếu nhận xét.");
+            loadEvaluations();
+            onChanged.run();
+        });
+    }
+
+    private void saveScoreSheet(boolean submit) {
+        if (scoreTable.isEditing()) scoreTable.getCellEditor().stopCellEditing();
+        long did = selectedDossierId();
+        if (did <= 0) { UiDialog.warn(this, "Thiếu hồ sơ", "Hãy chọn hồ sơ thực tập."); return; }
+        var lines = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < scoreModel.getRowCount(); i++) {
+            long cid = ((Number) scoreModel.getValueAt(i, 0)).longValue();
+            String rawScore = Objects.toString(scoreModel.getValueAt(i, 4), "").trim();
+            if (rawScore.isEmpty()) {
+                UiDialog.warn(this, "Thiếu điểm",
+                        "Ô điểm của tiêu chí '" + scoreModel.getValueAt(i, 1) + "' đang trống (ô trống khác 0).");
+                return;
+            }
+            String lineComment = Objects.toString(scoreModel.getValueAt(i, 5), "").trim();
+            lines.add(Map.of("criterionId", cid, "score", rawScore, "comment", lineComment));
+        }
+        work(() -> socket.send("TRACKING_SCORE_SAVE", actor.token(), Map.of(
+                "dossierId", did,
+                "generalComment", scoreCommentField.getText().trim(),
+                "submit", submit,
+                "scores", lines)).payload(), saved -> {
+            statusLabel.setText((submit ? "Đã nộp phiếu điểm" : "Đã lưu nháp phiếu điểm")
+                    + " · Điểm tổng: " + saved.path("computedScore").asText());
+            loadEvaluations();
+            onChanged.run();
+        });
     }
 
     private JPanel buildLogsTab() {

@@ -911,4 +911,70 @@ abstract class StoreContractTestBase {
         assertThat(view.path("logs").size()).isEqualTo(1);
         assertThat(view.path("attendance").path("presentDays").asInt()).isEqualTo(1);
     }
+
+    @Test
+    void phase5Step7EvaluationsViaSocket() throws Exception {
+        Session clerk = login("demo_giaovu", "Demo@12345");
+        Session pdt = login("demo_pdt", "Demo@12345");
+        Session deputyPdt = login("demo_phophongpdt", "Demo@12345");
+        Session ctsv = login("demo_ctsv", "Demo@12345");
+        Session deputyCtsv = login("demo_phophongctsv", "Demo@12345");
+        Session deputyHead = login("demo_phokhoa", "Demo@12345");
+        Session head = login("demo_truongkhoa", "Demo@12345");
+        Session gv = login("demo_gv", "Demo@12345");
+        Session office = login("demo_hanhchinh", "Demo@12345");
+        Session student = login("demo01", "Demo@12345");
+
+        var setup = createPracticingDossierWithOutline("P5-S7", clerk, pdt, deputyPdt, ctsv, deputyCtsv, deputyHead, head, gv, office, student);
+        JsonNode criteria = ok("TRACKING_CRITERIA_SAVE", clerk.token(), Map.of("roundId", setup.roundId(), "criteria", List.of(
+                Map.of("name", "Thái độ", "maxScore", 10, "weight", 10, "order", 1),
+                Map.of("name", "Kỹ năng", "maxScore", 10, "weight", 20, "order", 2),
+                Map.of("name", "Chuyên môn", "maxScore", 10, "weight", 30, "order", 3),
+                Map.of("name", "Sản phẩm", "maxScore", 10, "weight", 40, "order", 4))));
+
+        // Wrong role (student / clerk) rejected
+        fail("TRACKING_COMMENT_SAVE", student.token(), Map.of(
+                "dossierId", setup.dossierId(), "generalComment", "SV tự nhận xét", "submit", true));
+        fail("TRACKING_SCORE_SAVE", clerk.token(), Map.of(
+                "dossierId", setup.dossierId(), "generalComment", "GV tự chấm", "submit", true,
+                "scores", List.of(Map.of("criterionId", criteria.get(0).path("id").asLong(), "score", 8, "comment", ""))));
+
+        // Blank score cell MUST be rejected (blank != 0)
+        fail("TRACKING_SCORE_SAVE", setup.instructor().token(), Map.of(
+                "dossierId", setup.dossierId(), "generalComment", "Thiếu ô điểm", "submit", false,
+                "scores", List.of(
+                        Map.of("criterionId", criteria.get(0).path("id").asLong(), "score", "", "comment", ""),
+                        Map.of("criterionId", criteria.get(1).path("id").asLong(), "score", 7, "comment", ""),
+                        Map.of("criterionId", criteria.get(2).path("id").asLong(), "score", 6, "comment", ""),
+                        Map.of("criterionId", criteria.get(3).path("id").asLong(), "score", 9, "comment", ""))));
+
+        // Explicit 0 score MUST be accepted as 0 (not blank)
+        JsonNode zeroDraft = ok("TRACKING_SCORE_SAVE", setup.instructor().token(), Map.of(
+                "dossierId", setup.dossierId(), "generalComment", "Nháp có điểm 0", "submit", false,
+                "scores", List.of(
+                        Map.of("criterionId", criteria.get(0).path("id").asLong(), "score", 0, "comment", "0 điểm rõ ràng"),
+                        Map.of("criterionId", criteria.get(1).path("id").asLong(), "score", 7, "comment", ""),
+                        Map.of("criterionId", criteria.get(2).path("id").asLong(), "score", 6, "comment", ""),
+                        Map.of("criterionId", criteria.get(3).path("id").asLong(), "score", 9, "comment", ""))));
+        assertThat(zeroDraft.path("computedScore").decimalValue()).isEqualByComparingTo("6.80");
+
+        // Submit comment sheet & final score sheet {8, 7, 6, 9} -> 7.60
+        JsonNode commentSheet = ok("TRACKING_COMMENT_SAVE", setup.instructor().token(), Map.of(
+                "dossierId", setup.dossierId(), "generalComment", "Thái độ tốt, chuyên cần, chủ động.", "submit", true));
+        assertThat(commentSheet.path("status").asText()).isEqualTo("DA_NOP");
+
+        JsonNode scoreSheet = ok("TRACKING_SCORE_SAVE", setup.instructor().token(), Map.of(
+                "dossierId", setup.dossierId(), "generalComment", "Đạt chuyên môn.", "submit", true,
+                "scores", List.of(
+                        Map.of("criterionId", criteria.get(0).path("id").asLong(), "score", 8, "comment", "Tốt"),
+                        Map.of("criterionId", criteria.get(1).path("id").asLong(), "score", 7, "comment", "Khá"),
+                        Map.of("criterionId", criteria.get(2).path("id").asLong(), "score", 6, "comment", "Đạt"),
+                        Map.of("criterionId", criteria.get(3).path("id").asLong(), "score", 9, "comment", "Xuất sắc"))));
+        assertThat(scoreSheet.path("status").asText()).isEqualTo("DA_NOP");
+        assertThat(scoreSheet.path("computedScore").decimalValue()).isEqualByComparingTo("7.60");
+
+        JsonNode bundle = ok("TRACKING_EVALUATIONS_GET", setup.instructor().token(), Map.of("dossierId", setup.dossierId()));
+        assertThat(bundle.path("commentSheets").size()).isGreaterThanOrEqualTo(1);
+        assertThat(bundle.path("scoreSheets").size()).isGreaterThanOrEqualTo(1);
+    }
 }
