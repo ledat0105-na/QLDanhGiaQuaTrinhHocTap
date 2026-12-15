@@ -35,7 +35,7 @@ final class WorkflowWindow extends JFrame {
     private final JPanel historyTimeline=new JPanel();
     private final JScrollPane historyScroll=new JScrollPane(historyTimeline);
     private final JLabel message=new JLabel(" ");
-    private final JButton execute=new JButton("Thực hiện"),refresh=new JButton("Tải lại"),upload=new JButton("Tải minh chứng"),viewEvidence=new JButton("Xem / Tải tệp"),exportBtn=new JButton("Xuất báo cáo"),trackingBtn=new JButton("Theo dõi & Đánh giá");
+    private final JButton execute=new JButton("Thực hiện"),refresh=new JButton("Tải lại"),upload=new JButton("Tải minh chứng"),viewEvidence=new JButton("Xem / Tải tệp"),exportBtn=new JButton("Xuất báo cáo"),trackingBtn=new JButton("Theo dõi & Đánh giá"),documentsBtn=new JButton("Văn bản & Ký duyệt");
     private final JPanel creditPanel=new JPanel(new BorderLayout(6,6));
     private final JComboBox<String> majorFilter=new JComboBox<>(),classFilter=new JComboBox<>();
     private final JTextField thresholdInput=new JTextField(5);
@@ -75,7 +75,7 @@ final class WorkflowWindow extends JFrame {
         UiTheme.installGlobalDefaults();
         getContentPane().setBackground(UiTheme.BG_APP);
         UiTheme.styleCombo(mode);UiTheme.styleCombo(queueFilter);UiTheme.styleCombo(targets);UiTheme.styleCombo(actions);
-        UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);UiTheme.styleSecondaryButton(viewEvidence);UiTheme.styleSecondaryButton(exportBtn);UiTheme.styleSecondaryButton(trackingBtn);
+        UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);UiTheme.styleSecondaryButton(viewEvidence);UiTheme.styleSecondaryButton(exportBtn);UiTheme.styleSecondaryButton(trackingBtn);UiTheme.styleSecondaryButton(documentsBtn);
         UiTheme.styleSecondaryButton(backBtn);
         UiTheme.styleSecondaryButton(bellBtn);
         bellBtn.setVisible(socket!=null);
@@ -105,7 +105,7 @@ final class WorkflowWindow extends JFrame {
         JPanel row2=new JPanel(new FlowLayout(FlowLayout.LEFT,8,6));
         row2.setBackground(UiTheme.BG_CARD);
         row2.setBorder(BorderFactory.createMatteBorder(1,0,1,0,UiTheme.BORDER));
-        for(var c:new JComponent[]{actions,execute,upload,viewEvidence,exportBtn,trackingBtn})row2.add(c);
+        for(var c:new JComponent[]{actions,execute,upload,viewEvidence,exportBtn,trackingBtn,documentsBtn})row2.add(c);
         var barWrap=new JPanel(new BorderLayout());
         barWrap.add(row1,BorderLayout.NORTH);
         barWrap.add(row2,BorderLayout.SOUTH);
@@ -150,7 +150,7 @@ final class WorkflowWindow extends JFrame {
         addWindowListener(new java.awt.event.WindowAdapter(){@Override public void windowClosed(java.awt.event.WindowEvent e){notifyPoller.stop();}});
         bellBtn.addActionListener(e->openNotificationsDialog());
         queueFilter.addActionListener(e->populateTargets());
-        refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());viewEvidence.addActionListener(e->openEvidenceViewer());exportBtn.addActionListener(e->exportReport());exportBtn.setVisible(socket!=null);trackingBtn.addActionListener(e->{if(socket!=null)new TrackingWindow(actor,socket,()->{load();notifyDataChanged();}).setVisible(true);});trackingBtn.setVisible(socket!=null);load();
+        refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());viewEvidence.addActionListener(e->openEvidenceViewer());exportBtn.addActionListener(e->exportReport());exportBtn.setVisible(socket!=null);trackingBtn.addActionListener(e->{if(socket!=null)new TrackingWindow(actor,socket,()->{load();notifyDataChanged();}).setVisible(true);});trackingBtn.setVisible(socket!=null);documentsBtn.addActionListener(e->{if(socket!=null)DocumentClientMain.openForSession(actor,socket,mode.getSelectedIndex()==0?id():0L,()->{load();notifyDataChanged();});});documentsBtn.setVisible(socket!=null);load();
     }
     String collection(){return mode.getSelectedIndex()==0?"/api/quy-trinh/ho-so":mode.getSelectedIndex()==1?"/api/quy-trinh/so-bo":"/api/quy-trinh/dot";}
     long id(){return targets.getSelectedItem()==null?0:((Entry)targets.getSelectedItem()).id();}

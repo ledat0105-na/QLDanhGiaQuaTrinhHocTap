@@ -24,6 +24,7 @@ final class InternshipView extends JFrame {
     final JButton courseClasses = new JButton("Lớp học phần");
     final JButton accountsBtn = new JButton("Tài khoản & SV");
     final JButton workflow = new JButton("Quy trình & bàn giao");
+    final JButton documentsBtn = new JButton("Văn bản & Ký duyệt");
     final JButton submit = new JButton("Nộp hồ sơ");
     final JButton approve = new JButton("Duyệt");
     final JButton reject = new JButton("Từ chối");
@@ -149,6 +150,7 @@ final class InternshipView extends JFrame {
         UiTheme.styleSecondaryButton(courseClasses);
         UiTheme.styleSecondaryButton(accountsBtn);
         UiTheme.stylePrimaryButton(workflow);
+        UiTheme.styleSecondaryButton(documentsBtn);
         UiTheme.stylePrimaryButton(submit);
         UiTheme.styleSuccessButton(approve);
         UiTheme.styleDangerButton(reject);
@@ -205,7 +207,7 @@ final class InternshipView extends JFrame {
         actions.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(255, 255, 255, 35)),
                 BorderFactory.createEmptyBorder(9, 0, 0, 0)));
-        for (var item : new JComponent[]{notificationsBtn, refresh, catalog, courseClasses, accountsBtn, workflow, submit, approve, reject, changePasswordBtn, logout})
+        for (var item : new JComponent[]{notificationsBtn, refresh, catalog, courseClasses, accountsBtn, workflow, documentsBtn, submit, approve, reject, changePasswordBtn, logout})
             actions.add(item);
         headerBar.add(Box.createVerticalStrut(9));
         headerBar.add(actions);
@@ -359,6 +361,12 @@ final class InternshipView extends JFrame {
         courseClasses.setVisible(canViewCourseClasses(role));
         accountsBtn.setVisible(canViewCatalog(role));
         workflow.setVisible(canViewWorkflow(role));
+        documentsBtn.setVisible(true);
+        if ("HANH_CHINH".equals(role)) {
+            UiTheme.stylePrimaryButton(documentsBtn);
+        } else {
+            UiTheme.styleSecondaryButton(documentsBtn);
+        }
         createRound.setVisible(canCreateRound(role));
         changePasswordBtn.setVisible(true);
 
@@ -661,7 +669,7 @@ final class InternshipView extends JFrame {
     }
 
     void busy(boolean busy) {
-        for (var button : new JButton[]{login, logout, changePasswordBtn, refresh, catalog, courseClasses, workflow, submit, approve, reject,
+        for (var button : new JButton[]{login, logout, changePasswordBtn, refresh, catalog, courseClasses, workflow, documentsBtn, submit, approve, reject,
                 addCriterion, addCriterionPreset, removeCriterion, refreshEligibility, saveEligibility})
             button.setEnabled(!busy);
         criterionPreset.setEnabled(!busy);

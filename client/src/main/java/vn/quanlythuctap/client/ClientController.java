@@ -64,6 +64,7 @@ final class ClientController {
         view.courseClasses.addActionListener(e -> openCourseClasses());
         view.accountsBtn.addActionListener(e -> openAccountManagement());
         view.workflow.addActionListener(e -> openWorkflow());
+        view.documentsBtn.addActionListener(e -> openDocuments());
         view.submit.addActionListener(e -> openSubmission());
         view.approve.addActionListener(e -> decide(true));
         view.reject.addActionListener(e -> decide(false));
@@ -118,6 +119,13 @@ final class ClientController {
     private void openWorkflow() {
         if (session == null || socketClient == null || !InternshipView.canViewWorkflow(session.role())) return;
         new WorkflowWindow(session, socketClient, apiUrl, this::refreshAfterWorkflowAction).setVisible(true);
+    }
+
+    private void openDocuments() {
+        if (session == null || socketClient == null) return;
+        Dossier selected = view.selection();
+        long dossierId = selected == null ? 0L : selected.id();
+        DocumentClientMain.openForSession(session, socketClient, dossierId, this::refreshAfterWorkflowAction);
     }
 
     private void refreshAfterWorkflowAction() {
