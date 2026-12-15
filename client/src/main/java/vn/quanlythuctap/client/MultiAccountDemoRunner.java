@@ -249,9 +249,11 @@ public final class MultiAccountDemoRunner {
                 slot.button.addActionListener(e -> activateSlot.accept(idx));
 
                 new ClientController(slot.view, config, true, (Session s) -> {
-                    slot.loggedIn = true;
+                    if (!slot.loggedIn) {
+                        slot.loggedIn = true;
+                        loggedInCount[0]++;
+                    }
                     slot.displayName = s.name() == null ? "" : s.name();
-                    loggedInCount[0]++;
                     slot.button.setToolTipText(slot.spec.order() + ". " + slot.spec.shortRole()
                             + " — " + slot.displayName + " (" + slot.spec.username() + ")");
                     styleSlotButton(slot, activeIndex[0] == idx);

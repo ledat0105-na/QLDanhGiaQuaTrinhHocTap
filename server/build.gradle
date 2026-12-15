@@ -137,6 +137,7 @@ tasks.register('unifiedServer', JavaExec) {
     dependsOn classes
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'vn.quanlythuctap.server.UnifiedServerMain'
+    environment 'INTERNSHIP_PASS_THRESHOLD', System.getenv('INTERNSHIP_PASS_THRESHOLD') ?: '5.0'
 }
 tasks.register('installUnifiedServerDist', Sync) {
     dependsOn jar
