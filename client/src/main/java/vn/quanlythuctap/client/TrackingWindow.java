@@ -40,6 +40,7 @@ final class TrackingWindow extends JFrame {
     private final JComboBox<Option> dossierCombo = new JComboBox<>();
     private final JComboBox<Option> roundCombo = new JComboBox<>();
     private final JButton refreshBtn = new JButton("Tải lại");
+    final JButton viewEvidenceBtn = new JButton("Xem / Tải minh chứng");
     private final JButton backBtn = new JButton("\u2190 Quay lại");
     private final JLabel statusLabel = new JLabel("Sẵn sàng");
     final JTabbedPane tabs = new JTabbedPane();
@@ -74,6 +75,7 @@ final class TrackingWindow extends JFrame {
     private final JLabel attendanceSummaryLabel = new JLabel("Chuyên cần: chưa có dữ liệu");
     final JButton addLogBtn = new JButton("Ghi nhật ký mới");
     final JButton confirmLogBtn = new JButton("Xác nhận & chấm chuyên cần");
+    final JButton viewLogEvidenceBtn = new JButton("Xem minh chứng dòng chọn");
 
     // Tab 4: Comment & Score sheets
     private final JTextArea commentSheetArea = new JTextArea(4, 60);
@@ -105,7 +107,9 @@ final class TrackingWindow extends JFrame {
         UiTheme.styleCombo(roundCombo);
         UiTheme.styleCombo(dossierCombo);
         UiTheme.styleSecondaryButton(refreshBtn);
+        UiTheme.styleSecondaryButton(viewEvidenceBtn);
         UiTheme.styleSecondaryButton(backBtn);
+        viewEvidenceBtn.setEnabled(false);
         backBtn.addActionListener(e -> dispose());
 
         var header = new JPanel(new BorderLayout(12, 0));
@@ -133,6 +137,7 @@ final class TrackingWindow extends JFrame {
         bar.add(new JLabel("Hồ sơ:"));
         bar.add(dossierCombo);
         bar.add(refreshBtn);
+        bar.add(viewEvidenceBtn);
 
         var north = new JPanel(new BorderLayout());
         north.add(header, BorderLayout.NORTH);
@@ -158,6 +163,7 @@ final class TrackingWindow extends JFrame {
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 
         refreshBtn.addActionListener(e -> loadSelectors());
+        viewEvidenceBtn.addActionListener(e -> openDossierEvidence());
         roundCombo.addActionListener(e -> { if (!loadingSelectors) loadCriteria(); });
         dossierCombo.addActionListener(e -> { if (!loadingSelectors) onDossierSelected(); });
 
@@ -282,6 +288,7 @@ final class TrackingWindow extends JFrame {
 
     private void onDossierSelected() {
         var opt = (Option) dossierCombo.getSelectedItem();
+        viewEvidenceBtn.setEnabled(opt != null && opt.id() > 0);
         if (opt != null && opt.extraId() > 0 && selectedRoundId() != opt.extraId()) {
             loadingSelectors = true;
             selectById(roundCombo, opt.extraId());
@@ -443,6 +450,7 @@ final class TrackingWindow extends JFrame {
         UiTheme.styleTable(logTable, 7, 8);
         UiTheme.stylePrimaryButton(addLogBtn);
         UiTheme.styleSuccessButton(confirmLogBtn);
+        UiTheme.styleSecondaryButton(viewLogEvidenceBtn);
         addLogBtn.setVisible("SINH_VIEN".equals(actor.role()));
         confirmLogBtn.setVisible(LOG_CONFIRM_ROLES.contains(actor.role()));
 
@@ -451,6 +459,7 @@ final class TrackingWindow extends JFrame {
         top.add(attendanceSummaryLabel);
         top.add(addLogBtn);
         top.add(confirmLogBtn);
+        top.add(viewLogEvidenceBtn);
         panel.add(top, BorderLayout.NORTH);
         var scroll = new JScrollPane(logTable);
         UiTheme.styleScroll(scroll);
@@ -458,7 +467,35 @@ final class TrackingWindow extends JFrame {
 
         addLogBtn.addActionListener(e -> openCreateLogDialog());
         confirmLogBtn.addActionListener(e -> openConfirmLogDialog());
+        viewLogEvidenceBtn.addActionListener(e -> openSelectedLogEvidence());
         return panel;
+    }
+
+    private void openDossierEvidence() {
+        var opt = (Option) dossierCombo.getSelectedItem();
+        if (opt == null || opt.id() <= 0) {
+            UiDialog.warn(this, "Thiếu hồ sơ", "Hãy chọn hồ sơ thực tập trước khi xem minh chứng.");
+            return;
+        }
+        EvidenceViewerDialog.showDialog(this, socket, actor.token(), "", "ho-so", opt.id(), opt.label());
+    }
+
+    private void openSelectedLogEvidence() {
+        long did = selectedDossierId();
+        if (did <= 0) {
+            UiDialog.warn(this, "Thiếu hồ sơ", "Hãy chọn hồ sơ thực tập.");
+            return;
+        }
+        int row = logTable.getSelectedRow();
+        if (row >= 0) {
+            String evText = String.valueOf(logModel.getValueAt(row, 5));
+            String uuid = EvidenceViewerDialog.extractUuid(evText);
+            if (uuid != null) {
+                EvidenceViewerDialog.openDirect(this, socket, actor.token(), "", "ho-so", did, uuid, null);
+                return;
+            }
+        }
+        openDossierEvidence();
     }
 
     private void loadLogs() {

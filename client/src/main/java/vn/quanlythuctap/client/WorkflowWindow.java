@@ -35,7 +35,7 @@ final class WorkflowWindow extends JFrame {
     private final JPanel historyTimeline=new JPanel();
     private final JScrollPane historyScroll=new JScrollPane(historyTimeline);
     private final JLabel message=new JLabel(" ");
-    private final JButton execute=new JButton("Thực hiện"),refresh=new JButton("Tải lại"),upload=new JButton("Tải minh chứng"),exportBtn=new JButton("Xuất báo cáo"),trackingBtn=new JButton("Theo dõi & Đánh giá");
+    private final JButton execute=new JButton("Thực hiện"),refresh=new JButton("Tải lại"),upload=new JButton("Tải minh chứng"),viewEvidence=new JButton("Xem / Tải tệp"),exportBtn=new JButton("Xuất báo cáo"),trackingBtn=new JButton("Theo dõi & Đánh giá");
     private final JPanel creditPanel=new JPanel(new BorderLayout(6,6));
     private final JComboBox<String> majorFilter=new JComboBox<>(),classFilter=new JComboBox<>();
     private final JTextField thresholdInput=new JTextField(5);
@@ -75,7 +75,7 @@ final class WorkflowWindow extends JFrame {
         UiTheme.installGlobalDefaults();
         getContentPane().setBackground(UiTheme.BG_APP);
         UiTheme.styleCombo(mode);UiTheme.styleCombo(queueFilter);UiTheme.styleCombo(targets);UiTheme.styleCombo(actions);
-        UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);UiTheme.styleSecondaryButton(exportBtn);UiTheme.styleSecondaryButton(trackingBtn);
+        UiTheme.stylePrimaryButton(execute);UiTheme.styleSecondaryButton(refresh);UiTheme.styleSecondaryButton(upload);UiTheme.styleSecondaryButton(viewEvidence);UiTheme.styleSecondaryButton(exportBtn);UiTheme.styleSecondaryButton(trackingBtn);
         UiTheme.styleSecondaryButton(backBtn);
         UiTheme.styleSecondaryButton(bellBtn);
         bellBtn.setVisible(socket!=null);
@@ -105,7 +105,7 @@ final class WorkflowWindow extends JFrame {
         JPanel row2=new JPanel(new FlowLayout(FlowLayout.LEFT,8,6));
         row2.setBackground(UiTheme.BG_CARD);
         row2.setBorder(BorderFactory.createMatteBorder(1,0,1,0,UiTheme.BORDER));
-        for(var c:new JComponent[]{actions,execute,upload,exportBtn,trackingBtn})row2.add(c);
+        for(var c:new JComponent[]{actions,execute,upload,viewEvidence,exportBtn,trackingBtn})row2.add(c);
         var barWrap=new JPanel(new BorderLayout());
         barWrap.add(row1,BorderLayout.NORTH);
         barWrap.add(row2,BorderLayout.SOUTH);
@@ -150,7 +150,7 @@ final class WorkflowWindow extends JFrame {
         addWindowListener(new java.awt.event.WindowAdapter(){@Override public void windowClosed(java.awt.event.WindowEvent e){notifyPoller.stop();}});
         bellBtn.addActionListener(e->openNotificationsDialog());
         queueFilter.addActionListener(e->populateTargets());
-        refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());exportBtn.addActionListener(e->exportReport());exportBtn.setVisible(socket!=null);trackingBtn.addActionListener(e->{if(socket!=null)new TrackingWindow(actor,socket,()->{load();notifyDataChanged();}).setVisible(true);});trackingBtn.setVisible(socket!=null);load();
+        refresh.addActionListener(e->load());mode.addActionListener(e->load());targets.addActionListener(e->select());execute.addActionListener(e->perform());upload.addActionListener(e->upload());viewEvidence.addActionListener(e->openEvidenceViewer());exportBtn.addActionListener(e->exportReport());exportBtn.setVisible(socket!=null);trackingBtn.addActionListener(e->{if(socket!=null)new TrackingWindow(actor,socket,()->{load();notifyDataChanged();}).setVisible(true);});trackingBtn.setVisible(socket!=null);load();
     }
     String collection(){return mode.getSelectedIndex()==0?"/api/quy-trinh/ho-so":mode.getSelectedIndex()==1?"/api/quy-trinh/so-bo":"/api/quy-trinh/dot";}
     long id(){return targets.getSelectedItem()==null?0:((Entry)targets.getSelectedItem()).id();}
@@ -256,6 +256,7 @@ final class WorkflowWindow extends JFrame {
     void select(){
         actions.removeAllItems();int i=targets.getSelectedIndex();
         upload.setVisible(canUploadEvidence()&&id()!=0);
+        viewEvidence.setVisible(id()!=0);
         if(i<0||i>=visibleRows.size()){
             String emptyMsg=queueFilter.getSelectedIndex()==1?"Không còn việc nào cần bạn xử lý ở mục này.":"Chưa chọn hồ sơ / sinh viên.";
             history.setText(emptyMsg);
@@ -311,8 +312,21 @@ final class WorkflowWindow extends JFrame {
             UiTheme.styleCombo(evidence);UiTheme.styleCombo(result);
             form.add(new LabeledField("Căn cứ / ý kiến",new JScrollPane(note)));
             form.add(Box.createVerticalStrut(8));
+            var evRow=new JPanel(new BorderLayout(8,0));evRow.setOpaque(false);
+            var evActions=new JPanel(new FlowLayout(FlowLayout.RIGHT,6,0));evActions.setOpaque(false);
+            var inlineView=new JButton("Xem tệp");
+            UiTheme.styleSecondaryButton(inlineView);
+            inlineView.addActionListener(ev->{
+                int sel=evidence.getSelectedIndex();
+                if(sel>0&&sel-1<assets.size()){
+                    var chosen=assets.get(sel-1);
+                    EvidenceViewerDialog.openDirect(evRow,socket,actor.token(),base,resource(),targetId,chosen.path("id").asText(),chosen.path("filename").asText());
+                }else{
+                    EvidenceViewerDialog.showDialog(evRow,socket,actor.token(),base,resource(),targetId,targets.getSelectedItem()==null?"":targets.getSelectedItem().toString());
+                }
+            });
+            evActions.add(inlineView);
             if(canUploadEvidence()){
-                var evRow=new JPanel(new BorderLayout(8,0));evRow.setOpaque(false);
                 var inlineUpload=new JButton("Tải tệp lên...");
                 UiTheme.styleSecondaryButton(inlineUpload);
                 inlineUpload.addActionListener(ev->{
@@ -325,12 +339,11 @@ final class WorkflowWindow extends JFrame {
                         notifyDataChanged();
                     }
                 });
-                evRow.add(evidence,BorderLayout.CENTER);
-                evRow.add(inlineUpload,BorderLayout.EAST);
-                form.add(new LabeledField("Minh chứng (chọn tệp đã tải hoặc bấm Tải tệp lên)",evRow));
-            }else{
-                form.add(new LabeledField("Minh chứng",evidence));
+                evActions.add(inlineUpload);
             }
+            evRow.add(evidence,BorderLayout.CENTER);
+            evRow.add(evActions,BorderLayout.EAST);
+            form.add(new LabeledField(canUploadEvidence()?"Minh chứng (chọn tệp để xem hoặc bấm Tải tệp lên)":"Minh chứng (chọn tệp rồi bấm Xem tệp)",evRow));
             form.add(Box.createVerticalStrut(8));
             form.add(new LabeledField("Kết luận / đề nghị",result));
             form.add(Box.createVerticalStrut(8));
@@ -548,6 +561,12 @@ final class WorkflowWindow extends JFrame {
     }
     void upload(){if(!canUploadEvidence()||id()==0)return;JFileChooser chooser=new JFileChooser();chooser.setDialogTitle("Chọn tệp minh chứng (.pdf, .png, .jpg, .docx, .xlsx, .txt, .csv, .zip)");if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;String category=(String)JOptionPane.showInputDialog(this,"Loại minh chứng","Tải tệp",JOptionPane.QUESTION_MESSAGE,null,new String[]{"HOC_VU","CTSV","BAO_CAO","XAC_NHAN_DON_VI","BIEN_BAN","PHU_LUC","SAN_PHAM"},defaultEvidenceCategory(""));if(category==null)return;String res=resource();long targetId=id();Path file=chooser.getSelectedFile().toPath();
         work(()->uploadEvidenceSync(res,targetId,file,category),r->{message.setText("Đã lưu tệp minh chứng: "+r.path("filename").asText()+" · bản "+r.path("version").asInt());notifyDataChanged();});
+    }
+    void openEvidenceViewer(){
+        long targetId=id();
+        if(targetId==0)return;
+        String label=targets.getSelectedItem()==null?"":targets.getSelectedItem().toString();
+        EvidenceViewerDialog.showDialog(this,socket,actor.token(),base,resource(),targetId,label);
     }
     JsonNode call(String method,String path,Object body)throws Exception{var builder=HttpRequest.newBuilder(URI.create(base+path)).header("Authorization","Bearer "+actor.token());if(body!=null)builder.header("Content-Type","application/json");var response=http.send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());var data=json.readTree(response.body());if(response.statusCode()>=400)throw new Exception(data.path("message").asText("Không thực hiện được yêu cầu"));return data;}
     <T>void work(java.util.concurrent.Callable<T> task,java.util.function.Consumer<T> success){message.setText("Đang xử lý…");execute.setEnabled(false);new SwingWorker<T,Void>(){protected T doInBackground()throws Exception{return task.call();}protected void done(){try{success.accept(get());}catch(Exception e){String friendly=vn.quanlythuctap.client.ui.SwingErrorMessages.toFriendlyMessage(e.getCause()==null?e:e.getCause());UiDialog.error(WorkflowWindow.this,"Không thực hiện được",friendly);message.setText(friendly);}finally{execute.setEnabled(actions.getItemCount()>0);}}}.execute();}
@@ -802,11 +821,21 @@ final class WorkflowWindow extends JFrame {
                 timeLbl.setFont(UiTheme.FONT_SMALL);timeLbl.setForeground(UiTheme.TEXT_MUTED);
                 top.add(who,BorderLayout.CENTER);top.add(timeLbl,BorderLayout.EAST);
                 String noteText=ev.path("note").asText("");
-                var note=new JLabel("<html><body style='width:680px'>"+(noteText.isBlank()?"Đã chuyển bước xử lý.":noteText.replace("&","&amp;").replace("<","&lt;"))+"</body></html>");
+                var note=new JLabel("<html><body style='width:580px'>"+(noteText.isBlank()?"Đã chuyển bước xử lý.":noteText.replace("&","&amp;").replace("<","&lt;"))+"</body></html>");
                 note.setFont(UiTheme.FONT_BODY);note.setForeground(UiTheme.TEXT_SECONDARY);
                 card.add(top,BorderLayout.NORTH);card.add(note,BorderLayout.CENTER);
+                String evUuid=EvidenceViewerDialog.extractUuid(ev.path("evidence").asText(""));
+                if(evUuid!=null&&id()!=0){
+                    String curRes=resource();long curId=id();
+                    var openFileBtn=new JButton("Mở minh chứng");
+                    UiTheme.styleSecondaryButton(openFileBtn);
+                    openFileBtn.addActionListener(ae->EvidenceViewerDialog.openDirect(WorkflowWindow.this,socket,actor.token(),base,curRes,curId,evUuid,null));
+                    var btnWrap=new JPanel(new FlowLayout(FlowLayout.RIGHT,0,0));btnWrap.setOpaque(false);
+                    btnWrap.add(openFileBtn);
+                    card.add(btnWrap,BorderLayout.EAST);
+                }
                 card.setAlignmentX(Component.LEFT_ALIGNMENT);
-                card.setMaximumSize(new Dimension(Integer.MAX_VALUE,110));
+                card.setMaximumSize(new Dimension(Integer.MAX_VALUE,115));
                 historyTimeline.add(card);
                 historyTimeline.add(Box.createVerticalStrut(6));
             }
