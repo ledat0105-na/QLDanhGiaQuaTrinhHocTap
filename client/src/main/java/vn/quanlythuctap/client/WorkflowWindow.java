@@ -154,7 +154,7 @@ final class WorkflowWindow extends JFrame {
     }
     String collection(){return mode.getSelectedIndex()==0?"/api/quy-trinh/ho-so":mode.getSelectedIndex()==1?"/api/quy-trinh/so-bo":"/api/quy-trinh/dot";}
     long id(){return targets.getSelectedItem()==null?0:((Entry)targets.getSelectedItem()).id();}
-    String resource(){return mode.getSelectedIndex()==1?"sinh-vien":"ho-so";}
+    String resource(){return mode.getSelectedIndex()==1?"sinh-vien":mode.getSelectedIndex()==2?"dot":"ho-so";}
     void add(String code,String label){actions.addItem(new Action(code,label));}
     void load(){
         String path=collection();
@@ -281,7 +281,8 @@ final class WorkflowWindow extends JFrame {
         }
         history.setText(text.toString());history.setCaretPosition(0);
         renderTimeline(events,null);
-        String badgeText=avail.isEmpty()&&!waitingOn.isBlank()?"Đang chờ: "+waitingOn:(stage.isBlank()?row.path("dossier").path("status").asText("Sẵn sàng"):stage);
+        String fallbackStatus=mode.getSelectedIndex()==2?row.path("status").asText("Sẵn sàng"):row.path("dossier").path("status").asText("Sẵn sàng");
+        String badgeText=avail.isEmpty()&&!waitingOn.isBlank()?"Đang chờ: "+waitingOn:(stage.isBlank()?fallbackStatus:stage);
         stageBadge.setText(badgeText);stageBadge.setTone(avail.isEmpty()&&!waitingOn.isBlank()?vn.quanlythuctap.client.ui.UiTheme.Tone.WARNING:UiTheme.toneOf(badgeText));
         boolean hasActions=actions.getItemCount()>0;
         actions.setVisible(hasActions);
@@ -294,7 +295,7 @@ final class WorkflowWindow extends JFrame {
         if("UNIT_DECISION".equals(action.code())){performUnitDecision(targetId);return;}
         work(()->{
             var data=new ArrayList<JsonNode>();
-            if(mode.getSelectedIndex()!=2){
+            if(targetId>0){
                 JsonNode evNode=socket!=null?socket.send("EVIDENCE_LIST",actor.token(),Map.of("resource",resource(),"id",targetId)).payload():call("GET","/api/minh-chung/"+resource()+"/"+targetId,null);
                 evNode.forEach(data::add);
             }
@@ -310,7 +311,7 @@ final class WorkflowWindow extends JFrame {
             UiTheme.styleCombo(evidence);UiTheme.styleCombo(result);
             form.add(new LabeledField("Căn cứ / ý kiến",new JScrollPane(note)));
             form.add(Box.createVerticalStrut(8));
-            if(mode.getSelectedIndex()!=2&&canUploadEvidence()){
+            if(canUploadEvidence()){
                 var evRow=new JPanel(new BorderLayout(8,0));evRow.setOpaque(false);
                 var inlineUpload=new JButton("Tải tệp lên...");
                 UiTheme.styleSecondaryButton(inlineUpload);
@@ -342,10 +343,12 @@ final class WorkflowWindow extends JFrame {
             if(action.code().equals("CAU_HINH_KE_HOACH"))form.add(school);
             if(action.code().startsWith("KIEM_TRA")||action.code().equals("FINAL_CHECK")){
                 form.add(Box.createVerticalStrut(8));
+                checks.setVisibleRowCount(keys.length);
                 var chkScroll=new JScrollPane(checks);UiTheme.styleScroll(chkScroll);
-                form.add(new LabeledField("Chọn đủ các mục đã kiểm tra (Ctrl chọn nhiều)",chkScroll));
+                chkScroll.setPreferredSize(new Dimension(480,Math.max(70,keys.length*24+12)));
+                form.add(new LabeledField("Chọn đủ các mục đã kiểm tra (Ctrl chọn nhiều / Ctrl+A chọn hết)",chkScroll));
             }
-            var formScroll=new JScrollPane(form);formScroll.setBorder(null);formScroll.setPreferredSize(new Dimension(560,410));
+            var formScroll=new JScrollPane(form);formScroll.setBorder(null);formScroll.setPreferredSize(new Dimension(560,470));
             if(!UiDialog.form(this,action.label(),formScroll,"Xác nhận thực hiện"))return;
             if(note.getText().isBlank()){UiDialog.warn(this,"Thiếu thông tin","Cần ghi căn cứ xử lý.");return;}
             Map<String,Object> body=new LinkedHashMap<>();body.put("action",action.code());body.put("note",note.getText());body.put("evidence",evidence.getSelectedIndex()>0?"asset:"+assets.get(evidence.getSelectedIndex()-1).path("id").asText():"Hồ sơ kế hoạch");body.put("result",result.getSelectedItem());body.put("deadline",deadline.getDate()==null?null:deadline.getIsoDate());body.put("checklist",checks.getSelectedValuesList());body.put("data",Map.of("organisationId",unit.getText(),"managerId",manager.getText(),"instructorId",instructor.getText(),"requiresBGH",Boolean.toString(school.isSelected())));
@@ -504,7 +507,7 @@ final class WorkflowWindow extends JFrame {
                 saved->message.setText(saved==null?"Đã hủy xuất báo cáo.":"Đã xuất báo cáo: "+saved.getFileName()));
     }
     private boolean canUploadEvidence(){
-        return mode.getSelectedIndex()!=2&&!Set.of("BAN_GIAM_HIEU","HANH_CHINH","PHO_KHOA","TRUONG_KHOA").contains(actor.role());
+        return !Set.of("BAN_GIAM_HIEU","HANH_CHINH","PHO_KHOA","TRUONG_KHOA").contains(actor.role());
     }
     private String defaultEvidenceCategory(String actionCode){
         if("SO_BO_DAO_TAO".equals(actionCode)||actor.role().contains("DAO_TAO"))return "HOC_VU";

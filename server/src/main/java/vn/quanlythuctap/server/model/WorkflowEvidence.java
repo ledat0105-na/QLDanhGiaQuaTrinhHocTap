@@ -56,6 +56,10 @@ public final class WorkflowEvidence {
             if(process.cases(actor).stream().noneMatch(c->c.dossier().id()==id))throw new BusinessException("Hồ sơ ngoài phạm vi.");
             return WorkflowPipeline.dossier(id);
         }
+        if(resource.equals("dot")){
+            if(process.rounds(actor).stream().noneMatch(r->r.id()==id))throw new BusinessException("Đợt thực tập ngoài phạm vi.");
+            return WorkflowPipeline.round(id);
+        }
         if(!resource.equals("sinh-vien"))throw new BusinessException("Nguồn minh chứng không hợp lệ.");
         var account=store.activeActor(actor);
         var student=store.listStudents(0).stream().filter(s->s.studentId()==id).findFirst().orElseThrow(()->new BusinessException("Không tìm thấy sinh viên."));

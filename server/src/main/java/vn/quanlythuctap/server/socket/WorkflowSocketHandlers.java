@@ -75,7 +75,7 @@ final class WorkflowSocketHandlers {
         return switch (action) {
             case "WF_CASES" -> process.cases(actor.accountId());
             case "WF_CANDIDATES" -> process.candidates(actor.accountId());
-            case "WF_ROUNDS" -> process.rounds(actor.accountId());
+            case "WF_ROUNDS" -> roundsWithProcess(actor.accountId());
             case "EVIDENCE_LIST" -> evidence.list(
                     actor.accountId(),
                     reqText(payload, "resource", "Nguồn minh chứng"),
@@ -193,6 +193,16 @@ final class WorkflowSocketHandlers {
             }
             default -> throw new BusinessException("UNSUPPORTED_ACTION:" + action);
         };
+    }
+
+    private List<com.fasterxml.jackson.databind.node.ObjectNode> roundsWithProcess(long actorId) throws Exception {
+        var out = new ArrayList<com.fasterxml.jackson.databind.node.ObjectNode>();
+        for (var r : process.rounds(actorId)) {
+            com.fasterxml.jackson.databind.node.ObjectNode node = json.valueToTree(r);
+            node.set("process", json.valueToTree(process.storePipeline().read(WorkflowPipeline.round(r.id()))));
+            out.add(node);
+        }
+        return out;
     }
 
     private Object verifyDossier(Session actor, JsonNode payload) throws Exception {
