@@ -93,13 +93,13 @@ public final class WorkflowEvidence {
     }
     public byte[] download(long actor,String resource,long id,String uuid)throws Exception{
         if(uuid==null||!uuid.matches("[0-9a-fA-F-]{36}"))throw new BusinessException("Mã tệp minh chứng không hợp lệ.");
-        String key=key(actor,resource,id);var state=store.pipeline().read(key);require(store,null,key,"asset:"+uuid);
+        String key=key(actor,resource,id);require(store,null,key,"asset:"+uuid);
         Path target=ROOT.resolve(uuid).normalize();if(!target.startsWith(ROOT))throw new BusinessException("Đường dẫn tệp không hợp lệ.");
         return Files.readAllBytes(target);
     }
     public static void require(WorkflowStore store,java.sql.Connection c,String key,String reference)throws java.sql.SQLException,BusinessException {
         if(reference==null||!reference.matches("asset:[0-9a-fA-F-]{36}"))throw new BusinessException("Cần tải tệp minh chứng và chọn phiên bản đã lưu.");
-        var state=store.pipeline().read(c,key);String encoded=state.get(reference);
+        var state=(c==null)?store.pipeline().read(key):store.pipeline().read(c,key);String encoded=state.get(reference);
         if(encoded.isBlank())throw new BusinessException("Minh chứng không thuộc hồ sơ này.");
         try {var asset=JSON.readValue(encoded,Asset.class);byte[] data=Files.readAllBytes(ROOT.resolve(asset.id()));if(!hash(data).equals(asset.sha256()))throw new BusinessException("Tệp minh chứng bị thay đổi hoặc hỏng.");}
         catch(BusinessException e){throw e;}catch(Exception e){throw new BusinessException("Không đọc được tệp minh chứng đã lưu.");}

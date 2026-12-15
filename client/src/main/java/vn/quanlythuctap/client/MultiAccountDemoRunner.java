@@ -16,7 +16,9 @@ import java.util.List;
  * can switch between any of the 15 roles in one click without overlapping windows or 15 popups.
  */
 public final class MultiAccountDemoRunner {
-    private record AccountSpec(int order, String shortRole, String username) {}
+    private record AccountSpec(int order, String shortRole, String username, String fallbackUsername) {
+        AccountSpec(int order, String shortRole, String username) { this(order, shortRole, username, null); }
+    }
 
     private static final List<AccountSpec> ACCOUNTS_15 = List.of(
             new AccountSpec(1, "NV Đào tạo", "demo_pdt"),
@@ -29,9 +31,9 @@ public final class MultiAccountDemoRunner {
             new AccountSpec(8, "Hành chính", "demo_hanhchinh"),
             new AccountSpec(9, "Sinh viên", "demo01"),
             new AccountSpec(10, "GVHD", "demo_gv"),
-            new AccountSpec(11, "Đơn vị TT", "demo_donvi"),
-            new AccountSpec(12, "Quản lý TT", "demo_quanlytt"),
-            new AccountSpec(13, "Hướng dẫn", "demo_huongdan"),
+            new AccountSpec(11, "Đơn vị TT", "demo_donvi", "demo_donvi01"),
+            new AccountSpec(12, "Quản lý TT", "demo_quanlytt", "demo_quanlytt01"),
+            new AccountSpec(13, "Hướng dẫn", "demo_huongdan", "demo_huongdan01"),
             new AccountSpec(14, "BGH", "demo_bgh"),
             new AccountSpec(15, "Quản trị", "demo_admin")
     );
@@ -110,11 +112,13 @@ public final class MultiAccountDemoRunner {
         final List<JFrame> suspendedChildWindows = new ArrayList<>();
         boolean loggedIn;
         String displayName = "";
+        String activeUsername;
 
         AccountSlot(AccountSpec spec, InternshipView view, DockButton button) {
             this.spec = spec;
             this.view = view;
             this.button = button;
+            this.activeUsername = spec.username();
         }
     }
 
@@ -210,7 +214,7 @@ public final class MultiAccountDemoRunner {
                 String activeText = activeIndex[0] >= 0
                         ? slots.get(activeIndex[0]).spec.order() + ". "
                         + slots.get(activeIndex[0]).spec.shortRole()
-                        + " (" + slots.get(activeIndex[0]).spec.username() + ")"
+                        + " (" + slots.get(activeIndex[0]).activeUsername + ")"
                         : "Chưa chọn";
                 headerInfo.setText("15 TÀI KHOẢN DEMO (" + loggedInCount[0] + "/15 đã đăng nhập)  ·  Đang làm việc: " + activeText);
             };
@@ -255,16 +259,30 @@ public final class MultiAccountDemoRunner {
                     }
                     slot.displayName = s.name() == null ? "" : s.name();
                     slot.button.setToolTipText(slot.spec.order() + ". " + slot.spec.shortRole()
-                            + " — " + slot.displayName + " (" + slot.spec.username() + ")");
+                            + " — " + slot.displayName + " (" + slot.activeUsername + ")");
                     styleSlotButton(slot, activeIndex[0] == idx);
                     updateHeader.run();
                 });
 
-                slot.view.username.setText(slot.spec.username());
+                slot.view.username.setText(slot.activeUsername);
                 slot.view.password.setText("Demo@12345");
                 Timer timer = new Timer(160 * (idx + 1), e -> slot.view.login.doClick());
                 timer.setRepeats(false);
                 timer.start();
+                if (slot.spec.fallbackUsername() != null) {
+                    Timer fallbackTimer = new Timer(160 * (idx + 1) + 2200, e -> {
+                        if (!slot.loggedIn) {
+                            slot.activeUsername = slot.spec.fallbackUsername();
+                            slot.view.setTitle("QLTT · " + slot.spec.order() + ". " + slot.spec.shortRole() + " [" + slot.activeUsername + "]");
+                            slot.view.username.setText(slot.activeUsername);
+                            slot.view.password.setText("Demo@12345");
+                            styleSlotButton(slot, activeIndex[0] == idx);
+                            slot.view.login.doClick();
+                        }
+                    });
+                    fallbackTimer.setRepeats(false);
+                    fallbackTimer.start();
+                }
             }
 
             dock.addWindowListener(new WindowAdapter() {
@@ -288,7 +306,7 @@ public final class MultiAccountDemoRunner {
         String subColor = active ? "#1e293b" : "#cbd5e1";
         slot.button.setText("<html><center>" + dot
                 + "<b style='color:" + titleColor + ";font-size:11px'>" + slot.spec.order() + ". " + slot.spec.shortRole() + "</b>"
-                + "<br><span style='color:" + subColor + ";font-size:9px'>" + slot.spec.username() + "</span></center></html>");
+                + "<br><span style='color:" + subColor + ";font-size:9px'>" + slot.activeUsername + "</span></center></html>");
         slot.button.setForeground(active ? BTN_ACTIVE_FG : BTN_IDLE_FG);
         if (active) {
             slot.button.setColors(BTN_ACTIVE_BG, BTN_ACTIVE_HOVER, BTN_BORDER_ACTIVE, 2);
