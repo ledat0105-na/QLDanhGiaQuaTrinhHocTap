@@ -99,13 +99,19 @@ final class WorkflowWindow extends JFrame {
         badgeBox.add(stageBadge);
         topHeader.add(badgeBox,BorderLayout.EAST);
 
-        JPanel bar=new JPanel(new FlowLayout(FlowLayout.LEFT,8,10));
-        bar.setBackground(UiTheme.BG_CARD);
-        bar.setBorder(BorderFactory.createMatteBorder(0,0,1,0,UiTheme.BORDER));
-        for(var c:new JComponent[]{mode,queueFilter,targets,refresh,actions,execute,upload,exportBtn,trackingBtn})bar.add(c);
+        JPanel row1=new JPanel(new FlowLayout(FlowLayout.LEFT,8,6));
+        row1.setBackground(UiTheme.BG_CARD);
+        for(var c:new JComponent[]{mode,queueFilter,targets,refresh})row1.add(c);
+        JPanel row2=new JPanel(new FlowLayout(FlowLayout.LEFT,8,6));
+        row2.setBackground(UiTheme.BG_CARD);
+        row2.setBorder(BorderFactory.createMatteBorder(1,0,1,0,UiTheme.BORDER));
+        for(var c:new JComponent[]{actions,execute,upload,exportBtn,trackingBtn})row2.add(c);
+        var barWrap=new JPanel(new BorderLayout());
+        barWrap.add(row1,BorderLayout.NORTH);
+        barWrap.add(row2,BorderLayout.SOUTH);
         var northWrap=new JPanel(new BorderLayout());
         northWrap.add(topHeader,BorderLayout.NORTH);
-        northWrap.add(bar,BorderLayout.SOUTH);
+        northWrap.add(barWrap,BorderLayout.SOUTH);
         add(northWrap,BorderLayout.NORTH);
 
         history.setEditable(false);history.setFont(UiTheme.FONT_BODY);history.setBackground(UiTheme.BG_CARD);
@@ -249,8 +255,7 @@ final class WorkflowWindow extends JFrame {
     }
     void select(){
         actions.removeAllItems();int i=targets.getSelectedIndex();
-        boolean hideUploadForPdtPrelim=mode.getSelectedIndex()==1&&Set.of("NHAN_VIEN_DAO_TAO","PHO_PHONG_DAO_TAO").contains(actor.role());
-        upload.setVisible(mode.getSelectedIndex()!=2&&id()!=0&&!hideUploadForPdtPrelim);
+        upload.setVisible(canUploadEvidence()&&id()!=0);
         if(i<0||i>=visibleRows.size()){
             String emptyMsg=queueFilter.getSelectedIndex()==1?"Không còn việc nào cần bạn xử lý ở mục này.":"Chưa chọn hồ sơ / sinh viên.";
             history.setText(emptyMsg);
@@ -305,7 +310,26 @@ final class WorkflowWindow extends JFrame {
             UiTheme.styleCombo(evidence);UiTheme.styleCombo(result);
             form.add(new LabeledField("Căn cứ / ý kiến",new JScrollPane(note)));
             form.add(Box.createVerticalStrut(8));
-            form.add(new LabeledField("Minh chứng",evidence));
+            if(mode.getSelectedIndex()!=2&&canUploadEvidence()){
+                var evRow=new JPanel(new BorderLayout(8,0));evRow.setOpaque(false);
+                var inlineUpload=new JButton("Tải tệp lên...");
+                UiTheme.styleSecondaryButton(inlineUpload);
+                inlineUpload.addActionListener(ev->{
+                    var uploaded=uploadEvidenceInteractive(evRow,resource(),targetId,defaultEvidenceCategory(action.code()));
+                    if(uploaded!=null){
+                        assets.add(uploaded);
+                        evidence.addItem(uploaded.path("filename").asText()+" · bản "+uploaded.path("version").asInt());
+                        evidence.setSelectedIndex(evidence.getItemCount()-1);
+                        message.setText("Đã tải minh chứng: "+uploaded.path("filename").asText());
+                        notifyDataChanged();
+                    }
+                });
+                evRow.add(evidence,BorderLayout.CENTER);
+                evRow.add(inlineUpload,BorderLayout.EAST);
+                form.add(new LabeledField("Minh chứng (chọn tệp đã tải hoặc bấm Tải tệp lên)",evRow));
+            }else{
+                form.add(new LabeledField("Minh chứng",evidence));
+            }
             form.add(Box.createVerticalStrut(8));
             form.add(new LabeledField("Kết luận / đề nghị",result));
             form.add(Box.createVerticalStrut(8));
@@ -321,7 +345,7 @@ final class WorkflowWindow extends JFrame {
                 var chkScroll=new JScrollPane(checks);UiTheme.styleScroll(chkScroll);
                 form.add(new LabeledField("Chọn đủ các mục đã kiểm tra (Ctrl chọn nhiều)",chkScroll));
             }
-            var formScroll=new JScrollPane(form);formScroll.setBorder(null);formScroll.setPreferredSize(new Dimension(480,380));
+            var formScroll=new JScrollPane(form);formScroll.setBorder(null);formScroll.setPreferredSize(new Dimension(560,410));
             if(!UiDialog.form(this,action.label(),formScroll,"Xác nhận thực hiện"))return;
             if(note.getText().isBlank()){UiDialog.warn(this,"Thiếu thông tin","Cần ghi căn cứ xử lý.");return;}
             Map<String,Object> body=new LinkedHashMap<>();body.put("action",action.code());body.put("note",note.getText());body.put("evidence",evidence.getSelectedIndex()>0?"asset:"+assets.get(evidence.getSelectedIndex()-1).path("id").asText():"Hồ sơ kế hoạch");body.put("result",result.getSelectedItem());body.put("deadline",deadline.getDate()==null?null:deadline.getIsoDate());body.put("checklist",checks.getSelectedValuesList());body.put("data",Map.of("organisationId",unit.getText(),"managerId",manager.getText(),"instructorId",instructor.getText(),"requiresBGH",Boolean.toString(school.isSelected())));
@@ -474,14 +498,48 @@ final class WorkflowWindow extends JFrame {
         work(()->ReportExportHelper.exportAndSave(this,socket,actor.token(),reportType,format,null,dossierId),
                 saved->message.setText(saved==null?"Đã hủy xuất báo cáo.":"Đã xuất báo cáo: "+saved.getFileName()));
     }
-    void upload(){if(mode.getSelectedIndex()==2||id()==0)return;JFileChooser chooser=new JFileChooser();if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;String category=(String)JOptionPane.showInputDialog(this,"Loại minh chứng","Tải tệp",JOptionPane.QUESTION_MESSAGE,null,new String[]{"HOC_VU","CTSV","BAO_CAO","XAC_NHAN_DON_VI","BIEN_BAN","PHU_LUC","SAN_PHAM"},"PHU_LUC");if(category==null)return;String res=resource();long targetId=id();Path file=chooser.getSelectedFile().toPath();
-        work(()->{
-            if(socket!=null){
-                return vn.quanlythuctap.api.socket.UnifiedEvidenceClient.uploadFile(socket,actor.token(),res,targetId,file,category).toString();
-            }
-            String endpoint="/api/minh-chung/"+res+"/"+targetId;
-            String boundary="SwingEvidence"+System.nanoTime();byte[] head=("--"+boundary+"\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\n"+category+"\r\n--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+file.getFileName().toString().replace("\"","") +"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8),tail=("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8);var req=HttpRequest.newBuilder(URI.create(base+endpoint)).header("Authorization","Bearer "+actor.token()).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofByteArray(head),HttpRequest.BodyPublishers.ofFile(file),HttpRequest.BodyPublishers.ofByteArray(tail))).build();var response=http.send(req,HttpResponse.BodyHandlers.ofString());if(response.statusCode()!=200)throw new Exception(json.readTree(response.body()).path("message").asText());return response.body();
-        },r->{message.setText("Đã lưu tệp minh chứng và phiên bản.");notifyDataChanged();});
+    private boolean canUploadEvidence(){
+        return mode.getSelectedIndex()!=2&&!Set.of("BAN_GIAM_HIEU","HANH_CHINH","PHO_KHOA","TRUONG_KHOA").contains(actor.role());
+    }
+    private String defaultEvidenceCategory(String actionCode){
+        if("SO_BO_DAO_TAO".equals(actionCode)||actor.role().contains("DAO_TAO"))return "HOC_VU";
+        if("SO_BO_CTSV".equals(actionCode)||actor.role().contains("CTSV"))return "CTSV";
+        if("REPORT".equals(actionCode))return "BAO_CAO";
+        if(actor.role().contains("DON_VI")||actor.role().contains("QUAN_LY"))return "XAC_NHAN_DON_VI";
+        return "PHU_LUC";
+    }
+    private JsonNode uploadEvidenceInteractive(Component parent,String res,long targetId,String defaultCat){
+        JFileChooser chooser=new JFileChooser();
+        chooser.setDialogTitle("Chọn tệp minh chứng (.pdf, .png, .jpg, .docx, .xlsx, .txt, .csv, .zip)");
+        if(chooser.showOpenDialog(parent)!=JFileChooser.APPROVE_OPTION)return null;
+        String[] cats=new String[]{"HOC_VU","CTSV","BAO_CAO","XAC_NHAN_DON_VI","BIEN_BAN","PHU_LUC","SAN_PHAM"};
+        String category=(String)JOptionPane.showInputDialog(parent,"Loại minh chứng","Tải tệp minh chứng",JOptionPane.QUESTION_MESSAGE,null,cats,defaultCat);
+        if(category==null)return null;
+        Path file=chooser.getSelectedFile().toPath();
+        try{
+            return uploadEvidenceSync(res,targetId,file,category);
+        }catch(Exception ex){
+            String friendly=vn.quanlythuctap.client.ui.SwingErrorMessages.toFriendlyMessage(ex.getCause()==null?ex:ex.getCause());
+            UiDialog.error(this,"Không tải được minh chứng",friendly);
+            return null;
+        }
+    }
+    private JsonNode uploadEvidenceSync(String res,long targetId,Path file,String category)throws Exception{
+        if(socket!=null){
+            return vn.quanlythuctap.api.socket.UnifiedEvidenceClient.uploadFile(socket,actor.token(),res,targetId,file,category);
+        }
+        String endpoint="/api/minh-chung/"+res+"/"+targetId;
+        String boundary="SwingEvidence"+System.nanoTime();
+        byte[] head=("--"+boundary+"\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\n"+category+"\r\n--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+file.getFileName().toString().replace("\"","")+"\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8);
+        byte[] tail=("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8);
+        var req=HttpRequest.newBuilder(URI.create(base+endpoint)).header("Authorization","Bearer "+actor.token()).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofByteArray(head),HttpRequest.BodyPublishers.ofFile(file),HttpRequest.BodyPublishers.ofByteArray(tail))).build();
+        var response=http.send(req,HttpResponse.BodyHandlers.ofString());
+        JsonNode parsed=json.readTree(response.body());
+        if(response.statusCode()!=200)throw new Exception(parsed.path("message").asText("Không tải được minh chứng"));
+        return parsed;
+    }
+    void upload(){if(!canUploadEvidence()||id()==0)return;JFileChooser chooser=new JFileChooser();chooser.setDialogTitle("Chọn tệp minh chứng (.pdf, .png, .jpg, .docx, .xlsx, .txt, .csv, .zip)");if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;String category=(String)JOptionPane.showInputDialog(this,"Loại minh chứng","Tải tệp",JOptionPane.QUESTION_MESSAGE,null,new String[]{"HOC_VU","CTSV","BAO_CAO","XAC_NHAN_DON_VI","BIEN_BAN","PHU_LUC","SAN_PHAM"},defaultEvidenceCategory(""));if(category==null)return;String res=resource();long targetId=id();Path file=chooser.getSelectedFile().toPath();
+        work(()->uploadEvidenceSync(res,targetId,file,category),r->{message.setText("Đã lưu tệp minh chứng: "+r.path("filename").asText()+" · bản "+r.path("version").asInt());notifyDataChanged();});
     }
     JsonNode call(String method,String path,Object body)throws Exception{var builder=HttpRequest.newBuilder(URI.create(base+path)).header("Authorization","Bearer "+actor.token());if(body!=null)builder.header("Content-Type","application/json");var response=http.send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());var data=json.readTree(response.body());if(response.statusCode()>=400)throw new Exception(data.path("message").asText("Không thực hiện được yêu cầu"));return data;}
     <T>void work(java.util.concurrent.Callable<T> task,java.util.function.Consumer<T> success){message.setText("Đang xử lý…");execute.setEnabled(false);new SwingWorker<T,Void>(){protected T doInBackground()throws Exception{return task.call();}protected void done(){try{success.accept(get());}catch(Exception e){String friendly=vn.quanlythuctap.client.ui.SwingErrorMessages.toFriendlyMessage(e.getCause()==null?e:e.getCause());UiDialog.error(WorkflowWindow.this,"Không thực hiện được",friendly);message.setText(friendly);}finally{execute.setEnabled(actions.getItemCount()>0);}}}.execute();}
