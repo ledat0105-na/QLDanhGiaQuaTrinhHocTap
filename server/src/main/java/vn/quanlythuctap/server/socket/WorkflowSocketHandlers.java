@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import vn.quanlythuctap.api.BusinessException;
 import vn.quanlythuctap.api.InternshipRemote.Session;
-import vn.quanlythuctap.server.controller.WorkflowApiController.VerificationRequest;
 import vn.quanlythuctap.server.model.Passwords;
 import vn.quanlythuctap.server.model.WorkflowEvidence;
 import vn.quanlythuctap.server.model.WorkflowExtensions;
@@ -203,14 +202,22 @@ final class WorkflowSocketHandlers {
             default -> throw new BusinessException("Vai trò hiện tại không có quyền xác minh hồ sơ.");
         };
         long dossierId = reqPositiveLong(payload, "dossierId", "Mã hồ sơ");
-        VerificationRequest req = json.treeToValue(payload, VerificationRequest.class);
-        if (req == null || blank(req.evidence())) {
+        boolean passed = payload != null && payload.path("passed").asBoolean(false);
+        String reason = optText(payload, "reason");
+        if (blank(reason)) {
+            reason = optText(payload, "note");
+        }
+        String evidence = optText(payload, "evidence");
+        String result = optText(payload, "result");
+        LocalDate deadline = parseOptDate(payload, "deadline");
+        LocalDate taskDeadline = parseOptDate(payload, "taskDeadline");
+        if (blank(evidence)) {
             throw new IllegalArgumentException("Ghi rõ giấy tờ hoặc nội dung đã đối chiếu.");
         }
-        if (!req.passed() && blank(req.reason())) {
-            throw new IllegalArgumentException("Nhập nội dung cần sinh viên bổ sung.");
+        if (!passed && blank(reason)) {
+            throw new IllegalArgumentException("Nhập lý do / nội dung khi kết luận chưa đạt.");
         }
-        if ((req.reason() != null && req.reason().length() > 4000) || req.evidence().length() > 4000) {
+        if ((reason != null && reason.length() > 4000) || evidence.length() > 4000) {
             throw new IllegalArgumentException("Nhận xét và minh chứng tối đa 4.000 ký tự.");
         }
         store.verifyDossier(
@@ -218,15 +225,22 @@ final class WorkflowSocketHandlers {
                 dossierId,
                 domain,
                 new VerificationDraft(
-                        req.passed(),
-                        req.reason() == null ? "" : req.reason().trim(),
-                        req.evidence().trim(),
-                        req.result(),
-                        req.deadline(),
-                        req.taskDeadline()
+                        passed,
+                        reason == null ? "" : reason.trim(),
+                        evidence.trim(),
+                        result,
+                        deadline,
+                        taskDeadline
                 )
         );
-        return Map.of("message", req.passed() ? "Đã xác nhận hồ sơ đạt yêu cầu." : "Đã yêu cầu sinh viên bổ sung hồ sơ.");
+        String outcome = blank(result) ? (passed ? "DAT" : "CAN_BO_SUNG") : result.trim();
+        String msg = switch (outcome) {
+            case "DAT" -> "Đã xác nhận hồ sơ đạt yêu cầu.";
+            case "KHONG_DAT" -> "Đã kết luận hồ sơ không đạt điều kiện.";
+            case "CHO_NGOAI_LE" -> "Đã chuyển hồ sơ xử lý ngoại lệ lên Phó phòng.";
+            default -> "Đã yêu cầu sinh viên bổ sung hồ sơ.";
+        };
+        return Map.of("message", msg);
     }
 
     private Object facultyReviewDossier(Session actor, JsonNode payload) throws Exception {

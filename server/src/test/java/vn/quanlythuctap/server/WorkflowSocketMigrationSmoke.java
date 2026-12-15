@@ -150,6 +150,33 @@ public final class WorkflowSocketMigrationSmoke {
             assertTrue(tkClient.send("CHANGE_PLAN_ROUND_STATUS", tk.token(),
                     Map.of("roundId", roundId, "status", "DA_PHE_DUYET")).success(), "Approve round failed");
 
+            // 4b. Real WF_DOSSIER_VERIFY over Socket 9443 (including KHONG_DAT & extra UI fields)
+            assertTrue(svClient.send("SUBMIT_DOSSIER", sv.token(), Map.of(
+                    "roundId", 1L, "organisationId", 1L, "position", "Thực tập Java", "description", "Mô tả kiểm thử"
+            )).success(), "SUBMIT_DOSSIER failed");
+            var wfCases = gvClient.send("WF_CASES", gv.token(), null).payload();
+            long verifyDossierId = wfCases.get(wfCases.size() - 1).path("dossier").path("id").asLong();
+            var dossierEv = evidence.upload(gv.accountId(), "ho-so", verifyDossierId, "vong1.pdf", "PHU_LUC", "ok".getBytes());
+            assertTrue(gvClient.send("WF_DOSSIER_PROCESS", gv.token(), Map.of(
+                    "dossierId", verifyDossierId,
+                    "command", Map.of(
+                            "action", "KIEM_TRA_VONG_1",
+                            "note", "Đủ vòng 1",
+                            "evidence", "asset:" + dossierEv.id(),
+                            "checklist", List.of("DON_DANG_KY", "MINH_CHUNG")
+                    )
+            )).success(), "KIEM_TRA_VONG_1 failed");
+            Response verifyKhongDat = pdtClient.send("WF_DOSSIER_VERIFY", pdt.token(), Map.of(
+                    "dossierId", verifyDossierId,
+                    "action", "VERIFY",
+                    "note", "Không đủ điều kiện kiểm thử",
+                    "reason", "Không đủ điều kiện kiểm thử",
+                    "passed", false,
+                    "result", "KHONG_DAT",
+                    "evidence", "asset:" + dossierEv.id()
+            ));
+            assertTrue(verifyKhongDat.success(), "WF_DOSSIER_VERIFY KHONG_DAT should succeed over socket");
+
             // 5. RBAC & Invalid token & Bad payload checks
             assertRejected(() -> svClient.send("WF_CANDIDATES", sv.token(), null), "Student WF_CANDIDATES");
             assertRejected(() -> svClient.send("WF_PRELIMINARY", sv.token(), proposeCmd), "Student WF_PRELIMINARY");

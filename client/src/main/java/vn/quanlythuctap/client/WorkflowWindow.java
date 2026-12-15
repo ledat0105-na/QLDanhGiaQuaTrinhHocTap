@@ -371,7 +371,12 @@ final class WorkflowWindow extends JFrame {
                 if(code.equals("VERIFY")){
                     path="/api/dossiers/"+targetId+"/verification";body.put("passed",result.getSelectedItem().equals("DAT"));body.put("reason",note.getText());
                     sockAction="WF_DOSSIER_VERIFY";
-                    sockPayload.putAll(body);sockPayload.put("dossierId",targetId);
+                    sockPayload.put("dossierId",targetId);
+                    sockPayload.put("passed",result.getSelectedItem().equals("DAT"));
+                    sockPayload.put("reason",note.getText());
+                    sockPayload.put("evidence",body.get("evidence"));
+                    sockPayload.put("result",result.getSelectedItem());
+                    sockPayload.put("deadline",body.get("deadline"));
                 }else if(code.equals("REPORT")){
                     path+="/bao-cao";sockAction="WF_FINAL_REPORT";
                     sockPayload.put("dossierId",targetId);sockPayload.put("command",body);
